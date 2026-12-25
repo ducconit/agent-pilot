@@ -111,21 +111,21 @@ Thư mục chứa file nhị phân chưa được đưa vào biến môi trườ
 
 #### Cách xử lý:
 1. **Trên Linux / Ubuntu**:
-   Bổ sung `~/.local/bin` vào tệp cấu hình shell:
+   Bổ sung `~/.agent-pilot/bin` vào tệp cấu hình shell:
    ```bash
-   echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
+   echo 'export PATH="$HOME/.agent-pilot/bin:$PATH"' >> ~/.bashrc
    source ~/.bashrc
    ```
 2. **Trên macOS**:
-   Bổ sung `~/.local/bin` vào `.zshrc`:
+   Bổ sung `~/.agent-pilot/bin` vào `.zshrc`:
    ```bash
-   echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
+   echo 'export PATH="$HOME/.agent-pilot/bin:$PATH"' >> ~/.zshrc
    source ~/.zshrc
    ```
 3. **Trên Windows (PowerShell)**:
    Thêm đường dẫn cài đặt vào biến môi trường người dùng:
    ```powershell
-   $targetDir = "$env:LOCALAPPDATA\Programs\agent-pilot"
+   $targetDir = "$env:USERPROFILE\.agent-pilot\bin"
    [Environment]::SetEnvironmentVariable("Path", "$targetDir;" + [Environment]::GetEnvironmentVariable("Path", "User"), "User")
    ```
    Khởi động lại cửa sổ PowerShell.
@@ -147,7 +147,7 @@ Trong tệp cấu hình MCP (`claude_desktop_config.json`, `~/.gemini/antigravit
 {
   "mcpServers": {
     "agent-pilot": {
-      "command": "/Users/TEN_NGUOI_DUNG/.local/bin/agent-pilot",
+      "command": "/Users/TEN_NGUOI_DUNG/.agent-pilot/bin/agent-pilot",
       "args": ["mcp", "--mode", "code"]
     }
   }
@@ -246,7 +246,7 @@ Nhân đôi dấu gạch chéo ngược trong file cấu hình JSON:
 Hoặc dùng dấu gạch chéo xuôi (`/`), Windows hỗ trợ hoàn toàn bình thường:
 ```json
 {
-  "command": "C:/Users/Username/.local/bin/agent-pilot.exe"
+  "command": "C:/Users/Username/.agent-pilot/bin/agent-pilot.exe"
 }
 ```
 

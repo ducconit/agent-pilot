@@ -3,7 +3,7 @@
 Dedicated installation bundle for **Windows 10 / Windows 11 (x86_64 / amd64)**, packaging the Chrome/Edge Extension, static MCP Server binary, and Agent Skill:
 
 ```text
-agent-pilot-v1.4.0-windows\
+agent-pilot-v1.5.1-windows\
 ├── extensions\            Chrome Extension (Manifest V3) — loaded unpacked in Chrome/Edge/Brave
 ├── install.ps1            1-step automated PowerShell installer for Windows
 ├── skills\agent-pilot\    Agent Skill + scripts\agent-pilot.exe native binary
@@ -17,9 +17,15 @@ agent-pilot-v1.4.0-windows\
 
 ---
 
-## ⚡ 1-Step Quick Install via PowerShell (Recommended)
+## ⚡ 1-Step Quick Install (Recommended)
 
-Open **PowerShell** in the unpacked directory and run:
+Via `npx` from GitHub (auto-downloads, verifies SHA-256, installs under `%USERPROFILE%\.agent-pilot`, and adds `%USERPROFILE%\.agent-pilot\bin` to User `PATH`):
+
+```powershell
+npx -y github:ducconit/agent-pilot install
+```
+
+Or open **PowerShell** in the unpacked bundle directory and run:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install.ps1
@@ -27,8 +33,8 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 
 The `install.ps1` script automatically:
 1. Unblocks SmartScreen flags (`Unblock-File`) for binaries downloaded from the internet.
-2. Copies `agent-pilot.exe` to `%LOCALAPPDATA%\Programs\agent-pilot\agent-pilot.exe`.
-3. Adds `%LOCALAPPDATA%\Programs\agent-pilot` to User `PATH` (no Admin required).
+2. Copies `agent-pilot.exe` to `%USERPROFILE%\.agent-pilot\bin\agent-pilot.exe` and syncs the extension to `%USERPROFILE%\.agent-pilot\extensions` (preserves `inbox\` and `artifacts\`).
+3. Adds `%USERPROFILE%\.agent-pilot\bin` to User `PATH` (no Admin required).
 4. Registers and starts silent background task in **Windows Task Scheduler** (`AgentPilotBridge`).
 5. Installs Agent Skill to `%USERPROFILE%\.agents\skills\agent-pilot` and `%USERPROFILE%\.gemini\config\skills\agent-pilot` (Antigravity).
 6. Prints the ready-to-use MCP JSON configuration with properly escaped Windows backslashes (`C:\\Users\\...`).
@@ -40,13 +46,13 @@ The `install.ps1` script automatically:
 ### Step 1: Load Chrome / Edge Extension
 1. Open Google Chrome at `chrome://extensions` (or Microsoft Edge at `edge://extensions`).
 2. Enable **Developer mode** toggle.
-3. Click **Load unpacked** → select `extensions\` folder.
+3. Click **Load unpacked** → select `%USERPROFILE%\.agent-pilot\extensions` (or the `extensions\` folder in this bundle).
 4. Pin the **Agent Pilot (📌)** icon to your toolbar.
 
 ### Step 2: Install `agent-pilot.exe` & Background Service (Task Scheduler)
 ```powershell
 # Create destination directory
-$targetDir = "$env:LOCALAPPDATA\Programs\agent-pilot"
+$targetDir = "$env:USERPROFILE\.agent-pilot\bin"
 New-Item -ItemType Directory -Force -Path $targetDir
 
 # Unblock and copy binary

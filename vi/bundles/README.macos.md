@@ -3,7 +3,7 @@
 Gói cài đặt chuyên biệt dành cho **macOS (darwin-arm64 — Apple Silicon M1-M4)**, tích hợp sẵn Chrome Extension, MCP Server tĩnh và Agent Skill:
 
 ```text
-agent-pilot-v1.4.0-macos/
+agent-pilot-v1.5.1-macos/
 ├── extensions/            Chrome Extension (Manifest V3) — nạp trực tiếp vào Chrome/Brave/Arc
 ├── install.sh             Script cài đặt tự động 1 lệnh cho macOS (tự gỡ Gatekeeper quarantine)
 ├── skills/agent-pilot/    Agent Skill + scripts/agent-pilot native binary
@@ -19,7 +19,13 @@ agent-pilot-v1.4.0-macos/
 
 ## ⚡ Cài đặt nhanh 1 lệnh (Khuyên dùng)
 
-Mở **Terminal** (hoặc iTerm2) tại thư mục vừa giải nén và chạy:
+Qua `npx` từ GitHub (tự tải, kiểm tra SHA-256, gỡ Gatekeeper quarantine, cài thống nhất vào `~/.agent-pilot` và thêm `~/.agent-pilot/bin` vào `PATH`):
+
+```bash
+npx -y github:ducconit/agent-pilot install
+```
+
+Hoặc mở **Terminal** (hoặc iTerm2) tại thư mục gói bundle vừa giải nén và chạy:
 
 ```bash
 chmod +x ./install.sh && ./install.sh
@@ -27,10 +33,11 @@ chmod +x ./install.sh && ./install.sh
 
 Script `install.sh` sẽ tự động:
 1. Gỡ cờ cách ly **macOS Gatekeeper** (`xattr -cr`) khỏi toàn bộ gói tải về để macOS không chặn thực thi ngầm khi MCP gọi.
-2. Cài đặt binary `agent-pilot` vào `~/.local/bin/agent-pilot` (hoặc `/usr/local/bin/agent-pilot` nếu có quyền ghi).
-3. Đăng ký và kích hoạt dịch vụ chạy ngầm `launchd` (`~/Library/LaunchAgents/com.agentpilot.bridge.plist`).
-4. Cài đặt Agent Skill vào `~/.agents/skills/agent-pilot` và `~/.gemini/config/skills/agent-pilot` (Antigravity).
-5. In ra đoạn cấu hình JSON MCP với đường dẫn tuyệt đối chuẩn cho macOS.
+2. Cài đặt binary `agent-pilot` vào `~/.agent-pilot/bin/agent-pilot` và đồng bộ extension vào `~/.agent-pilot/extensions` (giữ nguyên `inbox/` và `artifacts/`).
+3. Tự động thêm `export PATH="$HOME/.agent-pilot/bin:$PATH"` vào shell profile (`~/.zshrc`, `~/.bashrc`, `~/.profile`, hoặc `fish`).
+4. Đăng ký và kích hoạt dịch vụ chạy ngầm `launchd` (`~/Library/LaunchAgents/com.agentpilot.bridge.plist`).
+5. Cài đặt Agent Skill vào `~/.agents/skills/agent-pilot` và `~/.gemini/config/skills/agent-pilot` (Antigravity).
+6. In ra đoạn cấu hình JSON MCP với đường dẫn tuyệt đối chuẩn cho macOS.
 
 Binary native cũng có sẵn tại `skills/agent-pilot/scripts/agent-pilot`; skill
 installer tự sao chép nó vào skill đã cài để agent có thể gọi khi GUI IDE không
@@ -48,12 +55,12 @@ truyền đúng `PATH`.
 xattr -cr .
 chmod +x ./skills/agent-pilot/scripts/agent-pilot
 
-# 2. Cài vào ~/.local/bin (không cần sudo) hoặc /usr/local/bin
-mkdir -p ~/.local/bin
-cp ./skills/agent-pilot/scripts/agent-pilot ~/.local/bin/agent-pilot
+# 2. Cài vào ~/.agent-pilot/bin (không cần sudo)
+mkdir -p ~/.agent-pilot/bin
+cp ./skills/agent-pilot/scripts/agent-pilot ~/.agent-pilot/bin/agent-pilot
 
-# Đảm bảo ~/.local/bin có trong ~/.zshrc
-export PATH="$HOME/.local/bin:$PATH"
+# Đảm bảo ~/.agent-pilot/bin có trong ~/.zshrc
+export PATH="$HOME/.agent-pilot/bin:$PATH"
 ```
 
 ### Bước 2: Kích Hoạt Dịch Vụ Ngầm (`launchd` User Agent)
@@ -88,7 +95,7 @@ tail -f ~/Library/Logs/agent-pilot.log ~/Library/Logs/agent-pilot.err
 {
   "mcpServers": {
     "agent-pilot": {
-      "command": "/Users/<ten_user_cua_ban>/.local/bin/agent-pilot",
+      "command": "/Users/<ten_user_cua_ban>/.agent-pilot/bin/agent-pilot",
       "args": ["mcp", "--mode", "code"]
     }
   }
@@ -126,7 +133,7 @@ agent-pilot skill install --agy --force    # Antigravity: ~/.gemini/config/skill
 | Vấn đề | Nguyên nhân & Cách xử lý trên macOS |
 | :--- | :--- |
 | macOS báo *"agent-pilot cannot be opened because the developer cannot be verified"* | Chạy `xattr -d com.apple.quarantine ./skills/agent-pilot/scripts/agent-pilot` (hoặc `xattr -cr .` tại thư mục giải nén), hoặc vào **System Settings → Privacy & Security → Allow Anyway**. |
-| MCP báo `spawn agent-pilot ENOENT` trong Claude / Cursor | Do ứng dụng GUI trên macOS không nhận `PATH` của `~/.zshrc`. Hãy đổi `"command": "agent-pilot"` thành đường dẫn tuyệt đối `"/Users/<user>/.local/bin/agent-pilot"` hoặc `"/usr/local/bin/agent-pilot"`. |
+| MCP báo `spawn agent-pilot ENOENT` trong Claude / Cursor | Do ứng dụng GUI trên macOS không nhận `PATH` của `~/.zshrc`. Hãy đổi `"command": "agent-pilot"` thành đường dẫn tuyệt đối `"/Users/<user>/.agent-pilot/bin/agent-pilot"` hoặc `"/usr/local/bin/agent-pilot"`. |
 | Cài đặt phím tắt mở Side Panel | Tiện ích không gán phím tắt mặc định để tránh xung đột hệ thống. Bạn có thể tự gán tại `chrome://extensions/shortcuts`. |
 | `Another debugger is already attached` | Đóng cửa sổ DevTools (<kbd>Cmd + Option + I</kbd>) trên tab đang điều khiển rồi thử lại. |
 

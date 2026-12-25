@@ -3,7 +3,7 @@
 Dedicated installation bundle for **Ubuntu / Debian / Linux (x86_64 / amd64)**, packaging the Chrome Extension, static MCP Server binary, and Agent Skill:
 
 ```text
-agent-pilot-v1.4.0-linux/
+agent-pilot-v1.5.1-linux/
 ├── extensions/            Chrome Extension (Manifest V3) — loaded unpacked in Chrome/Chromium
 ├── install.sh             1-step automated installation script for Ubuntu/Linux
 ├── skills/agent-pilot/    Agent Skill + scripts/agent-pilot native binary
@@ -19,17 +19,24 @@ agent-pilot-v1.4.0-linux/
 
 ## ⚡ 1-Step Quick Install (Recommended)
 
-Open a terminal in the unpacked directory and run:
+Via `npx` from GitHub (auto-downloads & verifies SHA-256; installs everything under `~/.agent-pilot` and adds `~/.agent-pilot/bin` to `PATH`):
+
+```bash
+npx -y github:ducconit/agent-pilot install
+```
+
+Or open a terminal in the unpacked bundle directory and run:
 
 ```bash
 chmod +x ./install.sh && ./install.sh
 ```
 
 The `install.sh` script automatically:
-1. Installs `agent-pilot` binary into `~/.local/bin/agent-pilot` (no `sudo` required).
-2. Registers and enables `systemd --user` background service (`~/.config/systemd/user/agent-pilot.service`).
-3. Installs Agent Skill to `~/.agents/skills/agent-pilot` and `~/.gemini/config/skills/agent-pilot` (Antigravity).
-4. Prints the ready-to-use MCP JSON configuration with exact paths.
+1. Installs `agent-pilot` binary into `~/.agent-pilot/bin/agent-pilot` and syncs the extension to `~/.agent-pilot/extensions` (no `sudo` required; preserves `inbox/` and `artifacts/`).
+2. Adds `export PATH="$HOME/.agent-pilot/bin:$PATH"` to your shell profile (`~/.bashrc`, `~/.zshrc`, `~/.profile`, or `fish`).
+3. Registers and enables `systemd --user` background service (`~/.config/systemd/user/agent-pilot.service`).
+4. Installs Agent Skill to `~/.agents/skills/agent-pilot` and `~/.gemini/config/skills/agent-pilot` (Antigravity).
+5. Prints the ready-to-use MCP JSON configuration with exact paths.
 
 ---
 
@@ -38,18 +45,18 @@ The `install.sh` script automatically:
 ### Step 1: Load Chrome Extension
 1. Open Chrome/Chromium and navigate to `chrome://extensions`.
 2. Enable **Developer mode** toggle in the top-right corner.
-3. Click **Load unpacked** → select the `extensions/` directory.
+3. Click **Load unpacked** → select `~/.agent-pilot/extensions` (or the `extensions/` directory inside this bundle).
 4. Pin the **Agent Pilot (📌)** icon to your toolbar.
 
 ### Step 2: Install CLI / MCP Server & Service (`systemd --user`)
 ```bash
-# Make binary executable and copy to ~/.local/bin
-mkdir -p ~/.local/bin
+# Make binary executable and copy to ~/.agent-pilot/bin
+mkdir -p ~/.agent-pilot/bin
 chmod +x ./skills/agent-pilot/scripts/agent-pilot
-cp ./skills/agent-pilot/scripts/agent-pilot ~/.local/bin/agent-pilot
+cp ./skills/agent-pilot/scripts/agent-pilot ~/.agent-pilot/bin/agent-pilot
 
-# Ensure ~/.local/bin is in PATH
-export PATH="$HOME/.local/bin:$PATH"
+# Ensure ~/.agent-pilot/bin is in PATH
+export PATH="$HOME/.agent-pilot/bin:$PATH"
 
 # Install and start systemd user service:
 agent-pilot service install

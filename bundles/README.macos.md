@@ -3,7 +3,7 @@
 Dedicated installation bundle for **macOS (darwin-arm64 — Apple Silicon M1-M4)**, packaging the Chrome Extension, static MCP Server binary, and Agent Skill:
 
 ```text
-agent-pilot-v1.4.0-macos/
+agent-pilot-v1.5.1-macos/
 ├── extensions/            Chrome Extension (Manifest V3) — loaded unpacked in Chrome/Brave/Arc
 ├── install.sh             1-step automated installation script for macOS (clears Gatekeeper quarantine)
 ├── skills/agent-pilot/    Agent Skill + scripts/agent-pilot native binary
@@ -19,7 +19,13 @@ agent-pilot-v1.4.0-macos/
 
 ## ⚡ 1-Step Quick Install (Recommended)
 
-Open **Terminal** (or iTerm2) in the unpacked directory and run:
+Via `npx` from GitHub (auto-downloads, verifies SHA-256, strips Gatekeeper quarantine, installs under `~/.agent-pilot`, and adds `~/.agent-pilot/bin` to `PATH`):
+
+```bash
+npx -y github:ducconit/agent-pilot install
+```
+
+Or open **Terminal** (or iTerm2) in the unpacked bundle directory and run:
 
 ```bash
 chmod +x ./install.sh && ./install.sh
@@ -27,10 +33,11 @@ chmod +x ./install.sh && ./install.sh
 
 The `install.sh` script automatically:
 1. Strips **macOS Gatekeeper quarantine flags** (`xattr -cr`) to prevent macOS from blocking background MCP process spawning.
-2. Installs `agent-pilot` binary into `~/.local/bin/agent-pilot`.
-3. Registers and starts `launchd` background agent (`~/Library/LaunchAgents/com.agentpilot.bridge.plist`).
-4. Installs Agent Skill to `~/.agents/skills/agent-pilot` and `~/.gemini/config/skills/agent-pilot` (Antigravity).
-5. Prints the ready-to-use MCP JSON configuration with exact macOS absolute paths.
+2. Installs `agent-pilot` binary into `~/.agent-pilot/bin/agent-pilot` and syncs the extension to `~/.agent-pilot/extensions` (preserves `inbox/` and `artifacts/`).
+3. Adds `export PATH="$HOME/.agent-pilot/bin:$PATH"` to your shell profile (`~/.zshrc`, `~/.bashrc`, `~/.profile`, or `fish`).
+4. Registers and starts `launchd` background agent (`~/Library/LaunchAgents/com.agentpilot.bridge.plist`).
+5. Installs Agent Skill to `~/.agents/skills/agent-pilot` and `~/.gemini/config/skills/agent-pilot` (Antigravity).
+6. Prints the ready-to-use MCP JSON configuration with exact macOS absolute paths.
 
 ---
 
@@ -44,12 +51,12 @@ The `install.sh` script automatically:
 xattr -cr .
 chmod +x ./skills/agent-pilot/scripts/agent-pilot
 
-# 2. Copy binary to ~/.local/bin
-mkdir -p ~/.local/bin
-cp ./skills/agent-pilot/scripts/agent-pilot ~/.local/bin/agent-pilot
+# 2. Copy binary to ~/.agent-pilot/bin
+mkdir -p ~/.agent-pilot/bin
+cp ./skills/agent-pilot/scripts/agent-pilot ~/.agent-pilot/bin/agent-pilot
 
-# 3. Ensure ~/.local/bin is in PATH (add to ~/.zshrc if needed)
-export PATH="$HOME/.local/bin:$PATH"
+# 3. Ensure ~/.agent-pilot/bin is in PATH (add to ~/.zshrc if needed)
+export PATH="$HOME/.agent-pilot/bin:$PATH"
 
 # 4. Install and enable launchd daemon
 agent-pilot service install
@@ -68,7 +75,7 @@ Add to your AI agent MCP configuration (e.g. `~/Library/Application Support/Clau
 {
   "mcpServers": {
     "agent-pilot": {
-      "command": "/Users/YOUR_USERNAME/.local/bin/agent-pilot",
+      "command": "/Users/YOUR_USERNAME/.agent-pilot/bin/agent-pilot",
       "args": ["mcp", "--mode", "code"]
     }
   }

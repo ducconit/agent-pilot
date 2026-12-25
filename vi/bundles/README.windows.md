@@ -3,7 +3,7 @@
 Gói cài đặt chuyên biệt dành cho **Windows 10 / Windows 11 (x86_64 / amd64)**, tích hợp sẵn Chrome Extension, MCP Server tĩnh và Agent Skill:
 
 ```text
-agent-pilot-v1.4.0-windows\
+agent-pilot-v1.5.1-windows\
 ├── extensions\            Chrome Extension (Manifest V3) — nạp trực tiếp vào Chrome/Edge/Brave
 ├── install.ps1            Script PowerShell cài đặt tự động 1 lệnh cho Windows
 ├── skills\agent-pilot\    Agent Skill + scripts\agent-pilot.exe native binary
@@ -17,9 +17,15 @@ agent-pilot-v1.4.0-windows\
 
 ---
 
-## ⚡ Cài đặt nhanh 1 lệnh bằng PowerShell (Khuyên dùng)
+## ⚡ Cài đặt nhanh 1 lệnh (Khuyên dùng)
 
-Mở **PowerShell** tại thư mục vừa giải nén và chạy:
+Qua `npx` từ GitHub (tự tải, kiểm tra SHA-256, cài thống nhất vào `%USERPROFILE%\.agent-pilot` và thêm `%USERPROFILE%\.agent-pilot\bin` vào User `PATH`):
+
+```powershell
+npx -y github:ducconit/agent-pilot install
+```
+
+Hoặc mở **PowerShell** tại thư mục gói bundle vừa giải nén và chạy:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install.ps1
@@ -27,8 +33,8 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 
 Script `install.ps1` sẽ tự động:
 1. Gỡ chặn SmartScreen (`Unblock-File`) cho tệp thực thi tải từ Internet.
-2. Sao chép `agent-pilot.exe` vào thư mục chuẩn `%LOCALAPPDATA%\Programs\agent-pilot\agent-pilot.exe`.
-3. Thêm `%LOCALAPPDATA%\Programs\agent-pilot` vào biến môi trường `PATH` của User (không cần quyền Admin).
+2. Sao chép `agent-pilot.exe` vào `%USERPROFILE%\.agent-pilot\bin\agent-pilot.exe` và đồng bộ extension vào `%USERPROFILE%\.agent-pilot\extensions` (giữ nguyên `inbox\` và `artifacts\`).
+3. Thêm `%USERPROFILE%\.agent-pilot\bin` vào biến môi trường `PATH` của User (không cần quyền Admin).
 4. Đăng ký và khởi chạy tác vụ chạy ngầm trong **Windows Task Scheduler** (`AgentPilotBridge`).
 5. Cài đặt Agent Skill vào `%USERPROFILE%\.agents\skills\agent-pilot` và `%USERPROFILE%\.gemini\config\skills\agent-pilot` (Antigravity).
 6. In ra đoạn cấu hình JSON MCP với đường dẫn `C:\\Users\\...` đã được escape chuẩn cho Windows.
@@ -44,7 +50,7 @@ truyền đúng `PATH`.
 ### Bước 1: Nạp Chrome / Edge Extension
 1. Mở Google Chrome truy cập `chrome://extensions` (hoặc Microsoft Edge tại `edge://extensions`).
 2. Bật công tắc **Developer mode** (Chế độ dành cho nhà phát triển).
-3. Nhấn **Load unpacked** (Tải tiện ích đã giải nén) → chọn thư mục `extensions` bên trong gói này.
+3. Nhấn **Load unpacked** (Tải tiện ích đã giải nén) → chọn thư mục `%USERPROFILE%\.agent-pilot\extensions` (hoặc `extensions` bên trong gói này).
 4. Ghim biểu tượng **Agent Pilot (📌)** lên thanh công cụ và nhấp vào biểu tượng để mở Side Panel (hoặc tự cấu hình phím tắt tại `chrome://extensions/shortcuts`).
 
 ### Bước 2: Cài Đặt `agent-pilot.exe` & Background Service (Task Scheduler)
@@ -53,8 +59,8 @@ Chạy trong **PowerShell**:
 # 1. Gỡ khóa SmartScreen (nếu tải file zip từ trình duyệt)
 Unblock-File -Path .\skills\agent-pilot\scripts\agent-pilot.exe
 
-# 2. Tạo thư mục cài đặt chuẩn trong AppData\Local\Programs
-$installDir = "$env:LOCALAPPDATA\Programs\agent-pilot"
+# 2. Tạo thư mục cài đặt thống nhất trong %USERPROFILE%\.agent-pilot\bin
+$installDir = "$env:USERPROFILE\.agent-pilot\bin"
 New-Item -ItemType Directory -Force -Path $installDir | Out-Null
 Copy-Item .\skills\agent-pilot\scripts\agent-pilot.exe -Destination "$installDir\agent-pilot.exe" -Force
 
@@ -83,7 +89,7 @@ Thêm cấu hình dưới đây vào tệp cấu hình MCP của AI Agent bạn 
 {
   "mcpServers": {
     "agent-pilot": {
-      "command": "C:\\Users\\<TenUserCuaBan>\\AppData\\Local\\Programs\\agent-pilot\\agent-pilot.exe",
+      "command": "C:\\Users\\<TenUserCuaBan>\\.agent-pilot\\bin\\agent-pilot.exe",
       "args": ["mcp", "--mode", "code"]
     }
   }

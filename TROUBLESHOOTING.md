@@ -111,21 +111,21 @@ The directory containing the compiled binary is not included in your operating s
 
 #### Solutions:
 1. **Linux / Ubuntu**:
-   Ensure `~/.local/bin` is in your `PATH`:
+   Ensure `~/.agent-pilot/bin` is in your `PATH`:
    ```bash
-   echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
+   echo 'export PATH="$HOME/.agent-pilot/bin:$PATH"' >> ~/.bashrc
    source ~/.bashrc
    ```
 2. **macOS**:
-   Ensure `~/.local/bin` is in your `PATH`:
+   Ensure `~/.agent-pilot/bin` is in your `PATH`:
    ```bash
-   echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
+   echo 'export PATH="$HOME/.agent-pilot/bin:$PATH"' >> ~/.zshrc
    source ~/.zshrc
    ```
 3. **Windows (PowerShell)**:
    Add the install directory to your User Environment Variables:
    ```powershell
-   $targetDir = "$env:LOCALAPPDATA\Programs\agent-pilot"
+   $targetDir = "$env:USERPROFILE\.agent-pilot\bin"
    [Environment]::SetEnvironmentVariable("Path", "$targetDir;" + [Environment]::GetEnvironmentVariable("Path", "User"), "User")
    ```
    Restart your terminal.
@@ -147,7 +147,7 @@ In your MCP configuration file (`claude_desktop_config.json`, `~/.gemini/antigra
 {
   "mcpServers": {
     "agent-pilot": {
-      "command": "/Users/YOUR_USERNAME/.local/bin/agent-pilot",
+      "command": "/Users/YOUR_USERNAME/.agent-pilot/bin/agent-pilot",
       "args": ["mcp", "--mode", "code"]
     }
   }
@@ -246,7 +246,7 @@ Double every backslash in your JSON paths:
 Or use forward slashes, which Windows handles correctly:
 ```json
 {
-  "command": "C:/Users/Username/.local/bin/agent-pilot.exe"
+  "command": "C:/Users/Username/.agent-pilot/bin/agent-pilot.exe"
 }
 ```
 
