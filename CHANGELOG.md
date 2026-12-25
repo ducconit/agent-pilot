@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.5.2] - 2026-12-25
+
+### 🔄 Changed
+- **Ungroup Before Closing Tabs (`safelyRemoveTab`)**: All 4 tab-closing paths (`tabs.remove`, batch `close`, `session.end`, and `close_tab`) now call `chrome.tabs.ungroup(tabId)` before `chrome.tabs.remove(tabId)` so Chromium dissolves empty tab groups instead of saving/pinning stale groups onto the Bookmarks Bar.
+- **Automatic Per-Agent Tab Reuse**: `tabs.create` / `browser_open_tab` now reuses an agent session's existing open tab in-place by default (`reused: true`, strict isolation across different `agentId`s); pass `newTab: true` / `--new-tab` (or `reuse: false`) to open a separate parallel tab. Updated CLI (`--reuse`, `--new-tab`) and Code Mode / skill instructions to reuse one tab across turns and close only when the entire task finishes.
+- **Strict Background Focus Preservation**: Added per-window active tab restoration (`getWindowActiveTabMap`) when creating background tabs and tightened `browser_open_tab` / `pilot_execute` guidance to forbid passing `active: true` for routine browsing or screenshots (only when requested or measuring Web Vitals).
+
+### 🛠️ Fixed
+- **First-Tab Ownership Race Condition (`pendingGroupingTabIds`)**: Prevented `chrome.tabs.onUpdated` from clearing `ownerAgentId` when Chrome emits the empty initial title of a brand-new tab group before `chrome.tabGroups.update` finishes naming it.
+
+---
+
 ## [1.5.1] - 2026-12-25
 
 ### 🔄 Changed
