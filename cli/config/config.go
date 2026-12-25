@@ -244,10 +244,10 @@ func SetAgentNameOverride(name string) {
 }
 
 // DefaultMCPMode resolves the default MCP server mode from AGENT_PILOT_MCP_MODE,
-// falling back to "classic" when unset.
+// falling back to "code" (Pure-Go sandboxed Code Mode) when unset.
 func DefaultMCPMode() string {
 	if mode := strings.ToLower(strings.TrimSpace(os.Getenv(MCPModeEnvVar))); mode != "" {
 		return mode
 	}
-	return "classic"
+	return "code"
 }

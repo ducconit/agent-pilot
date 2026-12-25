@@ -16,13 +16,13 @@ func TestResolveMCPMode(t *testing.T) {
 		want    mcp.Mode
 		wantErr string
 	}{
-		{name: "default classic", args: nil, want: mcp.ModeClassic},
+		{name: "default code", args: nil, want: mcp.ModeCode},
 		{name: "explicit classic flag", args: []string{"--mode", "classic"}, want: mcp.ModeClassic},
 		{name: "explicit code flag", args: []string{"--mode", "code"}, want: mcp.ModeCode},
-		{name: "equals syntax", args: []string{"--mode=code"}, want: mcp.ModeCode},
-		{name: "legacy single dash normalized", args: normalizeLegacyFlags([]string{"-mode", "code"}), want: mcp.ModeCode},
-		{name: "env var code", envMode: "code", args: nil, want: mcp.ModeCode},
-		{name: "flag overrides env var", envMode: "code", args: []string{"--mode", "classic"}, want: mcp.ModeClassic},
+		{name: "equals syntax classic", args: []string{"--mode=classic"}, want: mcp.ModeClassic},
+		{name: "legacy single dash normalized", args: normalizeLegacyFlags([]string{"-mode", "classic"}), want: mcp.ModeClassic},
+		{name: "env var classic", envMode: "classic", args: nil, want: mcp.ModeClassic},
+		{name: "flag overrides env var", envMode: "classic", args: []string{"--mode", "code"}, want: mcp.ModeCode},
 		{name: "invalid flag value", args: []string{"--mode", "turbo"}, wantErr: "Chế độ MCP không hợp lệ"},
 		{name: "invalid env value", envMode: "turbo", args: nil, wantErr: "Chế độ MCP không hợp lệ"},
 		{name: "unexpected positional arg", args: []string{"extra"}, wantErr: "Tham số không hợp lệ"},

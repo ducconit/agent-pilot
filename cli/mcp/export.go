@@ -8,20 +8,54 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
-// Tools returns the MCP tool registry advertised by the server.
+// Tools returns the full classic MCP tool registry (68 discrete tools).
 func Tools() []ToolInfo {
 	return mcpTools
 }
 
-// ExportMCPSchemas writes each MCP tool schema to a JSON file in the target directory
+// ToolsForMode returns the MCP tool schemas advertised in the requested mode.
+func ToolsForMode(mode Mode) []ToolInfo {
+	if mode == ModeClassic {
+		return mcpTools
+	}
+	return codeModeTools
+}
+
+// ExportMCPSchemas writes all classic MCP tool schemas to JSON files in outDir.
 func ExportMCPSchemas(outDir string) error {
+	_, err := ExportMCPSchemasForMode(outDir, ModeClassic)
+	return err
+}
+
+// ExportMCPSchemasForMode writes the schemas for the given MCP mode to outDir
+// and prunes stale *.json schema files from other modes so local IDE MCP
+// directories never keep leftover classic tools when exporting Code Mode.
+func ExportMCPSchemasForMode(outDir string, mode Mode) (int, error) {
 	if err := os.MkdirAll(outDir, 0755); err != nil {
-		return fmt.Errorf("failed to create directory %s: %w", outDir, err)
+		return 0, fmt.Errorf("failed to create directory %s: %w", outDir, err)
 	}
 
-	for _, tool := range mcpTools {
+	tools := ToolsForMode(mode)
+	expected := make(map[string]struct{}, len(tools))
+	for _, tool := range tools {
+		expected[tool.Name+".json"] = struct{}{}
+	}
+
+	if entries, err := os.ReadDir(outDir); err == nil {
+		for _, entry := range entries {
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+				continue
+			}
+			if _, keep := expected[entry.Name()]; !keep {
+				_ = os.Remove(filepath.Join(outDir, entry.Name()))
+			}
+		}
+	}
+
+	for _, tool := range tools {
 		schema := map[string]interface{}{
 			"name":        tool.Name,
 			"description": tool.Description,
@@ -30,12 +64,12 @@ func ExportMCPSchemas(outDir string) error {
 		}
 		data, err := json.MarshalIndent(schema, "", "  ")
 		if err != nil {
-			return fmt.Errorf("failed to marshal tool %s: %w", tool.Name, err)
+			return 0, fmt.Errorf("failed to marshal tool %s: %w", tool.Name, err)
 		}
 		targetFile := filepath.Join(outDir, tool.Name+".json")
-		if err := os.WriteFile(targetFile, data, 0644); err != nil {
-			return fmt.Errorf("failed to write schema file %s: %w", targetFile, err)
+		if err := os.WriteFile(targetFile, append(data, '\n'), 0644); err != nil {
+			return 0, fmt.Errorf("failed to write schema file %s: %w", targetFile, err)
 		}
 	}
-	return nil
+	return len(tools), nil
 }

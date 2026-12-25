@@ -107,7 +107,7 @@ cat <<EOF
   "mcpServers": {
     "agent-pilot": {
       "command": "${BINARY_DST}",
-      "args": ["mcp", "--mode", "code"]
+      "args": ["mcp"]
     }
   }
 }

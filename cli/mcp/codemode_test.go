@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -15,7 +17,7 @@ import (
 )
 
 func TestParseModeAndSetMode(t *testing.T) {
-	t.Cleanup(func() { SetMode(ModeClassic) })
+	t.Cleanup(func() { SetMode(ModeCode) })
 
 	tests := []struct {
 		name    string
@@ -23,7 +25,7 @@ func TestParseModeAndSetMode(t *testing.T) {
 		want    Mode
 		wantErr bool
 	}{
-		{name: "empty defaults to classic", input: "", want: ModeClassic},
+		{name: "empty defaults to code", input: "", want: ModeCode},
 		{name: "classic lowercase", input: "classic", want: ModeClassic},
 		{name: "code lowercase", input: "code", want: ModeCode},
 		{name: "code uppercase trimmed", input: "  CODE  ", want: ModeCode},
@@ -48,13 +50,46 @@ func TestParseModeAndSetMode(t *testing.T) {
 		})
 	}
 
+	SetMode(ModeClassic)
+	if CurrentMode() != ModeClassic {
+		t.Fatalf("expected ModeClassic, got %q", CurrentMode())
+	}
 	SetMode(ModeCode)
 	if CurrentMode() != ModeCode {
 		t.Fatalf("expected ModeCode, got %q", CurrentMode())
 	}
-	SetMode(ModeClassic)
-	if CurrentMode() != ModeClassic {
-		t.Fatalf("expected ModeClassic, got %q", CurrentMode())
+}
+
+func TestExportMCPSchemasForModePrunesStaleFiles(t *testing.T) {
+	tmpDir := t.TempDir()
+	classicCount, err := ExportMCPSchemasForMode(tmpDir, ModeClassic)
+	if err != nil {
+		t.Fatalf("classic export failed: %v", err)
+	}
+	if classicCount != len(mcpTools) {
+		t.Fatalf("classic export count=%d, want %d", classicCount, len(mcpTools))
+	}
+	codeCount, err := ExportMCPSchemasForMode(tmpDir, ModeCode)
+	if err != nil {
+		t.Fatalf("code export failed: %v", err)
+	}
+	if codeCount != 2 {
+		t.Fatalf("code export count=%d, want 2", codeCount)
+	}
+	entries, err := os.ReadDir(tmpDir)
+	if err != nil {
+		t.Fatalf("readdir failed: %v", err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("expected 2 schema files after pruning, got %d", len(entries))
+	}
+	if _, err := os.Stat(filepath.Join(tmpDir, "browser_open_tab.json")); !os.IsNotExist(err) {
+		t.Fatalf("expected stale browser_open_tab.json to be pruned")
+	}
+	for _, want := range []string{"pilot_search.json", "pilot_execute.json"} {
+		if _, err := os.Stat(filepath.Join(tmpDir, want)); err != nil {
+			t.Fatalf("expected %s to exist: %v", want, err)
+		}
 	}
 }
 
@@ -97,7 +132,7 @@ func TestCodeModeCatalogCoverageAndUniqueness(t *testing.T) {
 }
 
 func TestCodeModeToolsListFootprint(t *testing.T) {
-	t.Cleanup(func() { SetMode(ModeClassic) })
+	t.Cleanup(func() { SetMode(ModeCode) })
 
 	listTools := func(mode Mode) ([]byte, int) {
 		SetMode(mode)
@@ -609,4 +644,223 @@ func TestCodeModeConcurrentMultiAgent(t *testing.T) {
 	if got := totalCalls.Load(); got != workers*2 {
 		t.Fatalf("totalCalls = %d, want %d", got, workers*2)
 	}
+}
+
+func TestCodeModeIdentityScopingAndEphemeralIsolation(t *testing.T) {
+	t.Run("top-level agentName and agentColor propagate cleanly across concurrent runs", func(t *testing.T) {
+		const workers = 4
+		var mu sync.Mutex
+		seen := make(map[string][]string)
+
+		mockRunner := func(name string, args map[string]interface{}) (string, bool) {
+			mu.Lock()
+			key := fmt.Sprint(args["agentName"])
+			seen[key] = append(seen[key], fmt.Sprint(args["agentColor"]))
+			mu.Unlock()
+			time.Sleep(5 * time.Millisecond)
+			if name == "browser_open_tab" {
+				return `{"id": 10}`, false
+			}
+			return `{"ok": true}`, false
+		}
+
+		colors := []string{"blue", "purple", "green", "red"}
+		var wg sync.WaitGroup
+		errs := make(chan error, workers)
+		for i := range workers {
+			wg.Add(1)
+			go func(id int) {
+				defer wg.Done()
+				name := fmt.Sprintf("QA-Worker-%d", id)
+				color := colors[id]
+				raw, isErr := runCodeModeScript(context.Background(), map[string]interface{}{
+					"agentName":  name,
+					"agentColor": color,
+					"code":       `const t = pilot.openTab({ url: "https://example.test" }); pilot.navigate({ tabId: t.id, url: "https://example.test/next" }); pilot.closeTab({ tabId: t.id }); return true;`,
+				}, mockRunner)
+				if isErr {
+					errs <- fmt.Errorf("worker %d failed: %s", id, raw)
+				}
+			}(i)
+		}
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			t.Error(err)
+		}
+
+		for i := range workers {
+			name := fmt.Sprintf("QA-Worker-%d", i)
+			got := seen[name]
+			if len(got) != 3 {
+				t.Fatalf("expected 3 calls for %s, got %v", name, got)
+			}
+			for _, c := range got {
+				if c != colors[i] {
+					t.Fatalf("color cross-talk for %s: got %q want %q", name, c, colors[i])
+				}
+			}
+		}
+	})
+
+	t.Run("unnamed concurrent runs get distinct ephemeral agentIds while sequential runs omit override", func(t *testing.T) {
+		// Sequential run: no ephemeral agentId injected
+		var seqAgentID interface{}
+		rawSeq, isErr := runCodeModeScript(context.Background(), map[string]interface{}{
+			"code": `pilot.listTabs(); return true;`,
+		}, func(name string, args map[string]interface{}) (string, bool) {
+			seqAgentID = args["agentId"]
+			return `[]`, false
+		})
+		if isErr {
+			t.Fatalf("sequential run failed: %s", rawSeq)
+		}
+		if seqAgentID != nil {
+			t.Fatalf("expected sequential unnamed run to leave agentId unset, got %#v", seqAgentID)
+		}
+
+		// Concurrent overlapping runs: second (or more) overlapping run receives ephemeral agentId
+		entered := make(chan struct{}, 2)
+		release := make(chan struct{})
+		var mu sync.Mutex
+		ids := make([]string, 0, 2)
+
+		mockRunner := func(name string, args map[string]interface{}) (string, bool) {
+			mu.Lock()
+			ids = append(ids, fmt.Sprint(args["agentId"]))
+			mu.Unlock()
+			entered <- struct{}{}
+			<-release
+			return `[]`, false
+		}
+
+		var wg sync.WaitGroup
+		wg.Add(2)
+		for range 2 {
+			go func() {
+				defer wg.Done()
+				_, _ = runCodeModeScript(context.Background(), map[string]interface{}{
+					"code": `pilot.listTabs(); return true;`,
+				}, mockRunner)
+			}()
+		}
+		<-entered
+		<-entered
+		close(release)
+		wg.Wait()
+
+		if len(ids) != 2 {
+			t.Fatalf("expected 2 ids, got %v", ids)
+		}
+		if ids[0] == ids[1] {
+			t.Fatalf("expected overlapping unnamed runs to have distinct agentId scopes, got %v", ids)
+		}
+		if !strings.Contains(ids[0], ":run_") && !strings.Contains(ids[1], ":run_") {
+			t.Fatalf("expected at least one overlapping unnamed run to receive :run_ ephemeral agentId, got %v", ids)
+		}
+	})
+
+	t.Run("latches agentName and agentColor from openTab onto subsequent calls", func(t *testing.T) {
+		var calls []map[string]interface{}
+		raw, isErr := runCodeModeScript(context.Background(), map[string]interface{}{
+			"code": `
+				const t = pilot.openTab({ url: "https://example.test", agentName: "QA-Ops", agentColor: "blue" });
+				pilot.navigate({ tabId: t.id, url: "https://example.test/a" });
+				pilot.closeTab({ tabId: t.id });
+				return true;
+			`,
+		}, func(name string, args map[string]interface{}) (string, bool) {
+			cp := make(map[string]interface{}, len(args))
+			for k, v := range args {
+				cp[k] = v
+			}
+			calls = append(calls, cp)
+			if name == "browser_open_tab" {
+				return `{"id": 77}`, false
+			}
+			return `{"ok": true}`, false
+		})
+		if isErr {
+			t.Fatalf("latched script failed: %s", raw)
+		}
+		if len(calls) != 3 {
+			t.Fatalf("expected 3 calls, got %d", len(calls))
+		}
+		for i, c := range calls {
+			if c["agentName"] != "QA-Ops" || c["agentColor"] != "blue" {
+				t.Fatalf("call %d missing latched identity: %#v", i, c)
+			}
+		}
+	})
+}
+
+func TestCodeModeDiagnosticsAndContextTracking(t *testing.T) {
+	t.Run("overflow includes largestFields sorted descending", func(t *testing.T) {
+		raw, isErr := runCodeModeScript(context.Background(), map[string]interface{}{
+			"code": `return { tiny: "ok", big: "x".repeat(450000), huge: "y".repeat(600000) };`,
+		}, func(name string, args map[string]interface{}) (string, bool) { return `{}`, false })
+		if !isErr {
+			t.Fatalf("expected overflow error")
+		}
+		env := decodeCodeModeEnvelope(t, raw)
+		errStr, _ := env["error"].(string)
+		if !strings.Contains(errStr, "largest fields:") || !strings.Contains(errStr, "huge") || !strings.Contains(errStr, "big") {
+			t.Fatalf("expected overflow error to name top fields, got: %s", errStr)
+		}
+		fields, ok := env["largestFields"].([]interface{})
+		if !ok || len(fields) < 3 {
+			t.Fatalf("expected largestFields array, got: %#v", env["largestFields"])
+		}
+		first := fields[0].(map[string]interface{})
+		second := fields[1].(map[string]interface{})
+		if first["field"] != "huge" || second["field"] != "big" {
+			t.Fatalf("expected [huge, big, ...], got: %#v", fields)
+		}
+	})
+
+	t.Run("sync method .catch hint", func(t *testing.T) {
+		raw, isErr := runCodeModeScript(context.Background(), map[string]interface{}{
+			"code": `return pilot.openTab({ url: "https://example.test" }).catch(() => null);`,
+		}, func(name string, args map[string]interface{}) (string, bool) { return `{"id": 1}`, false })
+		if !isErr {
+			t.Fatalf("expected error when calling .catch on sync result")
+		}
+		env := decodeCodeModeEnvelope(t, raw)
+		errStr, _ := env["error"].(string)
+		if !strings.Contains(errStr, "synchronous") || !strings.Contains(errStr, "try/catch") {
+			t.Fatalf("expected sync try/catch hint, got: %s", errStr)
+		}
+	})
+
+	t.Run("tracks unclosedContextIds and omits when closed", func(t *testing.T) {
+		rawLeak, isErr := runCodeModeScript(context.Background(), map[string]interface{}{
+			"code": `const c = pilot.createContext({ name: "leak", headless: true }); return c.contextId;`,
+		}, func(name string, args map[string]interface{}) (string, bool) {
+			return `{"contextId": "ctx-leak-1", "name": "leak"}`, false
+		})
+		if isErr {
+			t.Fatalf("createContext leak test failed: %s", rawLeak)
+		}
+		envLeak := decodeCodeModeEnvelope(t, rawLeak)
+		ctxs, ok := envLeak["unclosedContextIds"].([]interface{})
+		if !ok || len(ctxs) != 1 || ctxs[0] != "ctx-leak-1" {
+			t.Fatalf("expected unclosedContextIds=['ctx-leak-1'], got %#v", envLeak["unclosedContextIds"])
+		}
+
+		rawClean, isErr := runCodeModeScript(context.Background(), map[string]interface{}{
+			"code": `const c = pilot.createContext({ name: "clean", headless: true }); pilot.closeContext({ contextId: c.contextId }); return true;`,
+		}, func(name string, args map[string]interface{}) (string, bool) {
+			if name == "browser_create_context" {
+				return `{"contextId": "ctx-clean-1", "name": "clean"}`, false
+			}
+			return `{"success": true, "contextId": "ctx-clean-1"}`, false
+		})
+		if isErr {
+			t.Fatalf("createContext clean test failed: %s", rawClean)
+		}
+		envClean := decodeCodeModeEnvelope(t, rawClean)
+		if _, exists := envClean["unclosedContextIds"]; exists {
+			t.Fatalf("expected unclosedContextIds omitted after close, got %#v", envClean["unclosedContextIds"])
+		}
+	})
 }

@@ -29,15 +29,15 @@ if (!fs.existsSync(binaryPath)) {
 }
 
 const targets = [
-  path.join(ROOT_DIR, "mcp", "agent-pilot"),
-  path.join(os.homedir(), ".gemini", "antigravity", "mcp", "agent-pilot")
+  { dir: path.join(ROOT_DIR, "mcp", "agent-pilot"), mode: "classic" },
+  { dir: path.join(os.homedir(), ".gemini", "antigravity", "mcp", "agent-pilot"), mode: "code" }
 ];
 
 let failed = false;
-for (const target of targets) {
-  const res = spawnSync(binaryPath, ["export-mcp", target], { stdio: "inherit" });
+for (const { dir, mode } of targets) {
+  const res = spawnSync(binaryPath, ["export-mcp", "--mode", mode, dir], { stdio: "inherit" });
   if (res.error || (res.status ?? 1) !== 0) {
-    console.error(`❌ Failed to export MCP schemas to ${target}`);
+    console.error(`❌ Failed to export MCP schemas (${mode}) to ${dir}`);
     failed = true;
   }
 }

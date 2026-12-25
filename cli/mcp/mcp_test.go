@@ -38,6 +38,23 @@ func captureStdout(t *testing.T, fn func()) string {
 }
 
 func TestValidateToolArguments(t *testing.T) {
+	prev := CurrentMode()
+	t.Cleanup(func() { SetMode(prev) })
+
+	// Default Code Mode validates pilot_search / pilot_execute and hides Classic tools.
+	SetMode(ModeCode)
+	if err := validateToolArguments("pilot_execute", map[string]interface{}{}); err == nil {
+		t.Fatalf("expected missing required 'code' error for pilot_execute")
+	}
+	if err := validateToolArguments("pilot_execute", map[string]interface{}{"code": "return 1;"}); err != nil {
+		t.Fatalf("expected valid pilot_execute args to pass, got: %v", err)
+	}
+	if err := validateToolArguments("browser_open_tab", map[string]interface{}{"url": "https://example.com"}); err == nil {
+		t.Fatalf("expected browser_open_tab to be hidden in Code Mode")
+	}
+
+	// Classic Mode validates all 68 discrete browser_* tools.
+	SetMode(ModeClassic)
 	if err := validateToolArguments("browser_open_tab", map[string]interface{}{}); err == nil {
 		t.Fatalf("expected missing required parameter error for browser_open_tab")
 	}
@@ -130,6 +147,8 @@ func TestUnknownMethodReturns32601(t *testing.T) {
 }
 
 func TestToolsCallMissingRequiredIsError(t *testing.T) {
+	SetMode(ModeClassic)
+	t.Cleanup(func() { SetMode(ModeCode) })
 	req := JSONRPCRequest{
 		JSONRPC: "2.0",
 		ID:      float64(11),
@@ -160,12 +179,23 @@ func TestToolsCallMissingRequiredIsError(t *testing.T) {
 }
 
 func TestToolsListDoesNotDispatch(t *testing.T) {
+	SetMode(ModeCode)
+	defaultReq := JSONRPCRequest{JSONRPC: "2.0", ID: float64(2), Method: "tools/list"}
+	defaultOut := captureStdout(t, func() {
+		handleMCPRequest(&defaultReq)
+	})
+	if !strings.Contains(defaultOut, "pilot_search") || !strings.Contains(defaultOut, "pilot_execute") {
+		t.Fatalf("expected default Code Mode tools/list to return pilot_search and pilot_execute, got: %s", defaultOut)
+	}
+
+	SetMode(ModeClassic)
+	t.Cleanup(func() { SetMode(ModeCode) })
 	req := JSONRPCRequest{JSONRPC: "2.0", ID: float64(3), Method: "tools/list"}
 	out := captureStdout(t, func() {
 		handleMCPRequest(&req)
 	})
 	if !strings.Contains(out, "browser_run_actions") {
-		t.Fatalf("expected tools/list to return the registry, got: %s", out)
+		t.Fatalf("expected classic tools/list to return the registry, got: %s", out)
 	}
 }
 
@@ -455,6 +485,10 @@ func TestProcessScreenshotResult(t *testing.T) {
 }
 
 func TestBrowserEvaluateValidation(t *testing.T) {
+	prev := CurrentMode()
+	SetMode(ModeClassic)
+	t.Cleanup(func() { SetMode(prev) })
+
 	// Missing both expression and script returns error
 	resText, isErr := executeToolCall("browser_evaluate", map[string]interface{}{})
 	if !isErr || !strings.Contains(resText, "missing required parameter") {
@@ -699,4 +733,121 @@ func TestMCPSessionAgentNameAutoDetectionAndOverride(t *testing.T) {
 	if pOverride["agentName"] != "Reviewer Bot" {
 		t.Fatalf("expected explicit agentName='Reviewer Bot', got: %#v", pOverride["agentName"])
 	}
+}
+
+func TestMCPSessionScopedIdentityAndAffinity(t *testing.T) {
+	mcpSessionMu.Lock()
+	origName := mcpSessionAgentName
+	origBase := mcpSessionAgentID
+	origLast := mcpSessionLastTabID
+	origByAgent := mcpSessionLastTabByAgent
+	origTabID := mcpSessionTabIdentity
+	origCtxID := mcpSessionContextIdentity
+	mcpSessionAgentName = "Cursor IDE"
+	mcpSessionAgentID = "mcp_test_base"
+	mcpSessionLastTabID = 0
+	mcpSessionLastTabByAgent = make(map[string]int)
+	mcpSessionTabIdentity = make(map[int]tabIdentity)
+	mcpSessionContextIdentity = make(map[string]tabIdentity)
+	mcpSessionMu.Unlock()
+	t.Cleanup(func() {
+		mcpSessionMu.Lock()
+		mcpSessionAgentName = origName
+		mcpSessionAgentID = origBase
+		mcpSessionLastTabID = origLast
+		mcpSessionLastTabByAgent = origByAgent
+		mcpSessionTabIdentity = origTabID
+		mcpSessionContextIdentity = origCtxID
+		mcpSessionMu.Unlock()
+	})
+
+	t.Run("normalize and deriveScopedAgentID", func(t *testing.T) {
+		cases := []struct {
+			name string
+			raw  string
+			def  string
+			want string
+		}{
+			{name: "empty uses base", raw: "", def: "Cursor IDE", want: "mcp_test_base"},
+			{name: "default uses base", raw: "default", def: "Cursor IDE", want: "mcp_test_base"},
+			{name: "agent pilot uses base", raw: "🤖 Agent Pilot", def: "Cursor IDE", want: "mcp_test_base"},
+			{name: "same as session default uses base", raw: "  cursor   ide ", def: "Cursor IDE", want: "mcp_test_base"},
+			{name: "distinct subagent scopes id", raw: "🤖 QA-Ops", def: "Cursor IDE", want: "mcp_test_base:qa-ops"},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				if got := deriveScopedAgentID("mcp_test_base", tc.raw, tc.def); got != tc.want {
+					t.Fatalf("deriveScopedAgentID(%q, %q) = %q, want %q", tc.raw, tc.def, got, tc.want)
+				}
+			})
+		}
+	})
+
+	t.Run("distinct agentNames isolate agentId and agentLastTabId", func(t *testing.T) {
+		opsArgs := prepareSessionArgs(map[string]interface{}{"agentName": "QA-Ops", "agentColor": "blue"})
+		salesArgs := prepareSessionArgs(map[string]interface{}{"agentName": "QA-Sales", "agentColor": "purple"})
+
+		if opsArgs["agentId"] != "mcp_test_base:qa-ops" {
+			t.Fatalf("expected ops agentId='mcp_test_base:qa-ops', got %#v", opsArgs["agentId"])
+		}
+		if salesArgs["agentId"] != "mcp_test_base:qa-sales" {
+			t.Fatalf("expected sales agentId='mcp_test_base:qa-sales', got %#v", salesArgs["agentId"])
+		}
+
+		recordSessionOpenedTabWithArgs(map[string]interface{}{"id": float64(101)}, opsArgs)
+		recordSessionOpenedTabWithArgs(map[string]interface{}{"id": float64(202)}, salesArgs)
+
+		opsNext := prepareSessionArgs(map[string]interface{}{"agentName": "QA-Ops"})
+		salesNext := prepareSessionArgs(map[string]interface{}{"agentName": "QA-Sales"})
+		baseNext := prepareSessionArgs(map[string]interface{}{})
+
+		if opsNext["agentLastTabId"] != 101 {
+			t.Fatalf("expected ops agentLastTabId=101, got %#v", opsNext["agentLastTabId"])
+		}
+		if salesNext["agentLastTabId"] != 202 {
+			t.Fatalf("expected sales agentLastTabId=202, got %#v", salesNext["agentLastTabId"])
+		}
+		if _, hasHint := baseNext["agentLastTabId"]; hasHint {
+			t.Fatalf("expected base session to remain unpolluted, got agentLastTabId=%#v", baseNext["agentLastTabId"])
+		}
+
+		// Passing only tabId inherits full affinity (agentId, agentName, agentColor)
+		byTab := prepareSessionArgs(map[string]interface{}{"tabId": float64(101)})
+		if byTab["agentId"] != "mcp_test_base:qa-ops" || byTab["agentName"] != "QA-Ops" || byTab["agentColor"] != "blue" {
+			t.Fatalf("expected tabId 101 to inherit QA-Ops affinity, got %#v", byTab)
+		}
+
+		// Closing tab clears identity and lastTabId
+		recordSessionClosedTabWithArgs(map[string]interface{}{"closedTabId": float64(101)}, float64(101), byTab)
+		afterClose := prepareSessionArgs(map[string]interface{}{"tabId": float64(101)})
+		if afterClose["agentId"] != "mcp_test_base" || afterClose["agentName"] != "Cursor IDE" {
+			t.Fatalf("expected closed tab identity to be removed, got %#v", afterClose)
+		}
+		opsAfterClose := prepareSessionArgs(map[string]interface{}{"agentName": "QA-Ops"})
+		if _, hasHint := opsAfterClose["agentLastTabId"]; hasHint {
+			t.Fatalf("expected ops agentLastTabId cleared after close, got %#v", opsAfterClose["agentLastTabId"])
+		}
+	})
+
+	t.Run("contextId affinity and cleanup", func(t *testing.T) {
+		secArgs := prepareSessionArgs(map[string]interface{}{"agentName": "QA-Security", "agentColor": "red"})
+		recordSessionCreatedContext(map[string]interface{}{"contextId": "ctx-sec-1"}, secArgs)
+
+		byCtx := prepareSessionArgs(map[string]interface{}{"contextId": "ctx-sec-1"})
+		if byCtx["agentId"] != "mcp_test_base:qa-security" || byCtx["agentName"] != "QA-Security" || byCtx["agentColor"] != "red" {
+			t.Fatalf("expected contextId affinity for QA-Security, got %#v", byCtx)
+		}
+
+		recordSessionOpenedTabWithArgs(map[string]interface{}{"id": float64(-555), "contextId": "ctx-sec-1"}, byCtx)
+		byNegTab := prepareSessionArgs(map[string]interface{}{"tabId": float64(-555)})
+		if byNegTab["agentId"] != "mcp_test_base:qa-security" || byNegTab["agentName"] != "QA-Security" {
+			t.Fatalf("expected negative tabId affinity for QA-Security, got %#v", byNegTab)
+		}
+
+		recordSessionClosedContext(map[string]interface{}{"contextId": "ctx-sec-1"}, byCtx)
+		afterCtxClose := prepareSessionArgs(map[string]interface{}{"contextId": "ctx-sec-1"})
+		if afterCtxClose["agentId"] != "mcp_test_base" {
+			t.Fatalf("expected closed context identity to be removed, got %#v", afterCtxClose)
+		}
+	})
 }

@@ -30,7 +30,29 @@ if (!binaryExists) {
   await fs.rm(temporary, { recursive: true, force: true }).catch(() => {});
   throw new Error(`Packaged binary not found at ${binary}. Run 'npm run build:cli' first.`);
 }
-const child = spawn(binary, ["mcp"], { cwd: temporary, env: environment, stdio: ["pipe", "pipe", "inherit"] });
+// Verify default `agent-pilot mcp` launches in Code Mode (2 sandboxed tools: pilot_search, pilot_execute)
+{
+  const defaultChild = spawn(binary, ["mcp"], { cwd: temporary, env: environment, stdio: ["pipe", "pipe", "inherit"] });
+  const defaultTools = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("Default Code Mode MCP tools/list timeout")), 15000);
+    readline.createInterface({ input: defaultChild.stdout }).on("line", (line) => {
+      try {
+        const msg = JSON.parse(line);
+        if (msg.id === 2) {
+          clearTimeout(timer);
+          resolve(msg.result?.tools || []);
+        }
+      } catch {}
+    });
+    defaultChild.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05", clientInfo: { name: "packaged-default-check", version: "1" }, capabilities: {} } }) + "\n");
+    defaultChild.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }) + "\n");
+  });
+  defaultChild.kill();
+  assert.deepEqual(defaultTools.map((t) => t.name).sort(), ["pilot_execute", "pilot_search"]);
+  console.log("PASS default `agent-pilot mcp` exposes Code Mode (pilot_search, pilot_execute)");
+}
+
+const child = spawn(binary, ["mcp", "--mode", "classic"], { cwd: temporary, env: environment, stdio: ["pipe", "pipe", "inherit"] });
 let sequence = 0;
 const pending = new Map();
 readline.createInterface({ input: child.stdout }).on("line", line => {

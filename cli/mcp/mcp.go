@@ -35,7 +35,7 @@ import (
 // partial JSON-RPC lines.
 var mcpWriteMu sync.Mutex
 var mcpBridgePort atomic.Int64
-var mcpMode atomic.Int32 // 0 = classic, 1 = code
+var mcpMode atomic.Int32 // 0 = code (default), 1 = classic
 
 // Mode selects the tool surface exposed by the MCP stdio server.
 type Mode string
@@ -51,21 +51,21 @@ type ServerOptions struct {
 	Mode Mode
 }
 
-// ParseMode parses an MCP server mode string ("" defaults to ModeClassic).
+// ParseMode parses an MCP server mode string ("" defaults to ModeCode).
 func ParseMode(raw string) (Mode, error) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "", string(ModeClassic):
-		return ModeClassic, nil
-	case string(ModeCode):
+	case "", string(ModeCode):
 		return ModeCode, nil
+	case string(ModeClassic):
+		return ModeClassic, nil
 	default:
-		return "", fmt.Errorf("invalid MCP mode %q (supported: classic, code)", raw)
+		return "", fmt.Errorf("invalid MCP mode %q (supported: code, classic)", raw)
 	}
 }
 
 // SetMode switches the active MCP tool surface for this process.
 func SetMode(mode Mode) {
-	if mode == ModeCode {
+	if mode == ModeClassic {
 		mcpMode.Store(1)
 		return
 	}
@@ -75,9 +75,9 @@ func SetMode(mode Mode) {
 // CurrentMode returns the active MCP tool surface for this process.
 func CurrentMode() Mode {
 	if mcpMode.Load() == 1 {
-		return ModeCode
+		return ModeClassic
 	}
-	return ModeClassic
+	return ModeCode
 }
 
 func activeTools() []ToolInfo {
@@ -135,8 +135,8 @@ func RunMCPServerWithOptions(opts ServerOptions) {
 	if mode == "" {
 		parsed, err := ParseMode(config.DefaultMCPMode())
 		if err != nil {
-			log.Printf("[MCP] %v; falling back to %q", err, ModeClassic)
-			parsed = ModeClassic
+			log.Printf("[MCP] %v; falling back to %q", err, ModeCode)
+			parsed = ModeCode
 		}
 		mode = parsed
 	}

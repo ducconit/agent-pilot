@@ -6,6 +6,10 @@ import (
 )
 
 func TestRecorderMeasureRequiresTabIDInSchemaAndValidation(t *testing.T) {
+	prev := CurrentMode()
+	SetMode(ModeClassic)
+	t.Cleanup(func() { SetMode(prev) })
+
 	tool := findTool("browser_recorder_measure")
 	if tool == nil {
 		t.Fatal("browser_recorder_measure tool missing")

@@ -27,7 +27,7 @@ import (
 	"github.com/ducconit/agent-pilot/cli/version"
 )
 
-// resolveMCPMode parses --mode (falling back to AGENT_PILOT_MCP_MODE / classic)
+// resolveMCPMode parses --mode (falling back to AGENT_PILOT_MCP_MODE / code)
 // and rejects unexpected positional arguments.
 func resolveMCPMode(args []string) (mcp.Mode, error) {
 	cmdArgs, parseErr := parseCmdArgs(args, []FlagDef{{Name: "mode"}})
@@ -35,7 +35,7 @@ func resolveMCPMode(args []string) (mcp.Mode, error) {
 		return "", fmt.Errorf("❌ Tham số mcp không hợp lệ: %v", parseErr)
 	}
 	if len(cmdArgs.Positional) > 0 {
-		return "", fmt.Errorf("❌ Tham số không hợp lệ cho lệnh mcp: %s (sử dụng: agent-pilot mcp [--mode classic|code])", cmdArgs.Positional[0])
+		return "", fmt.Errorf("❌ Tham số không hợp lệ cho lệnh mcp: %s (sử dụng: agent-pilot mcp [--mode code|classic])", cmdArgs.Positional[0])
 	}
 	rawMode := strings.TrimSpace(cmdArgs.String("mode", ""))
 	if rawMode == "" {
@@ -43,7 +43,7 @@ func resolveMCPMode(args []string) (mcp.Mode, error) {
 	}
 	mode, err := mcp.ParseMode(rawMode)
 	if err != nil {
-		return "", fmt.Errorf("❌ Chế độ MCP không hợp lệ %q (hỗ trợ: classic, code)", rawMode)
+		return "", fmt.Errorf("❌ Chế độ MCP không hợp lệ %q (hỗ trợ: code, classic)", rawMode)
 	}
 	return mode, nil
 }
@@ -62,7 +62,7 @@ func newMCPCommand() *cobra.Command {
 		})
 		return nil
 	})
-	cmd.Flags().String("mode", "classic", "MCP server mode: classic (68 tools) or code (2 sandboxed tools: pilot_search, pilot_execute)")
+	cmd.Flags().String("mode", "code", "MCP server mode: code (default, 2 sandboxed tools: pilot_search, pilot_execute) or classic (68 discrete tools)")
 	return cmd
 }
 
@@ -233,17 +233,32 @@ func newSkillCommand() *cobra.Command {
 }
 
 func newExportMCPCommand() *cobra.Command {
-	return newLeafCommand("export-mcp", nil, func(args []string) error {
-		outDir := "mcp/agent-pilot"
-		if len(args) > 0 {
-			outDir = args[0]
+	cmd := newLeafCommand("export-mcp", nil, func(args []string) error {
+		cmdArgs, parseErr := parseCmdArgs(args, []FlagDef{{Name: "mode"}})
+		if parseErr != nil {
+			return fmt.Errorf("❌ Tham số export-mcp không hợp lệ: %v", parseErr)
 		}
-		if err := mcp.ExportMCPSchemas(outDir); err != nil {
+		outDir := "mcp/agent-pilot"
+		if len(cmdArgs.Positional) > 0 {
+			outDir = cmdArgs.Positional[0]
+		}
+		rawMode := strings.TrimSpace(cmdArgs.String("mode", ""))
+		if rawMode == "" {
+			rawMode = config.DefaultMCPMode()
+		}
+		mode, err := mcp.ParseMode(rawMode)
+		if err != nil {
+			return fmt.Errorf("❌ Chế độ MCP không hợp lệ %q (hỗ trợ: code, classic)", rawMode)
+		}
+		count, err := mcp.ExportMCPSchemasForMode(outDir, mode)
+		if err != nil {
 			return fmt.Errorf("❌ Lỗi xuất MCP schemas: %v", err)
 		}
-		fmt.Printf("✅ Đã xuất %d tool schemas MCP thành công vào: %s\n", len(mcp.Tools()), outDir)
+		fmt.Printf("✅ Đã xuất %d tool schemas MCP (%s mode) thành công vào: %s\n", count, mode, outDir)
 		return nil
 	})
+	cmd.Flags().String("mode", "code", "Schema set to export: code (default, 2 tools) or classic (68 tools)")
+	return cmd
 }
 
 func newVersionCommand() *cobra.Command {

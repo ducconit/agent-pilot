@@ -4,14 +4,14 @@
  *
  * Usage:
  *   npx -y github:ducconit/agent-pilot install [options]
- *   npx -y github:ducconit/agent-pilot mcp --mode code
+ *   npx -y github:ducconit/agent-pilot mcp
  *
  * Options for `install`:
  *   --version <vX.Y.Z>   Release tag to download (default: v<package.json version>)
  *   --dir <path>         Root install directory (default: ~/.agent-pilot)
  *   --bin-dir <path>     Directory to install the native agent-pilot executable (default: ~/.agent-pilot/bin)
  *   --no-path            Skip adding the binary directory to your shell/User PATH
- *   --no-service         Skip registering/restarting the background bridge daemon
+ *   --no-service         Skip background daemon (single-IDE MCP auto-starts an embedded bridge)
  *   --no-skill           Skip running `agent-pilot skill install --force`
  *   --dry-run            Resolve URLs and paths without downloading or writing files
  *   -h, --help           Show help message
@@ -554,12 +554,12 @@ export async function downloadAndInstallBundle(opts = {}) {
   log("");
   log("Next steps:");
   log(`  1. Open chrome://extensions -> Developer mode -> Load unpacked -> select: ${extensionsDir}`);
-  log("  2. Add recommended MCP Code Mode config to your AI client:");
+  log("  2. Add MCP config to your AI client (Code Mode is default; pass '--mode classic' only for 68 discrete tools):");
   log(JSON.stringify({
     mcpServers: {
       "agent-pilot": {
         command: installedBin,
-        args: ["mcp", "--mode", "code"],
+        args: ["mcp"],
         env: { AGENT_PILOT_PORT: "58765" },
       },
     },
@@ -595,7 +595,7 @@ function printHelp() {
 
 Usage:
   npx -y github:${REPO} install [options]
-  npx -y github:${REPO} mcp --mode code
+  npx -y github:${REPO} mcp
   npx -y github:${REPO} <cli-command> [args...]
 
 Install options:
@@ -603,7 +603,7 @@ Install options:
   --dir <path>                Root install directory (default: ~/.agent-pilot)
   --bin-dir <path>            Binary installation directory (default: ~/.agent-pilot/bin)
   --no-path                   Skip adding the binary directory to shell/User PATH
-  --no-service                Skip registering/starting background daemon
+  --no-service                Skip background daemon (single-IDE MCP auto-starts embedded bridge)
   --no-skill                  Skip installing the agent-pilot skill
   --dry-run                   Print resolved URLs and target paths only
   -h, --help                  Show this help`);
