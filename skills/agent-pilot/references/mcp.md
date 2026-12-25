@@ -24,9 +24,10 @@ try {
 
 Guardrails enforced automatically: script size cap (`256 KiB`), hard timeout (`timeoutMs`, default `60000`, max `300000`), tool-call quota (`maxCalls`, default `50`, max `200`), log/output caps, `unclosedTabIds` + `failedCall` reporting on failure, and bridge secret redaction.
 
-Practical Code Mode rules (see [codemode-examples.js](../examples/codemode-examples.js) for 5 full patterns covering multi-route sweeps, Basic Auth + `fetch`, conditional snapshots, responsive viewports, and `pilot.call`):
+Practical Code Mode rules (see [codemode-examples.js](../examples/codemode-examples.js) for 6 full patterns covering multi-route sweeps, Basic Auth + `fetch`, conditional snapshots, responsive viewports, `pilot.call`, and Playwright export):
 - Keep `return` compact (`< 2 KB`): slice `innerText` / error bodies inside JS and return counts, statuses, and screenshot file paths rather than raw page dumps.
 - After opening a page with HTTP Basic Auth (`openTab({ url, username, password })`), call `pilot.navigate({ tabId, url })` to the credential-free URL before running relative `fetch('/...')` inside `pilot.evaluate` (Chrome rejects relative `fetch` while `location.href` still contains embedded credentials).
+- For flows that will run repeatedly, turn on `pilot.recorderStart({ tabId })` during exploration and read `pilot.recorderExport({ tabId }).playwright` (main-frame scope; or promote the passing script directly) into a persistent Playwright `.spec.ts` test; add `expect(...)` assertions and replace `<SENSITIVE_VALUE>` with `process.env.*` / `storageState` so regression reruns cost ~0 LLM tokens.
 
 The generated schemas in `mcp/agent-pilot/` are authoritative. This repository currently exports 68 schema files; clients that show an older count or omit newer actions are using a stale provider cache. `browser_run_actions.actions` is an array of action objects (`{"type":"click",...}`), not an array of strings.
 

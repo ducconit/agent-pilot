@@ -184,3 +184,29 @@ try {
   await pilot.closeTab({ tabId: tab.id });
 }
 */
+
+// ============================================================================
+// 6. Record flow & export Playwright (.spec.ts) starter for ~0-token reruns
+//    After export: add `expect(...)` assertions + runtime error guards, and
+//    replace `<SENSITIVE_VALUE>` with `process.env.*` or `storageState`.
+//    (Main-frame steps only; iframe targets are rejected by Playwright export.)
+// ============================================================================
+/*
+const tab = pilot.openTab({ url: "http://127.0.0.1:3000/orders", waitMs: 600 });
+try {
+  pilot.recorderStart({ tabId: tab.id, title: "Create Order Flow" });
+  pilot.click({ tabId: tab.id, selector: "[data-testid=new-order]" });
+  pilot.type({ tabId: tab.id, selector: "#customer-name", text: "QA Test", clear: true });
+  pilot.click({ tabId: tab.id, selector: "button[type=submit]", waitForText: "Created" });
+  pilot.recorderStop({ tabId: tab.id });
+
+  const exported = pilot.recorderExport({ tabId: tab.id });
+  return {
+    stepCount: exported.recorder?.steps?.length ?? 0,
+    exportErrors: exported.exportErrors ?? {},
+    playwright: exported.playwright
+  };
+} finally {
+  pilot.closeTab({ tabId: tab.id });
+}
+*/

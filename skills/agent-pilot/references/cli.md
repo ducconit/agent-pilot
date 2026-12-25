@@ -74,11 +74,19 @@ agent-pilot recorder measure --file checkout.recorder.json --tab 123 --format js
 ```
 
 `recorder import`, `state`, `edit`, and `clear` support JSON editing without
-opening DevTools. `recorder measure` combines trace start, flow replay and
-trace stop in one CLI command. It requires a positive Chrome tab ID and returns
-a compact trace by default; add `--include-events` for the full event summary.
-Imported iframe/target, viewport, and advanced assertion steps remain in the
-exported JSON but fail explicitly when the extension cannot replay them.
+opening DevTools. `recorder export --tab 123 --format json` returns
+`{ recorder, batch, playwright }`, where `.playwright` is a ready-to-edit
+`.spec.ts` starter using Playwright locator precedence (`getByTestId` →
+`getByRole` → `getByPlaceholder` → `locator`). For regression flows run
+repeatedly, add `expect(...)` assertions, attach runtime error guards, and
+replace any `<SENSITIVE_VALUE>` placeholders with `process.env.*` /
+`storageState` before running via `npx playwright test` (~0 LLM tokens per
+rerun). `recorder measure` combines trace start, flow replay and trace stop in
+one CLI command. It requires a positive Chrome tab ID and returns a compact
+trace by default; add `--include-events` for the full event summary. Imported
+iframe/target, viewport, and advanced assertion steps remain in the exported
+JSON but fail explicitly when the extension cannot replay them (Playwright
+export is likewise limited to main-frame steps).
 
 If `tabs` returns an empty list, it normally means no tab has been opened or granted to the `🤖 Agent Pilot` group (or your self-named `🤖 <AgentName>` group). Use `open`, or ask the user to move an existing tab into that group / attach it from the side panel. `agent-pilot tabs` prints `[groupTitle]` per tab (`groupTitle`/`groupColor` in `--format json`).
 
