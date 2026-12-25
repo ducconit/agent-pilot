@@ -21,7 +21,7 @@ bridge `--port`/`--bridge-port` and, when more than one Chrome is connected,
 
 | Path | How to identify it | Use it for | Does not provide |
 | --- | --- | --- | --- |
-| Extension relay | Positive Chrome `tabId`; tab is in the `🤖 Agent Pilot` group | DOM actions, snapshots, normal screenshots, Recorder, synthetic input, compact CSS/network/metrics | Real `HeapProfiler` snapshots on ordinary tabs; content receiver on `data:` URLs |
+| Extension relay | Positive Chrome `tabId`; tab is in the default `🤖 Agent Pilot` group or a self-named `🤖 <AgentName>` group | DOM actions, snapshots, normal screenshots, Recorder, synthetic input, compact CSS/network/metrics | Real `HeapProfiler` snapshots on ordinary tabs; content receiver on `data:` URLs |
 | Isolated DevTools runtime | Negative tab ID from `contextId`, or an explicit `contextId` | Lighthouse, AX tree, full CSS on isolated tabs, trace insights, native MP4, real heap files, service workers, PWA, WebMCP, third-party page tools | The extension's tab group state and normal extension-only UI state |
 | Page-provided tool API | `webmcp-*` or `3p-*` against a page that exposes the API | WebMCP tools and developer tools advertised by the page | Arbitrary Chrome/OS privileges; an undiscovered page tool cannot be executed |
 
@@ -34,7 +34,7 @@ remain on the same tab.
 
 | Task | CLI | MCP | Path and required conditions |
 | --- | --- | --- | --- |
-| Open (`--tab` to reuse tab), navigate (`url`/`back`/`forward`/`reload`), close (`<id1> <id2>...`, `--all`), list tabs | `open`, `navigate`, `close`, `tabs` | `browser_open_tab`, `browser_navigate`, `browser_close_tab`, `browser_list_tabs` | Extension relay; tabs belong to `🤖 Agent Pilot` group; add `includeSnapshot: true` (`--include-snapshot`) to save a round-trip |
+| Open (`--tab` to reuse tab), navigate (`url`/`back`/`forward`/`reload`), close (`<id1> <id2>...`, `--all`), list tabs | `open`, `navigate`, `close`, `tabs` (`--agent`/`--agent-name`, `--agent-id`) | `browser_open_tab`, `browser_navigate`, `browser_close_tab`, `browser_list_tabs` (`agentName`, `agentColor` / `clientInfo.name`) | Extension relay; tabs belong to `🤖 <AgentName>` or default `🤖 Agent Pilot` group; `tabs`/`browser_list_tabs` include `groupTitle`/`groupColor`; add `includeSnapshot: true` (`--include-snapshot`) to save a round-trip |
 | Multi-browser instance discovery & selection | `--instance-id <id>`, `/api/instances` | `browser_list_instances`, `browser_select_instance` | Discovers and routes commands to specific Chrome instances across bridge ports |
 | Persistent agent session & visual busy lock | `session start/end/status`, `busy on/off` | `browser_start_session`, `browser_end_session`, `browser_set_busy` | Extension relay; keeps neon cursor and user lock shield continuously visible during complex agent tasks |
 | Click (`dblClick`), type, fill form, scroll, hover, drag, key press, wait | `click`, `type`, `fill`, `scroll`, `hover`, `drag`, `key`, `wait` | `browser_click`, `browser_type`, `browser_fill_form`, `browser_scroll`, `browser_hover`, `browser_drag`, `browser_press_key`, `browser_wait_for` | Extension relay; synthetic DOM input by default; add `includeSnapshot: true` to get a fresh snapshot |
@@ -42,15 +42,15 @@ remain on the same tab.
 | File upload | `upload` (`--via auto\|cdp`) | `browser_upload_file` | Extension relay / CDP; files restricted to workspace or `/tmp` |
 | JavaScript alert/confirm/prompt dialogs | `dialog` (`accept`, `dismiss`, `prompt`) | `browser_handle_dialog` | Extension CDP (`Page.handleJavaScriptDialog`); handles modal JS dialogs |
 | Evaluate JS with `@ref`/selector `args` or file I/O | `evaluate` (`--arg`, `--args`, `-f`, `-o`, `--timeout` max `120000`) | `browser_evaluate` (`args`, `sourcePath`, `filePath`, `waitMs`/`sleepMs`, `waitForSelector`, `waitForText`) | Extension relay (`MAIN` world first, CDP fallback); `@ref` and CSS selectors in `args` resolve to live DOM `Element` nodes; `-o`/`filePath` restricted to workspace or `/tmp` |
-| Interactive page snapshot & element inspection | `snapshot`, `inspect`, `color` / `pick-color` | `browser_snapshot`, `browser_get_element`, `browser_pick_color` | Extension relay; bounded `maxElements` keeps snapshot small; `browser_get_element` extracts geometry & styles |
-| Screenshot (`png`/`jpeg`/`webp`) + text banner & visual annotations | `screenshot` (`--format`, `--quality`, `--step`, `--title`/`-c`, `--desc`, `--caption-pos`, `--highlight`, `--box`) | `browser_screenshot` (`format`, `quality`, `step`, `title`, `description`, `captionPosition`, `highlightSelector`, `boxes`, `clip`) | Extension relay (`OffscreenCanvas` annotation without mutating DOM); background capture requires CDP; save to `path` |
+| Interactive page snapshot & element inspection | `snapshot` (`--screenshot` / `-s`), `inspect`, `color` / `pick-color` | `browser_snapshot` (`includeScreenshot: true`), `browser_get_element`, `browser_pick_color` | Extension relay; bounded `maxElements` keeps snapshot small; `--screenshot`/`includeScreenshot` adds a Set-of-Marks image in the same call; `browser_get_element` extracts geometry & styles |
+| Screenshot (`png`/`jpeg`/`webp`) + text banner, visual annotations & Set-of-Marks | `screenshot` (`--format`, `--quality`, `--step`, `--title`/`-c`, `--desc`, `--caption-pos`, `--highlight`, `--box`, `--circle`, `--arrow`, `--callout`, `--badge`, `--icon`, `--redact`, `--spotlight`, `-i`/`--annotate-interactive`, `--som-color`) | `browser_screenshot` (`format`, `quality`, `step`, `title`, `description`, `captionPosition`, `highlightSelector`, `boxes`, `circles`, `arrows`, `callouts`, `badges`, `icons`, `redact`, `spotlight`, `annotateInteractive`, `somColor`, `clip`) | Extension relay (`OffscreenCanvas` annotation without mutating DOM); background capture requires CDP; save to `path` |
 | Atomic multi-step batch automation | `batch flow.json` | `browser_run_actions` (`actions: [...]`, `stopOnError`) | Single atomic network round-trip; saves ~80% context tokens and latency |
 | Device emulation & viewport resizing | `emulate`, `resize` | `browser_emulate`, `browser_resize_page` | Extension CDP; overrides device metrics, scale factor, user agent, and viewport size |
 | Isolated multi-tenant browser contexts | `devtools context-create/list/close` | `browser_create_context`, `browser_list_contexts`, `browser_close_context` | Isolated DevTools runtime; negative tab IDs prevent state leaks between tests |
 | UI Feedback Studio (human visual review) | `feedback list`, `feedback wait` | `browser_get_pending_feedback`, `browser_wait_for_feedback` | Channel B (saved inbox sessions) and Channel A (reactive long-polling for user submission) |
 | DevTools debugger connection status | `cdp status` | `browser_devtools_status` | Extension CDP; reports debugger attachment and domain status |
 | CSS inspection | `devtools css --tab <positive-id>` | `browser_get_css_styles` | Compact `summary` by default; use `computed`, `rules`, then `full` progressively |
-| Console/network summary & `msgid` lookup | `network list` (`--current-nav`, `--nav-id`), `network get` | `browser_get_devtools_data` (`msgid`, `includePreserved`, `navigationId`), `browser_list_network_requests`, `browser_get_network_request` | Extension relay & CDP; filter to latest navigation with `includePreserved: false`; inspect single console message with `msgid` or fetch raw body with `browser_get_network_request` |
+| Console/network summary & `msgid` lookup | `console` (`list`, `errors`, `clear`), `network list` (`--current-nav`, `--nav-id`), `network get` | `browser_get_devtools_data` (`msgid`, `includePreserved`, `navigationId`), `browser_list_network_requests`, `browser_get_network_request` | Extension relay & CDP; filter to latest navigation with `includePreserved: false`; inspect single console message with `msgid` or fetch raw body with `browser_get_network_request` |
 | Virtual WebAuthn / Passkey testing | `webauthn` (`enable`, `add`, `credentials`, `verify`, `clear`, `remove`, `disable`) | `browser_webauthn` | Extension CDP (`WebAuthn` domain) on positive Chrome `tabId` |
 | Runtime metrics | `metrics` | `browser_performance_metrics` | Extension CDP on ordinary tabs; no heap snapshot is implied |
 | Performance trace and insights | `trace`, `devtools trace-insight` | `browser_performance_trace`, `browser_performance_analyze_insight` | Isolated DevTools for the full trace/insight runtime; stop the trace before reading insights |
@@ -83,6 +83,11 @@ structured payload before retrying.
 
 - Verify `/health` once per workflow and pin the port, instance, and returned
   tab ID. Do not repeatedly rediscover the active tab.
+- In multi-agent sessions, set `--agent "<name>"` / `AGENT_PILOT_AGENT_NAME`
+  (and optionally `--agent-id`) on CLI, or rely on MCP `clientInfo.name` /
+  `agentName`, so each agent gets its own color-coded Chrome Tab Group and
+  isolated `tabOwners` record. Per-tab operations serialize through a real
+  FIFO mutex (`runWithTabLock`).
 - Prefer one ordered CLI batch or MCP `browser_run_actions` call for a known
   sequence. Do not run stateful `screenshot`, `close`, Recorder, or trace calls
   concurrently.

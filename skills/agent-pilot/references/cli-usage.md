@@ -6,8 +6,9 @@ The `agent-pilot` standalone binary is a zero-dependency CLI written in Go for c
 
 ## 1. Global Flags & Conventions
 
-- **Default Port**: `58765` (WebSocket: `ws://127.0.0.1:58765`, HTTP: `http://127.0.0.1:58765`)
-- **Target Tab (`--tab <id>`) & Group Isolation (`🤖 Agent Pilot`)**: Commands strictly target tabs belonging to the `🤖 Agent Pilot` tab group. They never hijack the user's personal active tab outside the group. Specify `--tab <id>` to explicitly target a specific tab within the group, and always run `agent-pilot close` when finished testing to free RAM.
+- **Default Port**: `58765` (WebSocket: `ws://127.0.0.1:58765`, HTTP: `http://127.0.0.1:58765`). Override with `--port` / `--bridge-port` or `AGENT_PILOT_PORT`.
+- **Instance Pinning (`--instance-id`)**: Pin dispatch to a specific connected Chrome process (or set `AGENT_PILOT_INSTANCE_ID`). An unknown explicit instance fails closed.
+- **Target Tab (`--tab <id>`) & Per-Agent Group Isolation (`🤖 <AgentName>` / `🤖 Agent Pilot`)**: Commands strictly target tabs belonging to the default `🤖 Agent Pilot` tab group or a self-named per-agent group (`🤖 <AgentName>`). Pass `--agent "<name>"` / `--agent-name "<name>"` (or `AGENT_PILOT_AGENT_NAME`) to isolate your agent's tabs into a deterministic color-coded group; pass `--agent-id "<id>"` (or `AGENT_PILOT_AGENT_ID`, auto-derived as `agent:<lower>` when `--agent` is set) for `tabOwners` ownership enforcement and owner-scoped `close --all`. Commands never hijack the user's personal active tab outside agent groups. Specify `--tab <id>` to explicitly target a specific tab, and always run `agent-pilot close` when finished testing to free RAM.
 - **Output Format**: Commands output user-friendly icons (`✅`, `❌`, `🌐`) by default. `open`, `navigate`, `click`, `close`, and `emulate` accept `--format json` for machine-readable output without Go map formatting; `batch` and DevTools commands already emit JSON.
 
 ### 1.1 CDP Requirement Matrix (Mandatory vs Optional)
@@ -112,6 +113,12 @@ agent-pilot open https://example.com
 # Open URL and make it the active tab
 agent-pilot open https://example.com --active
 
+# Open URL inside a self-named color-coded Chrome Tab Group (🤖 Codex)
+agent-pilot open https://example.com --agent "Codex"
+
+# Open URL inside an isolated DevTools context (returns a negative tab ID)
+agent-pilot open https://example.com --context ctx-123 --isolated "checkout" --headless
+
 # Navigate an existing tab in-place using open --tab (instead of opening a new tab)
 agent-pilot open https://example.com/settings --tab 12345
 
@@ -134,7 +141,7 @@ agent-pilot close 12345 12346 12347
 agent-pilot close --all
 agent-pilot tabs close --all
 
-# List all open tabs in the 🤖 Agent Pilot group (Aliases: list, list-tabs, ls)
+# List all open tabs in managed agent groups (shows [groupTitle]; groupTitle/groupColor in JSON; Aliases: list, list-tabs, ls)
 agent-pilot tabs
 agent-pilot list --format json
 agent-pilot ls
@@ -292,6 +299,10 @@ agent-pilot screenshot -o /tmp/user-guide-login.png \
 # Capture specific element
 agent-pilot screenshot --mode element --selector ".hero-banner" -o ./banner.png
 
+# Set-of-Marks (SoM): overlay @1, @2, ... interactive badges onto screenshot (or combine with snapshot)
+agent-pilot screenshot -i --som-color amber -o /tmp/som.png --tab 12345
+agent-pilot snapshot --screenshot --tab 12345
+
 # Capture specific screen region or save as compressed WebP/JPEG
 agent-pilot screenshot --mode region --clip "0,0,800,600" -o ./region.png
 agent-pilot screenshot --format webp --quality 80 -o /tmp/viewport.webp --tab 12345
@@ -312,6 +323,8 @@ agent-pilot screenshot --format webp --quality 80 -o /tmp/viewport.webp --tab 12
 | `--icon <type:target[:label]>[│color]` | `icons` | Draw pure vector icon (`check`, `error`/`cross`, `warn`, `info`, `click`) on `target` |
 | `--redact <target>` | `redact` | Permanently mask sensitive element or `x,y,w,h` coordinates with a solid `#0f172a` block |
 | `--spotlight` | `spotlight` | Dim surrounding viewport outside highlighted/annotated elements |
+| `--annotate-interactive`, `-i` | `annotateInteractive` | Overlay Set-of-Marks `@1`, `@2`... badges and boxes onto all interactive viewport elements |
+| `--som-color <theme>` | `somColor` | Set-of-Marks color theme: `amber` (default), `cyan`, `green`, `red`, `purple` |
 | *(Batch / MCP JSON only)* | `boxes` / `clip` | `boxes`: array of custom highlight rectangles (`'@1\|red\|dashed:Label'`); `clip`: explicit `{ x, y, width, height }` region crop |
 
 ---
@@ -323,7 +336,13 @@ agent-pilot screenshot --format webp --quality 80 -o /tmp/viewport.webp --tab 12
 ```bash
 # Query CDP runtime metrics + Core Web Vitals (LCP, CLS, TBT, FCP, TTFB) + DOM/A11y health + diagnostics
 agent-pilot metrics [--tab 12345]
+agent-pilot metrics --bring-to-front --gc --tab 12345
 agent-pilot metrics --no-vitals --no-dom-health --tab 12345
+
+# Inspect runtime console logs / exceptions directly
+agent-pilot console errors --tab 12345
+agent-pilot console list --limit 50 --tab 12345
+agent-pilot console clear --tab 12345
 
 # Start & stop DevTools timeline trace (returns CPU breakdown, Long Tasks >=50ms, Forced Reflows, Hot Scripts)
 agent-pilot trace start [--tab 12345]
@@ -348,8 +367,10 @@ agent-pilot devtools heap-analyze --params '{"action":"compare","baseFilePath":"
 agent-pilot heap snapshot [--max-constructors 25] [--tab 12345]
 agent-pilot heap gc [--tab 12345]
 
-# Native extension-debugger tabs return HEAPPROFILER_UNAVAILABLE; no metrics
-# fallback baseline is created. Isolated tabs support real baseline/diff files.
+# On ordinary extension-debugger tabs, passing --file fails with HEAPPROFILER_UNAVAILABLE;
+# omitting --file on `heap baseline`/`diff` falls back to `snapshotMode: "runtime-counters-fallback"`
+# (tracking jsHeapUsedMB, liveDomElements, detachedOrUncollectedNodes, documents, and jsEventListeners).
+# Isolated negative tabs support real V8 .heapsnapshot baseline/diff files.
 
 # All-in-one DevTools snapshot (Console errors, failed Network requests, Web Vitals, DOM health, diagnostics)
 agent-pilot devtools [--tab 12345]
@@ -443,7 +464,7 @@ agent-pilot feedback wait 120
 
 ---
 
-## 10. Server & MCP Utilities
+## 11. Server & MCP Utilities
 
 ```bash
 # Start standalone bridge server in foreground (default port 58765)
@@ -458,7 +479,7 @@ agent-pilot export-mcp ./mcp/agent-pilot
 
 ---
 
-## 11. Skill Installation (`skill install`)
+## 12. Skill Installation (`skill install`)
 
 Install this `agent-pilot` skill directly from the standalone binary (the skill files are embedded at build time — no repository clone or Node.js required):
 

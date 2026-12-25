@@ -7,7 +7,7 @@ This reference guide provides end-to-end instructions for installing, configurin
 ## 1. Quick Installation Overview
 
 Agent Pilot consists of two core components:
-1. **Chrome Extension (Manifest V3)**: Injected into the browser to control DOM, mouse cursor, screenshots, and DevTools via CDP.
+1. **Chrome Extension (Manifest V3)**: Injected into the browser to control DOM, mouse cursor, screenshots, and DevTools via CDP. Static `content_scripts` in `manifest.json` are scoped to loopback (`localhost` / `127.0.0.1`); managed Agent Pilot tabs receive automatic runtime injection on navigation or adoption, keeping non-managed personal tabs overhead-free.
 2. **Standalone Go CLI & MCP Server (`agent-pilot`)**: High-performance local bridge running as a user background service on the configured port (default `58765`).
 
 ### 1.1 Rapid AI Agent Installation (`npx skills add`)
@@ -89,9 +89,12 @@ npm run pack:bundle
 Download the pre-compiled binary for your operating system from GitHub Releases or build from source:
 
 ```bash
-# Build from source (run from the repository root)
+# Full self-contained build (embeds DevTools runtime + skill files; run from repo root)
 npm run build:cli
 sudo cp cli/agent-pilot /usr/local/bin/   # or copy to ~/.local/bin/
+
+# Lightweight local dev build (skips re-packing the embedded DevTools runtime when devtools/ & node_modules/ exist)
+go build -o cli/agent-pilot ./cli/cmd/agent-pilot
 ```
 
 ### Step 2: Install Persistent Background Service

@@ -44,11 +44,11 @@ For a compact DevTools batch, use action objects:
 
 | Need | MCP tool |
 | --- | --- |
-| Open/navigate/back/forward/reload/close/list | `browser_open_tab`, `browser_navigate` (`action: "url"\|"back"\|"forward"\|"reload"`, `ignoreCache`, `initScript`, `handleBeforeUnload`), `browser_close_tab`, `browser_list_tabs` |
+| Open/navigate/back/forward/reload/close/list | `browser_open_tab` (`agentName`, `agentColor` — auto-populated from `initialize` `clientInfo.name`), `browser_navigate` (`action: "url"\|"back"\|"forward"\|"reload"`, `ignoreCache`, `initScript`, `handleBeforeUnload`), `browser_close_tab`, `browser_list_tabs` (returns `groupTitle`, `groupColor`) |
 | Multi-browser instance discovery & routing | `browser_list_instances`, `browser_select_instance` (`instanceId`) |
 | Persistent agent session & visual busy lock | `browser_start_session` (`name`), `browser_end_session` (`closeTab`), `browser_set_busy` (`busy`, `action`) |
-| Batch action pipeline (multi-step single round-trip) | `browser_run_actions` (`actions: [{type/action, ...}]`, `stopOnError`, `omitDataUrls`) |
-| Find interactive controls / accessibility snapshot | `browser_snapshot` (or `includeSnapshot: true` on interaction/navigation tools) |
+| Batch action pipeline (multi-step single round-trip) | `browser_run_actions` (`actions: [{type/action, ...}]`, `agentName`, `agentColor`, `stopOnError`, `omitDataUrls`) |
+| Find interactive controls / accessibility snapshot | `browser_snapshot` (`includeScreenshot: true` for combined Set-of-Marks capture, or `includeSnapshot: true` on interaction/navigation tools) |
 | Inspect one element / sample pixel color | `browser_get_element` (`includeStyles`), `browser_pick_color` (`x`, `y`) |
 | Evaluate JS with `@ref`/selector args or disk I/O | `browser_evaluate` (`script` or `sourcePath`, `args: ["@1", ...]`, `filePath`, `waitMs`/`sleepMs`, `waitForSelector`, `waitForText`) |
 | Fill several form fields / upload files | `browser_fill_form` (`fields`), `browser_upload_file` (`files`, `selector`, `via: "auto"\|"cdp"`) |
@@ -56,7 +56,7 @@ For a compact DevTools batch, use action objects:
 | Wait for DOM state / JavaScript dialogs | `browser_wait_for` (`selector`, `text`, `state`, `timeoutMs`), `browser_handle_dialog` (`accept`, `promptText`) |
 | Device emulation & viewport resizing | `browser_emulate` (`device`, `viewport`, `userAgent`), `browser_resize_page` (`width`, `height`, `deviceScaleFactor`, `mobile`) |
 | Isolated multi-tenant browser contexts | `browser_create_context` (`name`), `browser_list_contexts`, `browser_close_context` (`contextId`) |
-| Screenshot (`png`/`jpeg`/`webp` + banner/highlight/arrows/badges/icons) | `browser_screenshot` (`format`, `quality`, `path`, `step`, `title`/`caption`, `description`, `captionPosition`, `highlightSelector`, `arrows`, `callouts`, `badges`, `boxes`, `circles`, `icons`, `redact`, `spotlight`, `clip`) |
+| Screenshot (`png`/`jpeg`/`webp` + banner/highlight/arrows/badges/icons/SoM) | `browser_screenshot` (`format`, `quality`, `path`, `step`, `title`/`caption`, `description`, `captionPosition`, `highlightSelector`, `arrows`, `callouts`, `badges`, `boxes`, `circles`, `icons`, `redact`, `spotlight`, `annotateInteractive`, `somColor`, `clip`) |
 | Native MP4 screen recording (screencast) | `browser_screencast_start` (`filePath`, `fps`, `tabId`), `browser_screencast_stop` (`tabId`) |
 | Console/network/metrics, HTTP bodies & DevTools health | `browser_devtools_status`, `browser_get_devtools_data` (`msgid`, `includePreserved`, `navigationId`), `browser_list_network_requests`, `browser_get_network_request` (`requestId`, `filePath`), `browser_get_css_styles` (`detail: "summary"\|"computed"\|"rules"\|"full"`) |
 | Human UI Feedback Studio (Channel A / Channel B) | `browser_get_pending_feedback` (`limit`, `sessionId`, `clear`), `browser_wait_for_feedback` (`timeout`) |
@@ -93,11 +93,11 @@ Prefer `browser_snapshot` with a bounded `maxElements` and `waitForSelector` ove
 - Synthetic DOM actions do not require CDP and are safer for ordinary pages.
 - Use `via: "cdp"` for trusted input, cross-origin frames, canvas, and WebGL. Use `via: "auto"` when a synthetic fallback is acceptable.
 - CDP-dependent actions can fail if another debugger is attached. Check `browser_devtools_status` only when the requested operation needs CDP.
-- HeapProfiler is not available on ordinary extension-debugger tabs. `browser_take_heapsnapshot` returns `HEAPPROFILER_UNAVAILABLE` and does not save a fake performance-metrics baseline. Use an isolated DevTools context when a real heap snapshot is required.
+- HeapProfiler is not available on ordinary extension-debugger tabs. Requesting a raw `.heapsnapshot` `filePath` returns `HEAPPROFILER_UNAVAILABLE`; omitting `filePath` on baseline/diff falls back to `snapshotMode: "runtime-counters-fallback"`. Use an isolated DevTools context when a real `.heapsnapshot` file is required.
 - Call `browser_heap_capability` first. Ordinary tabs report `supported:false`; isolated negative-tab IDs report real `snapshot`, `baseline`, `diff`, and `collectGarbage` support. Pass `filePath` to `browser_take_heapsnapshot`, then use `browser_analyze_heapsnapshot` for summary/query/retainers/constructor compare.
-- Heap baseline/diff is not emulated on ordinary extension-debugger tabs. Treat `HEAPPROFILER_UNAVAILABLE` or protocol `-32601` as an explicit capability boundary; do not interpret runtime metrics as a heap snapshot or leak diff.
+- Treat `HEAPPROFILER_UNAVAILABLE` or protocol `-32601` as an explicit capability boundary; do not interpret `runtime-counters-fallback` metrics as a V8 heap graph.
 - `browser_get_css_styles` is compact by default (`detail: "summary"`). Use `detail: "computed"` with `groups`/`properties`, `detail: "rules"` with `includeInherited`, or `detail: "full"` only when the complete cascade is needed. The response reports direct rules and inherited sources separately.
-- Lighthouse uses a bounded runtime budget and resets the private DevTools process after a timeout; a timed-out audit should be retried once only after inspecting the returned error. `browser_accessibility_snapshot` uses a separate path and remains callable after audit recovery.
+- Lighthouse uses a bounded runtime budget inside the per-lane concurrent DevTools worker (`ping`/`cancel` run out-of-band). A timed-out audit cancels only its own lane without killing other agents' concurrent DevTools sessions; the worker is restarted only if it stops responding to `ping`. A timed-out audit should be retried once only after inspecting the returned error. `browser_accessibility_snapshot` uses a separate path and remains callable after audit recovery.
 - Extension-backed snapshot/screenshot and batch capture on `data:` URLs return `DATA_URL_UNSUPPORTED`: Chrome does not inject the Agent Pilot content receiver into a `data:` document. Use HTTP/localhost for those operations; the isolated DevTools runtime can inspect `data:` URLs through CDP.
 - Native MP4 screencast, PWA install/launch/uninstall, WebMCP and third-party developer-tool discovery/execution are exposed in both MCP and CLI. Availability of PWA/WebMCP remains dependent on the Chrome build/page APIs.
 - Chrome Recorder flows are exposed in both MCP and CLI. The extension records navigation, clicks, input changes, Enter keys and settled viewport scroll positions. Import/export preserves the JSON fields; unsupported iframe/target, viewport and advanced assertion steps fail explicitly on replay. Use `browser_recorder_measure` with a positive Chrome tab ID for trace → replay → trace stop in one call; it returns compact trace data by default and accepts `includeEvents: true` for raw event summaries.
@@ -114,7 +114,9 @@ Use `reload` for an unpacked extension update. Do not implement reload as `setEn
 
 ## Session isolation and cleanup
 
-- Only tabs in the `🤖 Agent Pilot` group are visible to page tools.
+- Only tabs in the default `🤖 Agent Pilot` group or a self-named per-agent group (`🤖 <AgentName>`) are visible to page tools.
+- MCP captures `clientInfo.name` during `initialize` to automatically name and color-code the session's tab group; pass `agentName` / `agentColor` on `browser_open_tab` or `browser_run_actions` to override it. `browser_list_tabs` reports `groupTitle` and `groupColor` per tab.
+- Tab ownership (`tabOwners`) is persisted in `chrome.storage.session` across service worker restarts so anonymous callers cannot hijack or bulk-close another agent's tabs.
 - Context tabs for isolated sessions use negative IDs; do not confuse context isolation with tab-group isolation.
 - Never close another agent's tab. Close tabs created by the current workflow with `browser_close_tab` or the final batch `close` action.
 - For independent login state, create a browser context and pass its `contextId`; use a fresh snapshot after navigation.

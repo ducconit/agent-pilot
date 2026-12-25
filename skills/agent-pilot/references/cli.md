@@ -21,6 +21,11 @@ agent-pilot service status
 # Always create a controlled tab first; capture the returned tab id
 agent-pilot open http://127.0.0.1:3000
 
+# Multi-agent isolation: name your own color-coded tab group (🤖 <AgentName>; default 🤖 Agent Pilot)
+agent-pilot open http://127.0.0.1:3000 --agent "Codex" --format json
+agent-pilot snapshot --screenshot --tab 123 -o /tmp/som.png --format json
+agent-pilot screenshot -i --som-color amber -o /tmp/som.png --tab 123
+
 # Machine-readable interaction output (add --include-snapshot to get a snapshot in the same round-trip)
 agent-pilot open http://127.0.0.1:3000 --include-snapshot --format json
 agent-pilot open http://127.0.0.1:3000/dashboard --tab 123 --format json
@@ -70,7 +75,9 @@ a compact trace by default; add `--include-events` for the full event summary.
 Imported iframe/target, viewport, and advanced assertion steps remain in the
 exported JSON but fail explicitly when the extension cannot replay them.
 
-If `tabs` returns an empty list, it normally means no tab has been opened or granted to the `🤖 Agent Pilot` group. Use `open`, or ask the user to move an existing tab into that group / attach it from the side panel.
+If `tabs` returns an empty list, it normally means no tab has been opened or granted to the `🤖 Agent Pilot` group (or your self-named `🤖 <AgentName>` group). Use `open`, or ask the user to move an existing tab into that group / attach it from the side panel. `agent-pilot tabs` prints `[groupTitle]` per tab (`groupTitle`/`groupColor` in `--format json`).
+
+`--agent` / `--agent-name` (`AGENT_PILOT_AGENT_NAME`) isolates an agent's tabs into a deterministic color-coded Chrome Tab Group (`🤖 <AgentName>`, default `🤖 Agent Pilot`). `--agent-id` (`AGENT_PILOT_AGENT_ID`) sets the logical owner ID used for `tabOwners` isolation and owner-scoped `close --all`; when `--agent` is set without `--agent-id`, it auto-derives `agent:<lower>`.
 
 `--port` is an alias for `--bridge-port` and applies to every browser command, including `tabs`, `open`, `cdp`, and `batch`. `--instance-id` pins dispatch to one connected Chrome process; an unknown explicit instance fails closed instead of falling back to the active browser. `AGENT_PILOT_INSTANCE_ID` provides the same pin for scripts that cannot add a flag.
 
@@ -127,15 +134,17 @@ Use inline `waitMs`, `waitForSelector`, `waitForText`, or `includeSnapshot` (`--
   - `--icon "<check|error|warn|info|click>:<target>[:label][|color]"` (`icons`): Vector status icon or click-ripple cursor on target (e.g. `--icon "check:@1:Hợp lệ"` `--icon "error:#email:Sai định dạng"` `--icon "click:@3"`).
   - `--redact "<target>"` (`redact`): Permanently mask sensitive DOM elements or `x,y,w,h` coordinates with a solid `#0f172a` `[REDACTED]` block.
   - `--spotlight` (`spotlight: true`): Dim the surrounding page (`rgba(15, 23, 42, 0.56)`) while keeping all highlighted/annotated elements bright.
+  - **Set-of-Marks (SoM) Interactive Overlay**: `--annotate-interactive` / `-i` (`annotateInteractive: true`) with optional `--som-color <amber|cyan|green|red|purple>` (`somColor`) automatically draws `@1`, `@2`, `@3`... badge pills and bounding boxes on interactive viewport elements. Or pass `agent-pilot snapshot --screenshot` / `-s` (`includeScreenshot: true`) to receive both the compact snapshot and SoM screenshot in one call.
 
 ## Compact DevTools & Virtual WebAuthn workflow
 
 ```bash
 agent-pilot devtools status --tab 123
+agent-pilot console errors --tab 123
 agent-pilot network list --current-nav --tab 123
 agent-pilot webauthn add --protocol ctap2 --transport internal --tab 123
 agent-pilot webauthn credentials --id <authenticatorId> --tab 123
-agent-pilot metrics --tab 123
+agent-pilot metrics --bring-to-front --gc --tab 123
 agent-pilot trace start --tab 123
 agent-pilot trace stop --tab 123
 agent-pilot heap capability --tab 123       # probe before doing heap work
@@ -145,7 +154,7 @@ agent-pilot devtools heap-analyze --params '{"action":"summary","filePath":"/tmp
 agent-pilot devtools heap-analyze --params '{"action":"compare","baseFilePath":"/tmp/base.heapsnapshot","currentFilePath":"/tmp/current.heapsnapshot"}'
 ```
 
-Heap support is explicit: call `heap capability` first. Ordinary extension-debugger tabs return `supported:false` with `HEAPPROFILER_UNAVAILABLE`; they never create a fake metrics baseline. Create an isolated context (`agent-pilot devtools context-create`), open its negative tab, and pass `--file` to capture a real `.heapsnapshot`; isolated tabs support baseline/diff and the saved file can be analyzed with `devtools heap-analyze`.
+Heap support is explicit: call `heap capability` first. On ordinary extension-debugger tabs, requesting a raw `.heapsnapshot` via `--file` fails with `HEAPPROFILER_UNAVAILABLE`; omitting `--file` on `heap baseline`/`heap diff` falls back to `snapshotMode: "runtime-counters-fallback"` (tracking `jsHeapUsedMB`, `liveDomElements`, `detachedOrUncollectedNodes`, `documents`, and `jsEventListeners` deltas). Create an isolated context (`agent-pilot devtools context-create`), open its negative tab, and pass `--file` to capture a real `.heapsnapshot`; isolated tabs support baseline/diff and the saved file can be analyzed with `devtools heap-analyze`.
 
 The `devtools` command also exposes the MCP-only operations that do not have a
 separate top-level CLI command: `3p-list`, `3p-execute`, `webmcp-list`,
