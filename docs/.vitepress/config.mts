@@ -72,7 +72,7 @@ export default withMermaid(
           ],
 
           footer: {
-            message: 'Released under the MIT License • 100% Vibe-coded with Google Antigravity • Use with caution.',
+            message: 'Released under the Apache License 2.0 • 100% Vibe-coded with Google Antigravity • Use with caution.',
             copyright: 'Copyright © 2024-present DNT (ducconit).'
           },
 
@@ -152,7 +152,7 @@ export default withMermaid(
           ],
 
           footer: {
-            message: 'Phát hành theo giấy phép MIT License • 100% Vibe Coding cùng Google Antigravity • Cẩn trọng khi sử dụng.',
+            message: 'Phát hành theo giấy phép Apache License 2.0 • 100% Vibe Coding cùng Google Antigravity • Cẩn trọng khi sử dụng.',
             copyright: 'Bản quyền © 2024-hiện tại DNT (ducconit).'
           },
 

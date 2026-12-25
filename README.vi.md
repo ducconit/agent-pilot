@@ -10,7 +10,7 @@
 [![Status: Public Beta](https://img.shields.io/badge/Status-Public%20Beta-amber?style=flat-square&logo=statuspage)](#)
 [![CDP Protocol](https://img.shields.io/badge/Engine-Chrome%20DevTools%20Protocol-06b6d4?style=flat-square)](docs/vi/CDP_GUIDE.md)
 [![Cross-Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-blueviolet?style=flat-square)](#)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](LICENSE)
 [![100% Vibe Coded](https://img.shields.io/badge/100%25-Vibe%20Coded-purple?style=flat-square&logo=visualstudiocode)](#-tuyen-bo-mien-tru-trach-nhiem--vibe-coding)
 [![Built with Antigravity](https://img.shields.io/badge/Built%20with-Google%20Antigravity-4285F4?style=flat-square&logo=google)](#-tuyen-bo-mien-tru-trach-nhiem--vibe-coding)
 
@@ -233,5 +233,5 @@ agent-pilot close --tab 12345
 
 ## 📄 Bản Quyền & Giấy Phép
 
-Phát hành theo giấy phép mã nguồn mở [MIT License](LICENSE).
+Phát hành theo giấy phép mã nguồn mở [Apache License 2.0](LICENSE).
 Copyright (c) 2026 **DNT** ([@ducconit](https://github.com/ducconit)) & Agent Pilot Contributors.

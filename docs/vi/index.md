@@ -305,5 +305,5 @@ Dự án này là sản phẩm thử nghiệm được xây dựng **100% bằng
 ---
 
 <div style="text-align: center; margin: 3rem 0; color: var(--ap-text-muted); font-size: 0.85rem;">
-  Phát triển với Google Antigravity • Giấy phép MIT License • Tự chịu trách nhiệm khi sử dụng
+  Phát triển với Google Antigravity • Giấy phép Apache License 2.0 • Tự chịu trách nhiệm khi sử dụng
 </div>

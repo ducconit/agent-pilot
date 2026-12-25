@@ -24,7 +24,7 @@ Standard Chrome MCP servers typically run in a standalone browser window, steal 
 
 ### Q2: Does Agent Pilot require paid subscriptions or separate API keys?
 
-**No.** Agent Pilot is 100% free and open-source under the MIT License. The local Go CLI binary and Chrome extension run entirely on your local machine with zero telemetry or cloud subscription fees.
+**No.** Agent Pilot is 100% free and open-source under the Apache License 2.0. The local Go CLI binary and Chrome extension run entirely on your local machine with zero telemetry or cloud subscription fees.
 
 ---
 

@@ -138,4 +138,4 @@ agent-pilot skill install --agy --force    # Antigravity: ~/.gemini/config/skill
 | `Another debugger is already attached` | Đóng cửa sổ DevTools (<kbd>Cmd + Option + I</kbd>) trên tab đang điều khiển rồi thử lại. |
 
 ---
-MIT License · Tác giả **DNT** ([@ducconit](https://github.com/ducconit)) · https://github.com/ducconit/agent-pilot-extension
+Apache-2.0 License · Tác giả **DNT** ([@ducconit](https://github.com/ducconit)) · https://github.com/ducconit/agent-pilot-extension

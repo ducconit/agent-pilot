@@ -89,4 +89,4 @@ npm run pack:bundle:windows   # Chỉ đóng gói bản Windows (windows-amd64)
 ```
 
 ---
-MIT License · Tác giả **DNT** ([@ducconit](https://github.com/ducconit)) · https://github.com/ducconit/agent-pilot
+Apache-2.0 License · Tác giả **DNT** ([@ducconit](https://github.com/ducconit)) · https://github.com/ducconit/agent-pilot

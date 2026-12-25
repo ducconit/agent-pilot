@@ -305,5 +305,5 @@ This project is an experimental tool created **100% via vibe coding with Google 
 ---
 
 <div style="text-align: center; margin: 3rem 0; color: var(--ap-text-muted); font-size: 0.85rem;">
-  Engineered with Google Antigravity • MIT License • Use at your own risk
+  Engineered with Google Antigravity • Apache License 2.0 • Use at your own risk
 </div>

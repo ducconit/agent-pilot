@@ -143,4 +143,4 @@ agent-pilot close
 | Đổi cổng mặc định `58765` | Đặt biến môi trường `export AGENT_PILOT_PORT=58765` hoặc cấu hình `Environment="AGENT_PILOT_PORT=..."` trong `~/.config/systemd/user/agent-pilot.service`. |
 
 ---
-MIT License · Tác giả **DNT** ([@ducconit](https://github.com/ducconit)) · https://github.com/ducconit/agent-pilot-extension
+Apache-2.0 License · Tác giả **DNT** ([@ducconit](https://github.com/ducconit)) · https://github.com/ducconit/agent-pilot-extension

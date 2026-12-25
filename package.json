@@ -77,7 +77,7 @@
     "name": "DNT",
     "url": "https://github.com/ducconit"
   },
-  "license": "MIT",
+  "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+ssh://git@github.com/ducconit/agent-pilot.git"
