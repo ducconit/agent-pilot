@@ -1,0 +1,40 @@
+# Agent Pilot (Tiếng Việt)
+
+> Cầu nối điều khiển trình duyệt cục bộ (v1.4.0) cho AI Agent trên một cổng chung (58765). Hỗ trợ Skills + Go CLI độc lập và stdio MCP — **khuyến nghị dùng Pure-Go MCP Code Mode (`agent-pilot mcp --mode code`)** (2 tool trong sandbox, giảm 96.9% schema, không cần Node.js).
+
+Thông tin quan trọng cho AI Agent:
+- Cấu hình MCP khuyên dùng: `"command": "agent-pilot", "args": ["mcp", "--mode", "code"]` (hoặc `AGENT_PILOT_MCP_MODE=code`).
+- Code Mode chỉ expose `pilot_search` và `pilot_execute` trong sandbox Pure-Go Sobek (`timeoutMs` mặc định `60000`, `maxCalls` mặc định `150`, tối đa `500`).
+- Cô lập đa agent qua Chrome Tab Group riêng (`🤖 <AgentName>`) và `tabOwners`.
+- Repository: https://github.com/ducconit/agent-pilot | Releases: https://github.com/ducconit/agent-pilot/releases
+
+## Bắt Đầu & Cài Đặt
+
+- [Sổ Tay Sử Dụng & Cài Đặt](https://ducconit.github.io/agent-pilot/vi/USAGE_GUIDE.md): 3 prompt tự cài đặt cho AI Agent (Linux, macOS, Windows), hướng dẫn CLI và MCP Code Mode.
+- [Tích Hợp AI Agent (Skills, CLI & MCP)](https://ducconit.github.io/agent-pilot/vi/ANTIGRAVITY_INTEGRATION.md): Cấu hình MCP Code Mode (`--mode code`, khuyên dùng), Classic Mode và đa agent.
+- [Mẫu Prompt Thực Chiến](https://ducconit.github.io/agent-pilot/vi/PROMPT_RECIPES.md): Các prompt mẫu cho QA, chụp ảnh chú thích, debug và kiểm thử tự động.
+- [Gói Cài Đặt Theo OS](https://ducconit.github.io/agent-pilot/vi/BUNDLE_README.md): Cấu trúc gói phát hành tĩnh cho Linux, macOS và Windows.
+
+## Kiến Trúc, DevTools & Tham Chiếu
+
+- [Kiến Trúc Hệ Thống](https://ducconit.github.io/agent-pilot/vi/ARCHITECTURE.md): Bridge Go, MV3 extension, sandbox thuần Go Sobek, che giấu secret và cô lập đa agent.
+- [Hướng Dẫn CDP & Trusted Input](https://ducconit.github.io/agent-pilot/vi/CDP_GUIDE.md): Sử dụng Chrome DevTools Protocol, chụp tab nền, input tin cậy cho canvas/iframe.
+- [DevTools Nâng Cao](https://ducconit.github.io/agent-pilot/vi/DEVTOOLS.md): Lighthouse audit, V8 heap snapshot, performance trace và quay video MP4 native.
+- [Tham Chiếu API & MCP](https://ducconit.github.io/agent-pilot/vi/API_REFERENCE.md): Danh sách RPC bridge và bộ 68 tool SSOT (Code Mode & Classic).
+- [Đo Lường Hiệu Năng](https://ducconit.github.io/agent-pilot/vi/BENCHMARKS.md): Số liệu thực tế so sánh MCP Classic, MCP Code Mode thuần Go và CLI.
+
+## Optional
+
+- [Hướng Dẫn Ubuntu / Linux](https://ducconit.github.io/agent-pilot/vi/bundles/README.ubuntu.md): Cài đặt và chạy nền bằng systemd user service cho linux-amd64.
+- [Hướng Dẫn macOS](https://ducconit.github.io/agent-pilot/vi/bundles/README.macos.md): Gỡ Gatekeeper quarantine và cấu hình launchd cho darwin-arm64.
+- [Hướng Dẫn Windows](https://ducconit.github.io/agent-pilot/vi/bundles/README.windows.md): Cài đặt PowerShell và Task Scheduler cho windows-amd64.
+- [Hướng Dẫn Phát Triển](https://ducconit.github.io/agent-pilot/vi/DEVELOPER_GUIDE.md): Cấu trúc repo, build, test và quy trình đóng góp.
+- [Hỏi Đáp (Q&A)](https://ducconit.github.io/agent-pilot/vi/QA.md): Giải đáp thắc mắc thường gặp khi cài đặt và vận hành Agent Pilot.
+- [Xử Lý Sự Cố](https://ducconit.github.io/agent-pilot/vi/TROUBLESHOOTING.md): Khắc phục lỗi kết nối bridge, CDP, reload extension và cấu hình MCP.
+- [Cộng Đồng & Hỗ Trợ](https://ducconit.github.io/agent-pilot/vi/COMMUNITY_SUPPORT.md): Cách báo lỗi và nhận hỗ trợ.
+
+## Tài Nguyên Đầy Đủ & Ngôn Ngữ Khác
+
+- [Toàn Bộ Tài Liệu (Tiếng Việt)](https://ducconit.github.io/agent-pilot/vi/llms-full.txt): Một file Markdown duy nhất gộp toàn bộ tài liệu tiếng Việt.
+- [English Index (llms.txt)](https://ducconit.github.io/agent-pilot/llms.txt): Mục lục tài liệu chuẩn tiếng Anh.
+- [English Full Docs (llms-full.txt)](https://ducconit.github.io/agent-pilot/llms-full.txt): Một file Markdown duy nhất gộp toàn bộ tài liệu tiếng Anh.

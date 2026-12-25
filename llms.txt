@@ -1,0 +1,40 @@
+# Agent Pilot
+
+> Local browser automation bridge (v1.4.0) for AI agents over a single shared port (58765). Supports Skills + standalone Go CLI and stdio MCP — **Pure-Go MCP Code Mode (`agent-pilot mcp --mode code`) is recommended** (2 sandboxed tools, 96.9% smaller schema, zero Node.js required).
+
+Key facts for AI agents:
+- Recommended MCP setup: `"command": "agent-pilot", "args": ["mcp", "--mode", "code"]` (or `AGENT_PILOT_MCP_MODE=code`).
+- Code Mode exposes `pilot_search` and `pilot_execute` inside a Pure-Go Sobek JS sandbox (`timeoutMs` default `60000`, `maxCalls` default `150`, max `500`).
+- Multi-agent isolation uses per-agent Chrome Tab Groups (`🤖 <AgentName>`) and `tabOwners` persistence.
+- Repository: https://github.com/ducconit/agent-pilot | Releases: https://github.com/ducconit/agent-pilot/releases
+
+## Getting Started & Setup
+
+- [Usage Guide & Installation](https://ducconit.github.io/agent-pilot/USAGE_GUIDE.md): 1-prompt AI agent auto-install (Linux, macOS, Windows), CLI & MCP Code Mode walkthrough.
+- [AI Agent Integration (Skills, CLI & MCP)](https://ducconit.github.io/agent-pilot/ANTIGRAVITY_INTEGRATION.md): Recommended MCP Code Mode (`--mode code`), Classic Mode, and multi-agent configuration.
+- [Prompt Recipes](https://ducconit.github.io/agent-pilot/PROMPT_RECIPES.md): Ready-to-use natural language prompts for QA, screenshots, debugging, and automation.
+- [OS Release Bundles](https://ducconit.github.io/agent-pilot/BUNDLE_README.md): Platform-specific release archives with static Go binaries and 1-step installers.
+
+## Architecture, DevTools & Reference
+
+- [System Architecture](https://ducconit.github.io/agent-pilot/ARCHITECTURE.md): Go bridge, MV3 extension, Pure-Go Sobek sandbox, secret redaction, and multi-agent isolation.
+- [CDP Protocol & Trusted Input](https://ducconit.github.io/agent-pilot/CDP_GUIDE.md): Chrome DevTools Protocol usage, background capture, canvas/WebGL input, and dialogs.
+- [Advanced DevTools Features](https://ducconit.github.io/agent-pilot/DEVTOOLS.md): Lighthouse audits, V8 heap snapshots, performance traces, and native MP4 screencast.
+- [API & MCP Reference](https://ducconit.github.io/agent-pilot/API_REFERENCE.md): Bridge REST/WebSocket RPC methods and the 68-tool SSOT registry (Code Mode & Classic).
+- [Performance Benchmarks](https://ducconit.github.io/agent-pilot/BENCHMARKS.md): Real-world measurements comparing MCP Classic, Pure-Go MCP Code Mode, and standalone CLI.
+
+## Optional
+
+- [Ubuntu / Linux Bundle Guide](https://ducconit.github.io/agent-pilot/bundles/README.ubuntu.md): Installation and systemd user service guide for linux-amd64.
+- [macOS Bundle Guide](https://ducconit.github.io/agent-pilot/bundles/README.macos.md): Quarantine removal, installation, and launchd service guide for darwin-arm64.
+- [Windows Bundle Guide](https://ducconit.github.io/agent-pilot/bundles/README.windows.md): PowerShell installation and Task Scheduler service guide for windows-amd64.
+- [Developer Guide](https://ducconit.github.io/agent-pilot/DEVELOPER_GUIDE.md): Repository layout, build commands, tests, and contribution workflow.
+- [Questions & Answers](https://ducconit.github.io/agent-pilot/QA.md): Frequently asked questions about Agent Pilot setup, safety, and capabilities.
+- [Troubleshooting](https://ducconit.github.io/agent-pilot/TROUBLESHOOTING.md): Common connection, CDP, extension reload, and MCP configuration fixes.
+- [Community & Support](https://ducconit.github.io/agent-pilot/COMMUNITY_SUPPORT.md): How to report bugs and request help.
+
+## Full Documentation & Localization
+
+- [Full Documentation (English)](https://ducconit.github.io/agent-pilot/llms-full.txt): Single concatenated Markdown file with all English docs.
+- [Vietnamese Index (llms.txt)](https://ducconit.github.io/agent-pilot/vi/llms.txt): Structured documentation index in Vietnamese.
+- [Vietnamese Full Docs (llms-full.txt)](https://ducconit.github.io/agent-pilot/vi/llms-full.txt): Single concatenated Markdown file with all Vietnamese docs.

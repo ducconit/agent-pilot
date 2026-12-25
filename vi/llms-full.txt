@@ -1,0 +1,2856 @@
+# Agent Pilot (Tiếng Việt) — Full Documentation (v1.4.0)
+
+> Cầu nối điều khiển trình duyệt cục bộ (v1.4.0) cho AI Agent trên một cổng chung (58765). Hỗ trợ Skills + Go CLI độc lập và stdio MCP — **khuyến nghị dùng Pure-Go MCP Code Mode (`agent-pilot mcp --mode code`)** (2 tool trong sandbox, giảm 96.9% schema, không cần Node.js).
+
+---
+
+Source: https://ducconit.github.io/agent-pilot/vi/USAGE_GUIDE.md
+
+# 📖 Sổ Tay Hướng Dẫn Sử Dụng (Agent Pilot User Guide)
+
+Chào mừng bạn đến với **Agent Pilot**! Dự án ban đầu được xây dựng phục vụ nhu cầu cá nhân nhằm **thay thế Chrome MCP mặc định trên Google Antigravity**, đồng thời loại bỏ việc **AI Agent phải tự sinh code Python để thao tác trình duyệt hoặc vẽ chữ lên hình ảnh** trong quá trình kiểm thử web. Sổ tay này hướng dẫn chi tiết từng bước cài đặt và vận hành toàn bộ các tính năng của công cụ.
+
+> **⚠️ CẢNH BÁO: DỰ ÁN 100% VIBE CODING & MIỄN TRỪ TRÁCH NHIỆM**
+**Agent Pilot là dự án thử nghiệm mã nguồn mở được phát triển 100% bằng hình thức "Vibe Coding" với Google Antigravity.**
+Toàn bộ kiến trúc, mã nguồn Go CLI, script Chrome Extension MV3 và MCP Server đều do AI coding agent tự động sinh mã thông qua prompt engineering. Dù đã có hệ thống kiểm thử tự động và bộ lọc che giấu secret 2 lớp (13 mẫu biểu thức chính quy và 23 khóa thuộc tính bảo mật), vui lòng lưu ý:
+- **Thử nghiệm trên Sandbox**: Luôn chạy thử nghiệm các tác vụ AI tự động trên profile Chrome riêng biệt (`--user-data-dir`) hoặc môi trường non-production.
+- **Miễn trừ trách nhiệm**: Tác giả, cộng tác viên và đội ngũ bảo trì không chịu bất kỳ trách nhiệm pháp lý nào đối với các sự cố mất mát dữ liệu, phí dịch vụ phát sinh ngoài ý muốn hay hư hại hệ thống do AI Agent gây ra khi dùng Agent Pilot.
+
+---
+
+## 1. Cài Đặt & Thiết Lập Môi Trường
+
+### 🤖 1 Prompt Tự Cài Đặt Bằng AI Agent (MCP Code Mode — Khuyên Dùng)
+
+Copy đúng prompt theo hệ điều hành của bạn gửi cho AI coding agent (**Google Antigravity**, **Claude Code**, **Cursor**, **Windsurf**, **Codex** — hỗ trợ tốt cả tiếng Việt lẫn đa ngôn ngữ):
+
+**🐧 Linux / Ubuntu (`linux-amd64`):**
+```text
+Hãy tự cài đặt Agent Pilot trên Linux/Ubuntu và cấu hình sẵn MCP Code Mode (`--mode code`):
+1. Tải bản mới nhất `agent-pilot-*-linux.zip` từ https://github.com/ducconit/agent-pilot/releases/latest và giải nén vào thư mục cố định (`~/agent-pilot`).
+2. Chạy `./install.sh` trong thư mục vừa giải nén (không dùng sudo nếu không bắt buộc).
+3. Kiểm tra `agent-pilot --version`, `agent-pilot service status` và `curl -sS http://127.0.0.1:58765/health`.
+4. Chạy `agent-pilot skill install --force` để cài skill `agent-pilot`.
+5. Cập nhật cấu hình MCP client của tôi (`mcpServers["agent-pilot"]`, ví dụ `~/.gemini/config/mcp_config.json`, Claude Desktop hoặc Cursor) với `"command": "<đường dẫn đầy đủ tới agent-pilot>"`, `"args": ["mcp", "--mode", "code"]`, `"env": { "AGENT_PILOT_PORT": "58765" }`.
+6. Kiểm tra qua stdio xác nhận `agent-pilot mcp --mode code` trả đúng 2 tool: `pilot_search` và `pilot_execute`.
+7. In ra đường dẫn tuyệt đối của thư mục `extensions/` để tôi mở `chrome://extensions` và bấm Load unpacked.
+```
+
+**🍎 macOS (Apple Silicon `darwin-arm64`):**
+```text
+Hãy tự cài đặt Agent Pilot trên macOS và cấu hình sẵn MCP Code Mode (`--mode code`):
+1. Tải bản mới nhất `agent-pilot-*-macos.zip` từ https://github.com/ducconit/agent-pilot/releases/latest và giải nén vào thư mục cố định (`~/agent-pilot`).
+2. Gỡ cờ Gatekeeper quarantine trước khi chạy: `xattr -dr com.apple.quarantine ~/agent-pilot`.
+3. Chạy `./install.sh` để cài binary và đăng ký dịch vụ chạy ngầm `launchd`.
+4. Kiểm tra `agent-pilot --version`, `agent-pilot service status` và `curl -sS http://127.0.0.1:58765/health`.
+5. Chạy `agent-pilot skill install --force`.
+6. Cập nhật cấu hình MCP client (`mcpServers["agent-pilot"]`) dùng đường dẫn tuyệt đối tới binary (ví dụ `~/.local/bin/agent-pilot`), `"args": ["mcp", "--mode", "code"]`, `"env": { "AGENT_PILOT_PORT": "58765" }`.
+7. Kiểm tra qua stdio xác nhận `agent-pilot mcp --mode code` trả đúng 2 tool: `pilot_search` và `pilot_execute`.
+8. In ra đường dẫn tuyệt đối của thư mục `extensions/` để tôi nạp unpacked trong `chrome://extensions`.
+```
+
+**🪟 Windows (`windows-amd64`, PowerShell):**
+```text
+Hãy tự cài đặt Agent Pilot trên Windows (PowerShell) và cấu hình sẵn MCP Code Mode (`--mode code`):
+1. Tải bản mới nhất `agent-pilot-*-windows.zip` từ https://github.com/ducconit/agent-pilot/releases/latest và giải nén vào `%LOCALAPPDATA%\AgentPilot`.
+2. Chạy `powershell -ExecutionPolicy Bypass -File .\install.ps1` trong thư mục vừa giải nén để cài `agent-pilot.exe` và đăng ký tác vụ nền `AgentPilotBridge`.
+3. Kiểm tra `agent-pilot.exe --version`, `agent-pilot.exe service status` và `Invoke-RestMethod http://127.0.0.1:58765/health`.
+4. Chạy `agent-pilot.exe skill install --force`.
+5. Cập nhật cấu hình MCP client (`mcpServers["agent-pilot"]`) với đường dẫn đầy đủ tới `agent-pilot.exe`, `"args": ["mcp", "--mode", "code"]`, `"env": { "AGENT_PILOT_PORT": "58765" }`.
+6. Kiểm tra qua stdio xác nhận `agent-pilot.exe mcp --mode code` trả đúng 2 tool: `pilot_search` và `pilot_execute`.
+7. In ra đường dẫn đầy đủ của thư mục `extensions\` để tôi nạp unpacked trong `chrome://extensions`.
+```
+
+Agent Pilot cung cấp 3 phương thức cài đặt tùy theo nhu cầu và đối tượng sử dụng:
+
+### Cách A: Cài Đặt Qua Bộ Cài Theo Hệ Điều Hành (Khuyến Nghị)
+
+Đây là **phương pháp được khuyến nghị hàng đầu** cho người dùng hàng ngày và kỹ sư QA/QC. Mỗi gói phát hành được đóng gói tối ưu riêng cho từng hệ điều hành, chỉ chứa file nhị phân duy nhất cho OS đó, thư mục tiện ích Chrome và script cài đặt tự động 1 bước:
+
+| Hệ Điều Hành | Gói Cài Đặt | Lệnh Cài Đặt Tự Động | Hướng Dẫn Chi Tiết |
+| :--- | :--- | :--- | :--- |
+| 🐧 **Linux / Ubuntu** | `agent-pilot-*-linux.zip` | `./install.sh` | [Xem hướng dẫn Linux](/vi/bundles/README.ubuntu) |
+| 🍎 **macOS** | `agent-pilot-*-macos.zip` | `./install.sh` | [Xem hướng dẫn macOS](/vi/bundles/README.macos) |
+| 🪟 **Windows** | `agent-pilot-*-windows.zip` | `powershell -ExecutionPolicy Bypass -File .\install.ps1` | [Xem hướng dẫn Windows](/vi/bundles/README.windows) |
+
+1. Tải bản phát hành mới nhất phù hợp với hệ điều hành từ [GitHub Releases](https://github.com/ducconit/agent-pilot/releases).
+2. Giải nén tệp `.zip` ra một thư mục cố định trên máy tính của bạn.
+3. Chạy script cài đặt (`./install.sh` trên Linux/macOS hoặc `powershell -ExecutionPolicy Bypass -File .\install.ps1` trên Windows). Script sẽ tự động đưa CLI vào biến môi trường `PATH` và đăng ký dịch vụ chạy ngầm tự khởi động cùng máy (`systemd` / `launchd` / Windows service).
+4. Mở Google Chrome, truy cập: `chrome://extensions`.
+5. Bật công tắc **Developer mode** (Chế độ dành cho nhà phát triển) ở góc trên bên phải màn hình.
+6. Nhấp nút **Load unpacked** (Tải tiện ích đã giải nén) ở góc trên bên trái → Chọn thư mục `extensions/` từ gói vừa giải nén.
+7. Nhấp vào biểu tượng mảnh ghép (Extensions icon) trên thanh công cụ và chọn **Ghim (📌)** biểu tượng **Agent Pilot**.
+
+### Cách B: Cài Đặt Nhanh Cho AI Agent (`npx skills add`)
+
+Nếu bạn muốn trang bị nhanh kỹ năng điều khiển trình duyệt cho trợ lý AI coding (Claude Code, Cursor, Windsurf, Antigravity, OpenCode, Codex, Roo Code, v.v.) mà không cần tải file zip thủ công:
+
+```bash
+# Cài đặt toàn cục (Global) cho mọi trợ lý trên máy
+npx skills add https://github.com/ducconit/agent-pilot -g --all
+
+# Hoặc cài đặt riêng cho dự án hiện tại
+npx skills add https://github.com/ducconit/agent-pilot
+```
+
+> 💡 **Lưu ý về phương án cài nhanh**: Phương thức này được thiết kế để **bootstrap nhanh cho AI Agent**. Vì cần hỗ trợ mọi loại máy trạm tức thì, gói kỹ năng này chứa sẵn các file nhị phân biên dịch cho **cả 3 hệ điều hành** (Linux `agent-pilot`, macOS `agent-pilot`, Windows `agent-pilot.exe`) nằm trong thư mục `skills/agent-pilot/scripts/`. Để cài đặt tinh gọn dung lượng và tích hợp dịch vụ nền theo chuẩn hệ điều hành, hãy ưu tiên **Cách A (Bộ cài theo hệ điều hành)**.
+
+Để nạp tiện ích vào Chrome, nạp thư mục `extensions/` từ gói skill vừa cài đặt hoặc tải về qua `chrome://extensions` (Load unpacked).
+
+### Cách C: Tự Biên Dịch & Cài Đặt Từ Mã Nguồn (Dành Cho Nhà Phát Triển)
+
+Dành cho lập trình viên muốn chỉnh sửa mã nguồn Go CLI, kiểm thử hoặc phát triển tính năng cho tiện ích mở rộng Chrome:
+
+1. Clone mã nguồn từ GitHub:
+   ```bash
+   git clone https://github.com/ducconit/agent-pilot.git
+   cd agent-pilot
+   ```
+2. Biên dịch file nhị phân Go CLI:
+   ```bash
+   go build -o bin/agent-pilot ./cli/cmd/agent-pilot
+   ```
+3. Cài đặt và kiểm tra dịch vụ chạy ngầm:
+   ```bash
+   ./bin/agent-pilot service install
+   ./bin/agent-pilot service status
+   ```
+4. Vào `chrome://extensions`, bật **Developer mode**, nhấn **Load unpacked** và chọn thư mục:
+   ```
+   /đường/dẫn/tới/agent-pilot/extensions
+   ```
+
+---
+
+## 2. Khởi Động Bảng Điều Khiển (Side Panel)
+
+Bạn có thể dễ dàng mở trung tâm điều khiển Side Panel bằng 2 cách trực quan:
+1. **Cách 1 (Nhanh & thuận tiện nhất)**: Nhấp chuột trực tiếp vào biểu tượng **Agent Pilot (📌)** đã ghim trên thanh công cụ Chrome. Bảng điều khiển sẽ trượt mở tức thì bên phải.
+2. **Cách 2 (Menu chuột phải)**: Nhấp chuột phải vào bất kỳ vị trí nào trên trang web → Chọn **Mở Agent Pilot (Side Panel)**.
+
+> 💡 **Cấu hình phím tắt (Tùy chọn)**: Để tránh hoàn toàn xung đột với các phím tắt hệ điều hành hoặc trình quản lý cửa sổ (như rofi, i3wm), tiện ích không gán phím tắt mặc định. Nếu bạn muốn gán phím tắt riêng:
+> - Mở tab mới và nhập: `chrome://extensions/shortcuts`
+> - Tìm dòng **Agent Pilot** và tự do nhập tổ hợp phím bạn yêu thích!
+
+---
+
+## 3. Hướng Dẫn Chi Tiết Các Tính Năng
+
+### 3.1 Điều Khiển Thanh Điều Hướng & Trang Hướng Dẫn
+- **Đi tới địa chỉ mới**: Nhập URL vào ô địa chỉ trên thanh công cụ của Side Panel (ví dụ: `google.com` hoặc `localhost:3000`) và nhấn **Enter** hoặc nhấp **Đi tới**.
+- **Mở trang Thông tin & Hướng dẫn sử dụng**: Nhấp vào biểu tượng 📖 trên thanh Header:
+  - Nếu trang hướng dẫn chưa mở: Extension tự động mở một tab mới và focus vào tab đó.
+  - Nếu tab hướng dẫn đang mở: Tự động chuyển focus về tab đó và đưa cửa sổ trình duyệt lên trên cùng (chống mở trùng lặp).
+- **Gắn kết nối CDP**: Nhấp nút **Gắn CDP** ở góc trên bên phải để chủ động kết nối Chrome DevTools Protocol khi cần.
+
+---
+
+### 3.2 Giám Sát Hoạt Động AI Agent Thời Gian Thực
+Chuyển sang tab **🤖 AI Agent** trên Side Panel:
+- **Tự động hóa hoàn toàn bởi AI Agent**: Toàn bộ các thao tác di chuyển chuột ảo, click tạo sóng ripple, tự động điền văn bản và cuộn trang đều do AI Agent (Antigravity) điều khiển tự động thông qua giao thức MCP (cổng `58765`).
+- **Lớp lọc bảo vệ Secret & Private Key**:
+  - Mặc định **Bật**: Tự động nhận diện và che giấu bằng các dấu sao `*` đối với Private Key (RSA, EC, OpenSSH), API Keys (OpenAI, Gemini, Claude, AWS, GitHub, Stripe, Slack...), JWT và query secrets trước khi gửi cho AI Agent. Kèm thông báo bảo mật rõ ràng để Agent không nhầm lẫn giá trị che giấu.
+  - Hover vào icon **`?`** để xem nhanh mô tả bảo vệ.
+  - Khi người dùng gạt tắt công tắc, hộp thoại cảnh báo bảo mật sẽ xuất hiện yêu cầu xác nhận rủi ro nhà cung cấp mô hình LLM có thể thu thập thông tin.
+- **Nhật ký Lệnh Thời gian thực (Live Action Stream)**: Hiển thị thời gian thực luồng lệnh Agent gửi đến (`moveMouse`, `click`, `type`, `run_actions`...) kèm nút sao chép toàn bộ nhật ký (📋) và nút xóa nhật ký (🗑️).
+- **Chỉ Báo Hoạt Động Tinh Tế (Subtle Indicator)**: Khi AI Agent thao tác, trang web hiển thị viền neon phát sáng nhẹ nhàng và tạm thời khóa chuột/bàn phím để tránh xung đột thao tác, không hiển thị thanh trạng thái nổi hay làm mờ trang web cản trở tầm nhìn của người dùng.
+- **Tự kiểm tra hệ thống (Self-Test)**: Nhấp nút **🧪 Tự kiểm tra hệ thống** để kiểm tra tự động 3 bước:
+  1. Quyền truy cập tab web hiện tại.
+  2. Khả năng nạp Content Script và kích hoạt API Chuột ảo.
+  3. Trạng thái kết nối Máy chủ Bridge (Port 58765).
+
+---
+
+### 3.3 Trợ Thủ DevTools Toàn Diện Cho AI Agent (CDP Engine)
+Thay vì làm rối giao diện Side Panel, khả năng DevTools được chuyển giao toàn diện thành siêu năng lực cho AI Agent:
+- AI Agent có thể truy xuất logs `console.log/warn/error`, các truy vấn mạng `Network traffic`, hoặc đọc dung lượng RAM `Performance metrics` (JS Heap used/total, số lượng DOM nodes, recalculate styles) thông qua công cụ MCP `browser_get_devtools_data` hoặc gom cụm trong `browser_run_actions`.
+- Khi Agent yêu cầu dữ liệu DevTools, Extension tự động kích hoạt CDP và trả về cấu trúc dữ liệu đã được làm sạch và lọc bảo mật.
+
+---
+
+### 3.4 Soi Phần Tử & Kiểu Dáng CSS (DOM Inspector Studio)
+Chuyển sang tab **🎯 Inspector & Màu**:
+1. Nhấp nút **Bật Soi Phần tử**: Di chuyển con trỏ chuột thật qua trang web, khung bao sáng màu cyan tự động bắt dính vào từng phần tử kèm thẻ thông số hiển thị Tag name, kích thước `W x H`.
+2. **Click để chọn phần tử**: Ngay khi bạn click chọn phần tử, chế độ soi sẽ **tự động tắt ngay lập tức** để trả lại trạng thái tương tác tự nhiên cho trang web.
+3. Bảng điều khiển Side Panel chia làm 2 thẻ phụ (Subtabs) trực quan:
+   - **📌 Tổng quan**: Hiển thị Tag Name, Tọa độ `X, Y`, Kích thước `W × H`, chuỗi **CSS Selector**, biểu thức **XPath**, Nội dung (Text) và Giá trị (Value). Nhấp vào bất kỳ dòng nào để sao chép nhanh hoặc bấm **📋 Copy Tất cả** để trích xuất toàn bộ metadata.
+   - **🎨 Kiểu dáng CSS**: Hiển thị toàn bộ thông số CSS tính toán (Computed CSS) mà phần tử đang chịu (Typography, Layout, Dimensions, Spacing, Visuals, Flexbox, Grid...), tích hợp thanh tìm kiếm CSS thời gian thực và nút **Sao chép tất cả CSS**.
+
+---
+
+### 3.5 Kính Lúp Phóng Đại Lấy Mã Màu (Eyedropper)
+1. Nhấp nút **🎨 Lấy mã màu** trên Side Panel hoặc Popup.
+2. Một **vùng kính lúp phóng đại 11x11 pixel** cực nét sẽ xuất hiện và bám theo đầu con trỏ chuột, hiển thị rõ ràng từng điểm ảnh cùng tâm ngắm kép và bảng mã màu trực tiếp quanh chuột.
+3. Nhấp chuột trái vào điểm màu bạn chọn:
+   - Hỗ trợ đầy đủ **5 chuẩn mã màu hiện đại**: `HEX`, `RGB`, `RGBA`, `HSL`, `OKLCH`.
+   - **Sao chép 1 chạm (1-Click Copy)**: Nhấp vào bất kỳ dòng mã màu nào hoặc biểu tượng 📋 để sao chép ngay giá trị mong muốn kèm Toast thông báo.
+   - Tự động sao chép mã **HEX** mặc định vào clipboard và lưu vào khay dải màu lịch sử (Palette History Chips). Nhấp vào bất kỳ chip màu nào để xem lại cả 5 format và sao chép.
+   - Chế độ lấy mã màu **tự động tắt ngay lập tức** (hoặc nhấn phím `Esc` để hủy bất kỳ lúc nào).
+
+---
+
+### 3.6 Bộ Công Cụ Chụp Màn Hình (Screenshot Studio)
+Chuyển sang tab **📸 Chụp ảnh**:
+- **🖥️ Chụp Toàn màn hình**: Chụp lại toàn bộ khung nhìn hiển thị hiện tại của tab.
+- **✂️ Kéo chọn vùng (Crop)**: Trang web sẽ mờ đi kèm con trỏ dấu cộng; bạn chỉ cần giữ chuột trái và kéo một khung chữ nhật quanh khu vực cần chụp -> Nhấp **✓ Chụp vùng này**.
+- **🎯 Chụp phần tử**: Di chuột trực tiếp trên trang web để chọn phần tử muốn chụp (viền tím và tooltip hướng dẫn). Khi click chọn phần tử, hệ thống sẽ tự động chụp khung viền của phần tử đó và tự động tắt ngay chế độ chọn (có thể nhấn Esc để hủy).
+- **📋 Tự động sao chép vào Clipboard (Switch)**: Khi bật tùy chọn này, bất kỳ thao tác chụp nào (toàn màn hình, kéo vùng crop hay chụp phần tử) sẽ tự động sao chép ngay ảnh kết quả vào bộ nhớ tạm (clipboard) của hệ thống mà không cần nhấp thêm nút Sao chép.
+- Sau khi chụp, ảnh xem trước sẽ hiển thị ngay trong Side Panel kèm kích thước pixel thực tế, nút **💾 Tải về PNG** và nút **📋 Sao chép** vào clipboard.
+
+---
+
+### 3.7 Hệ Thống Chú Thích & Chỉ Điểm UI Cho Agent (Feedback Studio)
+Chuyển sang tab **✏️ Chú thích UI** trên Side Panel hoặc nhấp nút Feedback Studio nổi trên trang:
+
+#### 4 Chế Độ Thu Thập Phản Hồi Trực Quan:
+1. **🎯 Chọn phần tử (Element Mode)**:
+   - Rà chuột highlight phần tử trên trang web → Bấm chuột để chọn.
+   - Hệ thống tự động cắt ảnh phần tử và bóc tách tệp nguồn framework (`fileName:lineNumber` của React Fiber `_debugSource`, Vue Component `__file`, hoặc Astro).
+2. **✂️ Kéo chọn vùng (Region Crop Mode)**:
+   - Giữ và kéo chuột trái để tạo khung chọn vùng lỗi trên trang web.
+   - Khi buông chuột, khung chọn số hóa dạng ghim `#1`, `#2`... với màu sắc xoay vòng sẽ được cố định ngay trên trang để chống chọn trùng lặp.
+   - Hộp thoại nhập ghi chú nhanh sẽ trượt mở ngay bên cạnh khung chọn.
+3. **📱 Màn hình hiện tại (Screen Viewport Mode)**:
+   - Chụp lại toàn bộ khung nhìn hiển thị hiện tại.
+   - Mở modal Annotator cho phép cắm cờ ghim (📍 Pin) hoặc kéo khung chữ nhật (⬜ Khung) để chú thích nhiều lỗi trên cùng 1 ảnh.
+4. **📄 Toàn bộ trang web (Full Page Mode)**:
+   - Tự động cuộn trang theo từng bước và ghép trọn vẹn toàn bộ trang web dài từ đầu đến chân trang.
+
+#### Quản Lý & Chỉnh Sửa Chú Thích:
+- **Chỉnh sửa ghi chú**: Nhấp vào nút ✏️ trên thẻ Side Panel hoặc nhấp vào badge `#N` trên khung ghim in-page để mở popover sửa ghi chú.
+- **Xóa ghi chú / khung ghim**: Nhấp vào nút ✕ trên khung ghim hoặc nút 🗑️ trên thẻ Side Panel. Các số thứ tự còn lại sẽ tự động căn chỉnh lại.
+- **Đồng bộ thời gian thực hai chiều**: Mọi thao tác thêm, sửa, xóa trên trang web hay trên Side Panel đều được đồng bộ tức thì.
+
+#### 3 Kênh Xuất Phản Hồi Độc Lập:
+1. **🚀 Kênh A (Live Push Long-Polling)**: Bấm **"🚀 Gửi Agent"** → Dữ liệu phản hồi gửi thẳng tới AI Agent đang gọi công cụ `browser_wait_for_feedback()` trong thời gian thực.
+2. **💾 Kênh B (Hộp Thư Persistent Inbox)**: Bấm **"💾 Lưu Inbox"** → Lưu toàn bộ phiên phản hồi vào thư mục `~/.agent-pilot/inbox/feedback/<timestamp>/` (gồm `session.json`, `prompt.md`, `item_*.png`). AI Agent có thể truy vấn mọi lúc bằng `browser_get_pending_feedback()`.
+3. **📋 Kênh C (1-Click Clipboard Prompt)**: Bấm **"📋 Copy Prompt"** → Xuất ra prompt Markdown đầy đủ thông số và cấu trúc sẵn sàng dán vào khung chat của bất kỳ mô hình LLM nào.
+
+---
+
+## 4. Bộ Công Cụ Dòng Lệnh Độc Lập Go CLI & MCP Server (`agent-pilot`)
+
+Bản binary độc lập viết bằng **Golang** loại bỏ hoàn toàn sự phụ thuộc vào môi trường Node.js / npm, đóng gói sẵn bridge server, stdio MCP server và bộ lệnh CLI:
+
+### 4.1. Cài Đặt Binary Go CLI
+- **Tải binary dựng sẵn từ GitHub Releases**:
+  - Linux x86_64: `agent-pilot-linux-amd64`
+  - Linux ARM64: `agent-pilot-linux-arm64`
+  - macOS Apple Silicon: `agent-pilot-darwin-arm64`
+  - macOS Intel: `agent-pilot-darwin-amd64`
+  - Windows: `agent-pilot-windows-amd64.exe` hoặc `agent-pilot-windows-arm64.exe`
+- Đặt tên binary thành `agent-pilot` và di chuyển vào thư mục `/usr/local/bin/` (trên Linux/macOS) hoặc thêm vào biến môi trường `PATH` (trên Windows).
+
+### 4.2. Quản Lý Service Chạy Ngầm Tự Động (Background Service)
+Thay vì phải tự chạy lệnh `agent-pilot server` thủ công, bạn có thể cài đặt và quản lý service chạy ngầm đa nền tảng chỉ bằng 1 lệnh:
+
+```bash
+# Cài đặt và kích hoạt service tự chạy khi khởi động máy:
+agent-pilot service install
+
+# Kiểm tra trạng thái hoạt động:
+agent-pilot service status
+
+# Khởi động lại service:
+agent-pilot service restart
+
+# Dừng service:
+agent-pilot service stop
+
+# Gỡ bỏ service khỏi máy:
+agent-pilot service uninstall
+```
+
+**Cơ chế nền tảng tự động nhận diện:**
+- **Linux**: Tự động tạo và kích hoạt `systemd --user` tại `~/.config/systemd/user/agent-pilot.service` (hoạt động ở User Mode, không cần quyền `sudo`).
+- **macOS**: Tự động nạp LaunchAgent tại `~/Library/LaunchAgents/com.agentpilot.bridge.plist`.
+- **Windows**: Tự động đăng ký Windows Task Scheduler (`AgentPilotBridge`) chạy ngầm không hiển thị cửa sổ console.
+
+### 4.3. Cấu Hình Làm Máy Chủ MCP (`stdio`) Cho AI Coding Assistant
+Thêm vào file cấu hình MCP của Antigravity, Claude Desktop, hoặc Cursor:
+```json
+{
+  "mcpServers": {
+    "agent-pilot": {
+      "command": "agent-pilot",
+      "args": ["mcp", "--mode", "code"]
+    }
+  }
+}
+```
+*(Khuyến nghị: **MCP Code Mode** `--mode code` chỉ expose 2 tool thuần Go trong sandbox, giảm 96.9% dung lượng schema. Chỉ bỏ `"--mode", "code"` nếu cần Classic 68 tool.)*
+
+### 4.4. Bộ Lệnh Dành Cho Tester / Kỹ Sư QC Tự Động Hóa
+
+Kỹ sư kiểm thử tự động và AI Agent có thể điều khiển Chrome trực tiếp qua terminal thông qua file nhị phân độc lập `agent-pilot`. Dưới đây là bảng tra cứu đầy đủ phân loại theo nhóm lệnh, ví dụ chi tiết, cờ tối ưu Inline Wait Flags, điều khiển CDP và cấu trúc kịch bản Batch JSON.
+
+#### 4.4.1. Bảng Tra Cứu Toàn Bộ Lệnh CLI
+
+##### Nhóm 1: Thao Tác Tương Tác Trang Web (17 Lệnh)
+
+| Lệnh | Cú pháp | Mô tả chi tiết | Cần CDP? |
+| :--- | :--- | :--- | :--- |
+| `open` | `agent-pilot open <url>` | Mở URL trong tab chạy ngầm thuộc nhóm `🤖 Agent Pilot` (hoặc điều hướng tab mục tiêu với `--tab`) | ❌ Không |
+| `navigate` | `agent-pilot navigate <url\|back\|forward\|reload>` | Điều hướng tab với lịch sử back/forward, bỏ qua cache, nạp script ban đầu hoặc xử lý beforeunload | ❌ Không |
+| `click` | `agent-pilot click <selector>` | Click chuột ảo hoặc theo tọa độ (`--x`, `--y`); hỗ trợ `--dblclick`, `--button` và `--via cdp` | ⚙️ Tùy chọn (`--via cdp`) |
+| `type` | `agent-pilot type <selector> <text>` | Gõ văn bản mô phỏng người dùng; hỗ trợ `--clear` trước khi gõ và `--enter` sau khi gõ | ❌ Không |
+| `fill` | `agent-pilot fill <fields.json>` | Điền toàn bộ các trường của form và tự động submit chỉ trong 1 thao tác duy nhất | ❌ Không |
+| `scroll` | `agent-pilot scroll [down\|up\|left\|right\|dx dy]` | Cuộn trang hoặc phần tử theo hướng (`down`, `up`, `right`, `left`) hoặc khoảng cách pixel (`--dx`, `--dy`) | ❌ Không |
+| `hover` | `agent-pilot hover <selector>` | Di chuột ảo vào phần tử DOM để kích hoạt hiệu ứng CSS `:hover` và popup tooltip | ❌ Không |
+| `drag` | `agent-pilot drag <from> <to>` | Kéo thả phần tử hoặc tọa độ (`--from-x`, `--from-y`, `--to-x`, `--to-y`); hỗ trợ `--hold` và `--via cdp` | ⚙️ Tùy chọn (`--via cdp`) |
+| `key` | `agent-pilot key <key1> [key2...]` | Gửi phím đơn, tổ hợp phím tắt (`Ctrl+A`, `Ctrl+V`), hoặc chuỗi phím (`--delay`, `--repeat`) | ❌ Không |
+| `wait` | `agent-pilot wait [selector\|text\|ms]` | Chờ selector, đoạn text, trạng thái (`visible`, `attached`), hoặc sleep số mili-giây cố định | ❌ Không |
+| `upload` | `agent-pilot upload <selector> <files...>` | Tải file từ máy lên ô input file qua CDP hoặc cơ chế fallback synthetic `DataTransfer` | ⚙️ Tùy chọn (`--via auto`) |
+| `dialog` | `agent-pilot dialog <accept\|dismiss>` | Tự động xử lý các hộp thoại JavaScript (`alert`, `confirm`, `prompt`) kèm nội dung phản hồi | ✅ Có |
+| `inspect` | `agent-pilot inspect <selector>` | Soi tọa độ khung bao (rect), CSS selector, XPath, text và thuộc tính CSS tính toán (`--styles`) | ❌ Không |
+| `snapshot` | `agent-pilot snapshot` | Trích xuất bản đồ tương tác siêu nhẹ (`@1`, `@2`...) tối ưu cho context window của LLM (hỗ trợ `-s` chụp ảnh SoM) | ❌ Không |
+| `screenshot` | `agent-pilot screenshot` | Chụp ảnh màn hình độ nét cao kèm chú thích (`-i`/`--annotate-interactive`, `--som-color`, `--highlight`, `--step`) | ✅ Có (tab ngầm) |
+| `close` | `agent-pilot close [ids...\|--all]` | Đóng tab hiện tại, danh sách tab ID chỉ định hoặc toàn bộ tab trong nhóm `🤖 Agent Pilot` | ❌ Không |
+| `tabs` | `agent-pilot tabs` | Liệt kê danh sách tất cả các tab đang mở trong nhóm `🤖 Agent Pilot` (Alias: `list`, `ls`) | ❌ Không |
+
+##### Nhóm 2: Đánh Giá & Bộ Công Cụ DevTools (11 Lệnh)
+
+| Lệnh | Cú pháp | Mô tả chi tiết | Cần CDP? |
+| :--- | :--- | :--- | :--- |
+| `eval` / `evaluate` | `agent-pilot eval <script>` | Thực thi JavaScript trong ngữ cảnh trang (`MAIN` world, truy cập `window` và state React/Vue) | ❌ Không (fallback CDP) |
+| `console` | `agent-pilot console [list\|errors\|clear]` | Xem danh sách log console, cảnh báo hoặc các ngoại lệ runtime của trang (`errors`) | ✅ Có |
+| `network` | `agent-pilot network [list\|get <id>\|clear]` | Theo dõi HTTP requests/responses, lọc theo URL/loại tài nguyên/lần tải trang, xem body | ✅ Có |
+| `metrics` | `agent-pilot metrics` | Thu thập chỉ số chuyên sâu Core Web Vitals (LCP, CLS, FCP, TTFB, TBT), DOM health và Heap | ✅ Có |
+| `trace` | `agent-pilot trace <start\|stop>` | Ghi timeline hiệu năng DevTools, phát hiện Long Tasks (>=50ms), layout reflows và bottleneck | ✅ Có |
+| `heap` | `agent-pilot heap [snapshot\|baseline\|diff\|gc]` | Chụp V8 Heap Snapshot, phân tích rò rỉ bộ nhớ (Memory Leak) hoặc kích hoạt dọn rác GC | ✅ Có |
+| `resize` | `agent-pilot resize <width> <height>` | Thay đổi kích thước khung nhìn viewport phục vụ kiểm thử giao diện responsive | ✅ Có |
+| `emulate` | `agent-pilot emulate` | Giả lập giới hạn băng thông mạng (`slow-3g`, `offline`), bóp CPU (throttling), giao diện sáng/tối | ✅ Có |
+| `webauthn` | `agent-pilot webauthn <action>` | Quản lý thiết bị xác thực ảo WebAuthn và Passkey phục vụ kiểm thử đăng nhập không mật khẩu | ✅ Có |
+| `extensions` | `agent-pilot extensions [list\|toggle]` | Quản lý, xem danh sách và bật/tắt các tiện ích mở rộng Extension trên trình duyệt | ✅ Có |
+| `cdp` | `agent-pilot cdp status` | Kiểm tra trạng thái gắn kết debugger CDP trước khi thực thi các thao tác mức thấp | ✅ Có |
+
+##### Nhóm 3: Quản Lý Phiên, Bảo Vệ & Tự Động Hóa (6 Lệnh)
+
+| Lệnh | Cú pháp | Mô tả chi tiết | Cần CDP? |
+| :--- | :--- | :--- | :--- |
+| `session` | `agent-pilot session [start\|end\|status]` | Duy trì phiên làm việc liên tục, giữ con trỏ neon và viền bảo vệ hiển thị xuyên suốt | ❌ Không |
+| `busy` | `agent-pilot busy [on\|off]` | Bật/tắt nhanh lớp chắn khóa tương tác người dùng kèm thông báo trạng thái Agent | ❌ Không |
+| `service` | `agent-pilot service <action>` | Quản lý daemon chạy ngầm hệ điều hành (`install`, `uninstall`, `start`, `stop`, `restart`, `status`) | ❌ Không |
+| `skill` | `agent-pilot skill install` | Cài đặt skill `agent-pilot` tích hợp sẵn vào thư mục agent skills (`--agy`, `--path`) | ❌ Không |
+| `batch` | `agent-pilot batch <flow.json>` | Thực thi chuỗi hành động kiểm thử tự động trong 1 lượt gửi mạng duy nhất | ❌ Không (tùy bước) |
+| `recorder` | `agent-pilot recorder <operation>` | Ghi nhận, phát lại, đo lường và xuất/nhập kịch bản DevTools Recorder chuẩn | ❌ Không (tùy bước) |
+
+---
+
+#### 4.4.2. Ví Dụ Thực Tế Cho Từng Nhóm Lệnh
+
+```bash
+# === 1. THAO TÁC TRÊN TRANG ===
+# Mở một địa chỉ web và đưa lên tiêu điểm
+agent-pilot open "https://example.com" --active
+
+# Tải lại trang bỏ qua bộ nhớ đệm
+agent-pilot navigate reload --ignore-cache --tab 12345
+
+# Chụp cây DOM tương tác siêu nhẹ (@1, @2...)
+agent-pilot snapshot --tab 12345
+
+# Gõ văn bản vào ô tìm kiếm và nhấn Enter
+agent-pilot type "#search-box" "laptop gaming" --clear --enter
+
+# Click chuột ảo kèm hiệu ứng gợn sóng neon
+agent-pilot click ".btn-search" --tab 12345
+
+# Điền toàn bộ thông tin form và submit
+agent-pilot fill form_data.json --submit "#btn-submit"
+
+# Cuộn trang xuống 800px hoặc theo hướng
+agent-pilot scroll down --tab 12345
+agent-pilot scroll --dy 800 --tab 12345
+
+# Rê chuột vào menu dropdown
+agent-pilot hover ".dropdown-menu-trigger" --tab 12345
+
+# Gửi phím tắt hoặc tổ hợp phím
+agent-pilot key Ctrl+a Backspace 1 2 3 Enter --selector "#otp-input" --tab 12345
+
+# Chờ selector xuất hiện hoặc chờ văn bản hiển thị
+agent-pilot wait "#success-banner" --state visible --timeout 5000
+agent-pilot wait --text "Payment Successful" --timeout 5000
+
+# Tải file đính kèm lên ô <input type="file">
+agent-pilot upload "input[type=file]" ./document.pdf --via auto --tab 12345
+
+# Tự động đồng ý hộp thoại alert/confirm của JavaScript
+agent-pilot dialog accept --tab 12345
+
+# Soi thông số chi tiết của phần tử DOM
+agent-pilot inspect "#product-price" --styles --tab 12345
+
+# Chụp ảnh màn hình đính kèm thông tin bước test
+agent-pilot screenshot -o /tmp/checkout.png --step "1/3" --title "Thanh toán" --highlight "@1" --tab 12345
+
+# Quản lý danh sách tab
+agent-pilot tabs
+agent-pilot close --tab 12345
+
+# === 2. ĐÁNH GIÁ & DEVTOOLS ===
+# Chạy mã JavaScript trực tiếp trong trang (truy cập window, state React/Vue)
+agent-pilot eval "document.title" --tab 12345
+agent-pilot eval -f ./extract-data.js -o /tmp/extracted.json --tab 12345
+
+# Xem lỗi runtime và log console
+agent-pilot console errors --tab 12345
+agent-pilot console list --level warn --limit 20 --tab 12345
+
+# Theo dõi request mạng thuộc lần tải trang hiện tại
+agent-pilot network list --current-nav --tab 12345
+agent-pilot network get req_abc123 --tab 12345
+
+# Đo lường Core Web Vitals & sức khỏe DOM
+agent-pilot metrics --tab 12345
+
+# Ghi timeline hiệu năng và phát hiện bottleneck
+agent-pilot trace start --tab 12345
+agent-pilot click "#compute-btn" --tab 12345
+agent-pilot trace stop --tab 12345
+
+# Phát hiện rò rỉ bộ nhớ (Memory Leak) qua V8 heap snapshot
+agent-pilot heap baseline --tab -12345 --file /tmp/base.heapsnapshot
+agent-pilot heap diff --tab -12345 --file /tmp/curr.heapsnapshot
+
+# Thay đổi kích thước khung nhìn kiểm tra responsive
+agent-pilot resize 375 812 --tab 12345
+
+# Giả lập giới hạn băng thông mạng 3G và dark theme
+agent-pilot emulate --network slow-3g --cpu 4x --theme dark --tab 12345
+
+# Khởi tạo thiết bị xác thực WebAuthn / Passkey ảo
+agent-pilot webauthn enable --tab 12345
+agent-pilot webauthn add --protocol ctap2 --transport internal --tab 12345
+
+# Kiểm tra trạng thái extensions
+agent-pilot extensions list
+
+# === 3. QUẢN LÝ PHIÊN, BẢO MỆ & TỰ ĐỘNG HÓA ===
+# Duy trì phiên làm việc liên tục với con trỏ chuột neon
+agent-pilot session start --name "Kịch bản Kiểm thử Đặt hàng" --tab 12345
+agent-pilot busy on --action "Đang xử lý đơn hàng tự động..." --tab 12345
+agent-pilot busy off --tab 12345
+agent-pilot session end --tab 12345
+
+# Ghi nhận và phát lại luồng thao tác Chrome DevTools Recorder
+agent-pilot recorder start --title "Luồng Đăng nhập" --tab 12345
+agent-pilot click "#login-button" --tab 12345
+agent-pilot recorder stop --tab 12345
+agent-pilot recorder export --tab 12345 --format json > flow.recorder.json
+agent-pilot recorder replay --file flow.recorder.json --tab 12345
+
+# Chạy một kịch bản Batch Automation hoàn chỉnh từ file JSON
+agent-pilot batch flow_test.json
+```
+
+---
+
+#### 4.4.3. Tính Năng Cờ Đợi Nội Dòng (Inline Wait Flags - Tiết Kiệm Token & Giảm Roundtrip)
+
+Trong tự động hóa trình duyệt thông thường, việc thực hiện một chuỗi thao tác thường đòi hỏi 3 round-trip mạng rời rạc:
+1. Gửi lệnh `click` phần tử -> chờ trình duyệt phản hồi.
+2. Gửi lệnh `wait_for_selector` -> chờ selector xuất hiện.
+3. Gửi lệnh `snapshot` -> chờ trả về bản đồ tương tác.
+
+Agent Pilot cung cấp cơ chế **Inline Wait Flags**, cho phép AI Agent gộp chung điều kiện chờ và chụp snapshot trực tiếp vào lệnh tương tác (`open`, `navigate`, `click`, `type`, `fill`, `scroll`, `hover`, `drag`, `key`, `upload`) chỉ trong **1 lệnh gọi nguyên tử (atomic call)**:
+
+| Cờ Inline Wait | Alias | Ý nghĩa & Mô tả |
+| :--- | :--- | :--- |
+| `--wait <ms>` | `--sleep`, `--wait-ms`, `--sleep-ms` | Chờ thêm số mili-giây sau khi hành động thực thi xong (VD: `--wait 500` hoặc `--wait 500ms`) |
+| `--wait-for <selector>` | `--wait-selector` | Chờ CSS selector hoặc `@ref` mục tiêu xuất hiện/gắn vào DOM trước khi trả kết quả |
+| `--wait-text <text>` | *(không có)* | Chờ đoạn văn bản chỉ định xuất hiện trên giao diện trang trước khi trả kết quả |
+| `--include-snapshot` | `--snapshot` | Tự động chụp và trả về cây tương tác DOM mới nhất (`@1`, `@2`...) ngay trong phản hồi |
+
+**Lợi ích vượt trội**:
+- **Tiết kiệm ~80% Token**: Cắt giảm hoàn toàn các lượt hỏi đáp qua lại giữa Agent và Bridge Server cho các bước đợi và lấy snapshot.
+- **Triệt tiêu hiện tượng Flaky**: Trình điều khiển nội tại Chrome Bridge chủ động đợi phần tử sẵn sàng trước khi kết xuất snapshot, tránh lỗi đọc giao diện khi DOM chưa render xong.
+
+**Ví dụ thực tế**:
+```bash
+# Click nút gửi form, đợi màn hình dashboard xuất hiện và nhận snapshot mới nhất chỉ trong 1 lệnh duy nhất:
+agent-pilot click "#btn-submit" --wait-for "#dashboard-view" --include-snapshot --tab 12345
+
+# Nhập từ khóa tìm kiếm, ấn Enter, chờ 500ms render kết quả và trả snapshot:
+agent-pilot type "#search-box" "laptop gaming" --enter --wait 500 --include-snapshot --tab 12345
+
+# Mở URL và đợi văn bản chào mừng xuất hiện trước khi trả kết quả:
+agent-pilot open "https://example.com" --wait-text "Xin chào" --include-snapshot
+```
+
+---
+
+#### 4.4.4. Điều Khiển Cross-Origin Iframe / Canvas / Game Bằng CDP (Tùy Chọn)
+
+Mặc định `click`/`drag` dùng synthetic DOM event (nhanh, có con trỏ neon). Khi cần điều khiển **iframe khác origin, `<canvas>`, WebGL/Unity game**, hãy bật engine CDP trusted:
+
+```bash
+# Kiểm tra debugger có gắn được không (DevTools đang mở trên tab sẽ chặn)
+agent-pilot cdp status --tab 12345
+
+# Click trusted theo tọa độ (dùng cờ chuẩn GNU/Cobra --x và --y)
+agent-pilot click --x 733 --y 668 --via cdp --tab 12345
+
+# Kéo slingshot trong game: kéo từ điểm A tới B, giữ 800ms rồi thả
+agent-pilot drag --from-x 745 --from-y 490 --to-x 745 --to-y 832 --steps 10 --hold 800 --via cdp --tab 12345
+
+# Chế độ an toàn: thử CDP trước, tự fallback synthetic nếu debugger bị chặn
+agent-pilot click "#play-button" --via auto --tab 12345
+```
+
+- `--via cdp` **không fallback âm thầm**: nếu gắn debugger thất bại sẽ báo lỗi `CDP_UNAVAILABLE: <reason>` kèm gợi ý cụ thể.
+- `--via auto` phù hợp khi muốn chạy mượt mà trên cả trang DOM thường lẫn iframe/canvas.
+- Con trỏ neon và hiệu ứng gợn sóng chỉ do **synthetic engine** vẽ. Input qua CDP là sự kiện mức hệ thống nên sẽ không hiển thị con trỏ ảo.
+- Các lệnh `upload`, `dialog`, `emulate`, `resize`, `network`, `trace`, `metrics`, `heap` và screenshot tab ngầm **bắt buộc CDP** — xem `skills/agent-pilot/references/cli-usage.md` §1.1.
+
+---
+
+#### 4.4.5. Cấu Trúc File Batch Automation JSON (`flow_test.json`)
+
+Kịch bản Batch Automation cho phép gộp chuỗi nhiều hành động thành một file JSON duy nhất để thực thi tuần tự:
+
+```json
+[
+  { "action": "open", "url": "https://google.com", "active": true },
+  { "action": "wait", "ms": 1000 },
+  { "action": "type", "selector": "textarea[name='q']", "text": "Agent Pilot Golang", "pressEnter": true },
+  { "action": "wait", "ms": 2000 },
+  { "action": "screenshot", "label": "google_search_results" }
+]
+```
+
+Hoặc sử dụng định dạng đối tượng có mảng `actions`:
+
+```json
+{
+  "actions": [
+    { "type": "open", "url": "https://example.com/login" },
+    { "type": "wait_for_selector", "selector": "#username", "timeout": 5000 },
+    { "type": "type", "selector": "#username", "text": "tester@example.com" },
+    { "type": "type", "selector": "#password", "text": "Secret123!" },
+    { "type": "click", "selector": "#btn-submit" },
+    { "type": "screenshot", "mode": "visible", "path": "/tmp/step-login.png", "title": "Hoàn tất đăng nhập" },
+    { "type": "close" }
+  ]
+}
+```
+
+---
+
+### 4.5. Hướng Dẫn Chạy Đa AI Agent Đồng Thời (Multi-Agent Concurrency)
+
+Khi bạn mở đồng thời nhiều AI Agent (ví dụ: Antigravity IDE, Codex, Claude Code, Antigravity CLI) để làm nhiều tác vụ song song:
+1. **Bật Service Chạy Ngầm**: Chạy `agent-pilot service install`. Cổng 58765 sẽ luôn sẵn sàng. Nhờ cơ chế **Dual Mode**, mọi AI Agent gửi lệnh qua HTTP REST Gateway tới Master Bridge mà **hoàn toàn không bị xung đột cổng mạng (EADDRINUSE)**.
+2. **Quy Tắc Chỉ Định `tabId`**: Khi Agent mở một tab web mới qua `browser_open_tab(url)`, extension sẽ trả về mã định danh `tabId` (ví dụ: `1546114498`). Hãy đảm bảo các bước tiếp theo (`browser_click`, `browser_type`, `browser_screenshot`, `browser_run_actions`) luôn truyền tham số `tabId` đó. Điều này giúp mỗi Agent hoàn toàn làm việc độc lập trên tab riêng của mình mà không tranh chấp tiêu điểm (focus) với nhau.
+3. **Thao Tác Ngầm Không Tranh Chấp Focus**: Các tab do Agent quản lý mặc định mở ngầm (`active: false`) và tự động gom vào nhóm `🤖 Agent Pilot`. Tính năng chụp ảnh ngầm qua CDP Surface Capture cho phép chụp ảnh chính xác mà không cướp màn hình làm việc của bạn.
+
+---
+
+## 5. Tích Hợp Kỹ Năng Cho Trợ Lý Lập Trình (Agent Skills)
+
+Agent Pilot tuân thủ chuẩn mở **Agent Skills Open Ecosystem** ([skills.sh](https://skills.sh/)). Mọi trợ lý AI coding (như Claude Code, Cursor, Codex, OpenCode, Antigravity, Amp, Roo, Devin,...) đều có thể tự động cài đặt kỹ năng điều khiển trình duyệt chỉ với 1 lệnh:
+
+```bash
+# Cài đặt cho dự án hiện tại
+npx skills add https://github.com/ducconit/agent-pilot
+
+# Cài đặt toàn cục (Global) cho mọi trợ lý trên máy
+npx skills add https://github.com/ducconit/agent-pilot -g --all
+```
+
+> 💡 **Lưu ý về binary**: Gói cài đặt `npx skills add` chứa sẵn binary biên dịch cho cả 3 hệ điều hành (Linux, macOS, Windows) bên trong thư mục `skills/agent-pilot/scripts/` để AI Agent có thể chạy ngay trên mọi máy tính. Nếu bạn muốn cài đặt tinh gọn dung lượng và tự động đăng ký dịch vụ chạy ngầm của hệ điều hành, hãy sử dụng [Bộ cài đặt theo hệ điều hành](#cach-a-cai-dat-qua-bo-cai-theo-he-dieu-hanh-khuyen-nghi).
+
+---
+
+## 6. Hỏi & Đáp Thường Gặp (Q&A)
+
+Để tra cứu các câu hỏi thường gặp về kiến trúc, cách tiết kiệm token và quy trình kiểm thử Web QA/QC chuyên sâu, xem chi tiết tại [Hỏi & Đáp Thường Gặp (Q&A)](/vi/QA).
+
+---
+
+## 7. Lỗi Thường Gặp & Cách Khắc Phục (Troubleshooting)
+
+Nếu gặp sự cố về kết nối cầu nối (Bridge), lỗi gắn kết debugger CDP hoặc cấu hình biến môi trường PATH, hãy tham khảo tài liệu chi tiết tại [Lỗi Thường Gặp & Cách Khắc Phục](/vi/TROUBLESHOOTING).
+
+---
+
+Source: https://ducconit.github.io/agent-pilot/vi/ANTIGRAVITY_INTEGRATION.md
+
+# 🤖 Hướng Dẫn Tích Hợp AI Agent (Skills + CLI & MCP)
+
+**Agent Pilot** là bộ điều khiển trình duyệt đa năng, hoạt động mượt mà với **bất kỳ AI coding agent hoặc công cụ tự động hóa nào** có hỗ trợ một trong hai cơ chế:
+1. **Agent Skills + Command Line (CLI)** (`skills.sh` + thực thi lệnh terminal)
+2. **Model Context Protocol (MCP)** (cấu hình JSON `mcpServers`)
+
+Các công cụ tương thích hoàn toàn bao gồm: **Claude Code**, **Cursor**, **Windsurf**, **Google Antigravity**, **Cline / Roo Code**, **OpenCode**, **Codex**, **Aider**, **Zed**, và bất kỳ LLM agent tùy chỉnh nào có khả năng chạy lệnh shell hoặc kết nối MCP.
+
+---
+
+## 1. Hai Chế Độ Tích Hợp Linh Hoạt
+
+### Chế Độ A: Agent Skills + Command Line (CLI) — Khuyên dùng để tối ưu Token
+Mọi AI Agent có khả năng đọc tài liệu hướng dẫn (`SKILL.md`) và chạy lệnh terminal đều có thể điều khiển trình duyệt thông qua binary độc lập `agent-pilot`:
+
+```bash
+# 1. Cài đặt Agent Skill toàn cục cho toàn bộ công cụ AI trên máy
+npx skills add https://github.com/ducconit/agent-pilot -g --all
+
+# Hoặc cài trực tiếp bằng trình cài đặt tích hợp sẵn trong CLI:
+agent-pilot install-skill --all
+```
+
+Sau khi cài đặt, AI Agent tự động nắm vững bộ lệnh CLI gọn nhẹ (`agent-pilot open`, `agent-pilot snapshot`, `agent-pilot click`, `agent-pilot screenshot`) mà không làm tốn bộ nhớ ngữ cảnh (context window) bởi hàng chục schema phức tạp.
+
+### Chế Độ B: Model Context Protocol (MCP) Server
+Dành cho các IDE và ứng dụng hỗ trợ chuẩn MCP, Agent Pilot tích hợp sẵn MCP server giao tiếp qua `stdio` với hai chế độ (dùng chung bridge, không cần Node.js):
+
+1. **Code Mode — Khuyến nghị (`--mode code` hoặc `AGENT_PILOT_MCP_MODE=code`, 2 tool: `pilot_search`, `pilot_execute`):** thực thi JavaScript trong sandbox thuần Go (`grafana/sobek`). Giảm **96.9%** dung lượng schema `tools/list` (`67,620 B` → `2,077 B`) và cho phép agent viết vòng lặp, `if/else`, lọc dữ liệu, `try/catch` và `finally` đóng tab trong 1 lượt gọi. Hỗ trợ cả gọi đồng bộ (`pilot.openTab(...)`) lẫn `await`; xem 6 mẫu thực chiến tại `skills/agent-pilot/examples/codemode-examples.js`.
+2. **Classic Mode (mặc định tương thích ngược, 68 tool `browser_*` rời):** chỉ dùng khi cần duyệt khám phá từng bước hoặc phê duyệt chi tiết theo từng tool.
+
+```json
+{
+  "mcpServers": {
+    "agent-pilot": {
+      "command": "agent-pilot",
+      "args": ["mcp", "--mode", "code"]
+    }
+  }
+}
+```
+*(Bỏ `"--mode", "code"` để dùng Classic Mode đầy đủ 68 tool. Sandbox tự động giới hạn script `256 KiB`, timeout `timeoutMs` mặc định `60000` (tối đa `300000`), `maxCalls` mặc định `150` (tối đa `500`), giới hạn log/output, báo `unclosedTabIds` + `failedCall` khi lỗi, và che giấu secret qua `bridge.SanitizeData`.)*
+
+| AI Agent / Công cụ | Chế độ hỗ trợ | File cấu hình / Lệnh cài đặt |
+| :--- | :--- | :--- |
+| **Claude Code** | Skills + CLI, MCP | `npx skills add ...` hoặc `claude mcp add agent-pilot -- agent-pilot mcp --mode code` |
+| **Cursor** | Skills + CLI, MCP | `.cursor/mcp.json` hoặc `~/.cursor/mcp.json` |
+| **Windsurf** | Skills + CLI, MCP | `~/.codeium/windsurf/mcp_config.json` |
+| **Google Antigravity** | Skills + CLI, MCP | `~/.gemini/config/mcp_config.json` hoặc thư mục `skills/` |
+| **Cline / Roo Code** | Skills + CLI, MCP | VS Code MCP Settings JSON |
+| **OpenCode / Codex** | Skills + CLI, MCP | `npx skills add ...` hoặc cấu hình MCP dự án |
+
+---
+
+## 2. Mô Hình Kiến Trúc Kết Nối
+
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                            HỆ THỐNG MÁY TÍNH HOST                           │
+│                                                                             │
+│  ┌───────────────────────────┐                ┌──────────────────────────┐  │
+│  │     Mọi AI Coding Agent   │                │  Lập Trình Viên / User   │  │
+│  │ (Claude/Cursor/Antigravity│                │  (Quan sát trực tiếp)    │  │
+│  └─────────────┬─────────────┘                └────────────┬─────────────┘  │
+│                │                                           │                │
+│                │ 1. Phát lệnh điều khiển                   │ Quan sát chuột │
+│                │    qua Skills+CLI hoặc MCP                │ ảo & logs      │
+│                ▼                                           ▼                │
+│  ┌───────────────────────────────────────────────────────────────────────┐  │
+│  │                 CHROME BROWSER (AGENT PILOT EXTENSION)                │  │
+│  │                                                                       │  │
+│  │  ┌────────────────────────┐            ┌───────────────────────────┐  │  │
+│  │  │  Side Panel Controller │◄──────────►│ Background Service Worker │  │  │
+│  │  │  - JSON Action Runner  │            │ - Chrome DevTools (CDP)   │  │  │
+│  │  │  - Live Monitor UI     │            │ - Tab & Screenshot Engine │  │  │
+│  │  └───────────┬────────────┘            └─────────────┬─────────────┘  │  │
+│  │              │                                       │                │  │
+│  │              ▼                                       ▼                │  │
+│  │  ┌─────────────────────────────────────────────────────────────────┐  │  │
+│  │  │ Web Tab (Localhost / App)                                       │  │  │
+│  │  │ - Con trỏ chuột ảo di chuyển mượt mà (X, Y)                     │  │  │
+│  │  │ - Sóng click ripple, tự động điền form                          │  │  │
+│  │  │ - Trích xuất tọa độ DOM & Bounding box                          │  │  │
+│  │  │ - window.__AGENT_PILOT__ Bridge API                             │  │  │
+│  │  └─────────────────────────────────────────────────────────────────┘  │  │
+│  └───────────────────────────────────────────────────────────────────────┘  │
+└─────────────────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 3. Giao Thức Hành Động JSON (Agent Control Protocol - ACP)
+
+Antigravity có thể tạo ra các chuỗi lệnh JSON có cấu trúc để nạp vào Agent Pilot thực thi theo kịch bản:
+
+### Cú pháp mẫu:
+```json
+{
+  "actions": [
+    {
+      "action": "navigate",
+      "url": "http://localhost:3000/dashboard"
+    },
+    {
+      "action": "wait",
+      "ms": 1000
+    },
+    {
+      "action": "hover",
+      "selector": "input[name='search']"
+    },
+    {
+      "action": "click",
+      "selector": "input[name='search']"
+    },
+    {
+      "action": "type",
+      "selector": "input[name='search']",
+      "text": "Antigravity Browser Control"
+    },
+    {
+      "action": "scroll",
+      "deltaY": 400
+    },
+    {
+      "action": "screenshot",
+      "mode": "visible"
+    }
+  ],
+  "stopOnError": true
+}
+```
+
+### Danh mục hành động hỗ trợ:
+| Action | Tham số | Mô tả |
+| :--- | :--- | :--- |
+| `navigate` | `url` (string) | Điều hướng tab hiện tại đến địa chỉ mong muốn |
+| `wait` | `ms` (number) | Tạm dừng luồng thực thi trong khoảng thời gian mili-giây |
+| `hover` | `selector` (string) hoặc `x`, `y` | Di chuyển con trỏ chuột ảo mượt mà / hover vào phần tử hoặc tọa độ |
+| `click` | `selector?`, `x?`, `y?`, `via?` ("synthetic" \| "cdp" \| "auto") | Phát hiệu ứng sóng click và chuỗi sự kiện DOM; `via: "cdp"` phát trusted click (bắt buộc cho cross-origin iframe/canvas/WebGL) |
+| `drag` | `from`/`to` (selector) hoặc `fromX/fromY/toX/toY`, `steps?`, `holdMs?`, `via?` | Kéo thả; dùng tọa độ + `via: "cdp"` cho game canvas (slingshot/aim) |
+| `type` | `selector` (string), `text` (string) | Di chuyển đến ô nhập liệu, kích hoạt focus và tự động gõ ký tự từng bước |
+| `scroll` | `deltaX`, `deltaY` (px) | Cuộn trang mượt mà theo trục X/Y |
+| `screenshot` | `mode` ("visible" \| "element" \| "region" \| "full") | Kích hoạt bộ chụp màn hình |
+
+---
+
+## 4. Máy Chủ Cầu Nối WebSocket & MCP Server (Cổng 58765)
+
+Agent Pilot trang bị sẵn một máy chủ cầu nối hai chiều chuẩn **Model Context Protocol (MCP)** và **WebSocket** tại cổng chuyên dụng **`58765`** (dải cổng riêng tư IANA `49152 – 65535`, chống trùng lặp hoàn toàn với các dịch vụ dev thông thường).
+
+### 4.1. Khởi chạy Máy chủ Cầu nối (Bridge Server):
+```bash
+# Sử dụng binary Go (khuyên dùng, không phụ thuộc Node.js):
+agent-pilot server
+
+# Hoặc khởi chạy qua npm script:
+npm run server
+
+# Hoặc khởi chạy với cổng tùy chỉnh:
+AGENT_PILOT_PORT=58765 agent-pilot server
+```
+
+### 4.2. Cấu hình Antigravity MCP Server:
+MCP hiện cung cấp 68 tool; các tool DevTools mở rộng được mô tả trong [DevTools nâng cao](DEVTOOLS.md).
+Thêm cấu hình sau vào tệp cấu hình MCP của Antigravity (`~/.gemini/config/mcp_config.json` hoặc cấu hình MCP dự án) để AI Agent tự động sở hữu toàn bộ 68 công cụ điều khiển trình duyệt. Binary phát hành nhúng sẵn runtime DevTools; máy sử dụng không cần cài Node/npm/FFmpeg hoặc dependency:
+```json
+{
+  "mcpServers": {
+    "agent-pilot": {
+      "command": "agent-pilot",
+      "args": ["mcp", "--mode", "code"]
+    }
+  }
+}
+```
+*(Nếu cài đặt binary ở đường dẫn riêng, thay `"agent-pilot"` bằng đường dẫn tuyệt đối như `"/home/ubuntu/.agk/bin/agent-pilot"` hoặc `"/usr/local/bin/agent-pilot"`)*.
+
+### 4.3. Bộ Công Cụ MCP Cung Cấp Cho AI Agent (68 Tools — trích lược):
+1. `browser_open_tab(url, active)`: Mở tab trình duyệt mới (mặc định mở nền không cướp focus của người dùng, tự động phân nhóm Chrome Tab Group).
+2. `browser_list_tabs()`: Liệt kê toàn bộ các tab trình duyệt kèm trạng thái tab do Agent quản lý.
+3. `browser_navigate(url, tabId)`: Điều hướng tab đang hoạt động hoặc tab chỉ định.
+4. `browser_click(x, y, selector, via)`: Di chuyển chuột ảo mượt mà và click vào tọa độ (X, Y) hoặc selector CSS. Thêm `via: "cdp"` để phát **trusted CDP input** — bắt buộc khi click bên trong cross-origin iframe hoặc canvas/WebGL; `via: "auto"` tự fallback synthetic.
+5. `browser_drag(from, to, fromX, fromY, toX, toY, steps, holdMs, via)`: Kéo thả phần tử hoặc kéo giữa tọa độ; `via: "cdp"` + `holdMs` cho cơ chế kéo slingshot trong game.
+   *(Tiền kiểm tra CDP: `browser_run_actions` với action `cdp` gọi `cdp.status`, hoặc CLI `agent-pilot cdp status --tab <id>`.)*
+6. `browser_type(selector, text, clear, pressEnter)`: Tự động gõ phím human-like vào ô nhập liệu.
+7. `browser_scroll(deltaX, deltaY)`: Cuộn trang web mượt mà theo trục X hoặc Y.
+8. `browser_get_element(selector)`: Trích xuất Bounding Box, kích thước, CSS selector và XPath của phần tử DOM.
+9. `browser_screenshot(mode, tabId)`: Chụp ảnh màn hình (hỗ trợ chụp cả tab ngầm trong background mà không cần focus màn hình).
+10. `browser_get_devtools_data(tabId, type, limit, clear)`: Lấy toàn bộ Console logs, Network requests và Performance metrics (JS Heap, DOM Nodes) thời gian thực qua CDP.
+11. `browser_pick_color(x, y)`: Trích xuất mã màu pixel tại vị trí chỉ định (trả về 5 định dạng: HEX, RGB, RGBA, HSL, OKLCH).
+12. `browser_list_instances()`: Liệt kê các phiên bản trình duyệt Chrome đang kết nối đến hệ thống.
+13. `browser_select_instance(instanceId)`: Lựa chọn điều khiển một trình duyệt cụ thể trong môi trường đa trình duyệt.
+14. `browser_start_session(name, tabId)`: Bắt đầu phiên làm việc hoạt động của Agent trên tab mục tiêu, duy trì hiển thị liên tục con trỏ chuột ảo và viền neon trạng thái.
+15. `browser_end_session(tabId, closeTab)`: Kết thúc phiên làm việc Agent, ẩn con trỏ chuột ảo và viền trạng thái (tùy chọn đóng tab khi kết thúc).
+16. `browser_set_busy(busy, action)`: Hiển thị viền màn hình sáng tinh tế và thanh trạng thái nổi (floating pill) kèm nút mở khóa khi Agent thực thi thao tác phức tạp.
+17. `browser_handle_dialog(accept, promptText, tabId)`: Xử lý các hộp thoại JavaScript (alert, confirm, prompt) thông qua CDP `Page.handleJavaScriptDialog`.
+18. `browser_resize_page(width, height, deviceScaleFactor, mobile, tabId)`: Thay đổi kích thước khung nhìn (viewport) của trang theo kích thước và tỉ lệ chỉ định thông qua CDP `Emulation.setDeviceMetricsOverride`.
+19. `browser_run_actions(actions, tabId, stopOnError)`: Bộ máy gom cụm thực thi hàng loạt hành động trong 1 lệnh duy nhất (Batch Execution Engine), giảm 80%+ độ trễ và số token tiêu thụ.
+20. `browser_get_pending_feedback(limit, sessionId, clear)`: Truy vấn danh sách phiên phản hồi UI do người dùng tạo từ Feedback Studio lưu trong hộp thư máy chủ cục bộ.
+21. `browser_wait_for_feedback(timeout, tabId)`: Chế độ chờ phản hồi trực tiếp (Channel A Reactive Long-Polling), phản hồi ngay khi người dùng nhấn 'Gửi Agent'.
+
+> 📝 *Danh sách trên là trích lược — xem `mcp/agent-pilot/` để có đủ 68 tool và [DevTools nâng cao](DEVTOOLS.md) cho CSS, Lighthouse, trace insights, MP4, context riêng, service worker, heap analysis và page-defined developer tools.*
+
+---
+
+## 5. Cầu nối In-Page API (`window.__AGENT_PILOT__`)
+
+Khi trang web được nạp, Content Script tự động phơi bày đối tượng toàn cục `window.__AGENT_PILOT__`. Các script tự động hóa hoặc test runner (Jest, Playwright, Cypress, Puppeteer) có thể tương tác trực tiếp:
+
+```javascript
+// Di chuyển chuột ảo đến tọa độ (500, 300) trong 350ms
+await window.__AGENT_PILOT__.moveMouse(500, 300, 350);
+
+// Click ảo tại vị trí hiện tại
+await window.__AGENT_PILOT__.click(500, 300);
+
+// Tự động gõ chữ vào ô input
+await window.__AGENT_PILOT__.type("#username-field", "admin@antigravity.ai");
+
+// Trích xuất vị trí, kích thước, selector của phần tử
+const info = await window.__AGENT_PILOT__.getElement("#submit-button");
+console.log("Vị trí phần tử:", info?.rect); // { x: 500, y: 300, width: 120, height: 40 }
+
+// Nhặt màu trên màn hình (hỗ trợ 5 định dạng)
+const color = await window.__AGENT_PILOT__.pickColor();
+console.log("Mã màu đã nhặt:", color.hex, color.rgb, color.rgba, color.hsl, color.oklch);
+```
+
+---
+
+## 6. Quy trình Antigravity Debug Tự động (End-to-End Workflow)
+
+1. **Khởi chạy ứng dụng dev**: Antigravity chạy server phát triển cục bộ (`http://localhost:3000` hoặc `test/test-page.html`).
+2. **Mở tab kiểm thử**: Agent gửi lệnh mở tab mới hoặc điều hướng đến trang kiểm thử qua Agent Pilot.
+3. **Gắn kết nối CDP**: Agent Pilot kết nối Chrome DevTools Protocol để lắng nghe lỗi `console.error` và các network request lỗi 4xx/5xx.
+4. **Mô phỏng hành vi người dùng**: Chuột ảo bay đến các nút bấm, điền form đăng ký, gửi dữ liệu.
+5. **Thu thập logs & Screenshot**: Nếu có lỗi phát sinh, Agent Pilot tự động chụp màn hình và trích xuất nguyên nhân lỗi gửi về cho Antigravity phân tích và sửa code tự động.
+
+---
+
+Source: https://ducconit.github.io/agent-pilot/vi/PROMPT_RECIPES.md
+
+# 💡 Prompt Mẫu & Kịch Bản Cho AI Agent (Prompt Recipes)
+
+Tổng hợp các mẫu câu lệnh (prompt templates) thực chiến giúp bạn ra lệnh cho bất kỳ AI coding assistant hoặc công cụ tự động hóa nào (**Claude Code**, **Cursor**, **Windsurf**, **Google Antigravity**, **Cline / Roo Code**, **OpenCode**, **Codex**, **Aider**, v.v.) điều khiển trình duyệt thông qua **Agent Pilot**.
+
+> **TƯƠNG THÍCH ĐA NỀN TẢNG (SKILLS + CLI & MCP)**
+Dù công cụ của bạn hoạt động theo cơ chế **Agent Skills + Command Line (`agent-pilot` CLI)** hay **Model Context Protocol (`agent-pilot mcp`)**, các mẫu prompt ngôn ngữ tự nhiên dưới đây đều sử dụng giống hệt nhau.
+
+---
+
+## 🎯 Cơ Chế Hoạt Động Của Prompt Với Agent Pilot
+
+Khi bạn kết nối Agent Pilot vào AI Agent qua **Skills + Command Line (`npx skills add`)** hoặc **MCP (`mcp.json`)**, trợ lý AI sẽ tự động biết cách gọi lệnh CLI (`agent-pilot open`, `agent-pilot click`, `agent-pilot screenshot`) hoặc công cụ MCP (`browser_open_tab`, `browser_click`, `browser_screenshot`, `browser_lighthouse_audit`).
+
+Bạn chỉ cần diễn đạt yêu cầu bằng ngôn ngữ tự nhiên—AI Agent sẽ tự động phân tích DOM, mô phỏng thao tác người dùng và kiểm chứng kết quả thực tế trên trình duyệt Chrome.
+
+---
+
+## 📋 Danh Sách Prompt Mẫu Sẵn Sàng Sử Dụng
+
+### 1. 🧪 Kiểm Thử Tự Động Toàn Diện (End-to-End Testing)
+
+Sao chép và dán prompt sau vào khung chat của AI Coding Agent:
+
+```markdown
+Hãy dùng Agent Pilot để kiểm thử luồng đăng nhập của ứng dụng tại http://localhost:3000:
+1. Mở URL trong một tab nền độc lập (background tab).
+2. Soi form đăng nhập, điền tài khoản "demo@example.com" và mật khẩu "Password123!".
+3. Bấm nút "Sign In" bằng mô phỏng chuột ảo mượt mà.
+4. Xác minh giao diện Dashboard hiển thị thành công.
+5. Chụp ảnh màn hình có chú thích lưu vào ./assets/login_verified.png để làm bằng chứng.
+6. Kiểm tra xem có bất kỳ lỗi console hoặc request HTTP nào thất bại hay không.
+```
+
+---
+
+### 2. 📸 Kiểm Tra Giao Diện Responsive & Bắt Lỗi Layout
+
+```markdown
+Kiểm tra độ tương thích responsive của trang landing page http://localhost:3000/:
+1. Đổi kích thước màn hình sang 375x812 (iPhone X/13), chụp toàn bộ trang (full-page) và kiểm tra xem có bị tràn ngang (scrollWidth > innerWidth) hay không.
+2. Đổi sang 768x1024 (iPad dọc), kiểm tra xem thanh menu đã tự động chuyển sang menu hamburger chưa.
+3. Đổi sang 1440x900 (Desktop), kiểm tra căn chỉnh lưới sản phẩm và tỉ lệ ảnh banner.
+4. Nếu phát hiện phần tử bị vỡ layout, hãy dùng agent-pilot screenshot --highlight <selector> (hoặc công cụ MCP browser_screenshot với tham số highlightSelector) để khoanh vùng lỗi và đề xuất code CSS cần sửa.
+```
+
+---
+
+### 3. 🔍 Điền Form & Trích Xuất Dữ Liệu Bảng (Data Extraction)
+
+```markdown
+Tự động hóa nhập liệu và trích xuất dữ liệu tại http://localhost:3000/admin/products:
+1. Mở trang quản trị sản phẩm và chụp cây DOM tương tác (@1, @2, ...).
+2. Bấm nút "Thêm Sản Phẩm Mới".
+3. Điền các trường thông tin:
+   - Tên sản phẩm: "Autonomous AI Agent Router"
+   - Giá: "49.99"
+   - Danh mục: Chọn "Developer Tools"
+4. Gửi form và chờ thông báo Toast thành công xuất hiện.
+5. Trích xuất ID sản phẩm vừa tạo và toàn bộ danh sách bảng thành tệp JSON có cấu trúc tại ./tmp/products.json.
+```
+
+---
+
+### 4. ⚡ Đo Lường Hiệu Năng & Kiểm Định Lighthouse
+
+```markdown
+Chạy kiểm định hiệu năng chuyên sâu cho trang http://localhost:3000:
+1. Thực thi kiểm định Lighthouse đầy đủ 4 hạng mục: Performance, Accessibility, Best Practices và SEO.
+2. Tổng kết các chỉ số Core Web Vitals cốt lõi (LCP, FID/INP, CLS).
+3. Nếu điểm Performance dưới 90, hãy soi biểu đồ tải mạng (network waterfall) để chỉ ra các file CSS/JS làm chặn render hoặc hình ảnh chưa nén.
+4. Đề xuất các bước tối ưu hóa trực tiếp trong cấu hình Vite hoặc Next.js.
+```
+
+---
+
+### 5. 🔬 Bắt Lỗi Rò Rỉ Bộ Nhớ (V8 Heap Leak Diagnostics)
+
+```markdown
+Kiểm tra xem Single Page Application của chúng ta có bị rò rỉ bộ nhớ (memory leak) khi chuyển trang không:
+1. Mở http://localhost:3000/dashboard và chụp một snapshot bộ nhớ V8 Heap làm mốc chuẩn.
+2. Mô phỏng chuyển đổi qua lại giữa trang "Dashboard" và "Analytics" 5 lần liên tiếp.
+3. Chụp snapshot thứ hai và tính toán độ chênh lệch (heap delta) phân bổ đối tượng.
+4. Báo cáo các node DOM bị cô lập (detached DOM nodes), timer setInterval chưa huỷ hoặc closure listener bị tích tụ.
+```
+
+---
+
+### 6. 🛡️ Giám Sát Lỗi Network & Bảo Mật Dữ Liệu
+
+```markdown
+Giám sát luồng gọi API tại trang thanh toán http://localhost:3000/checkout:
+1. Bật ghi nhận sự kiện mạng và lỗi console.
+2. Bấm nút "Xác Nhận Đặt Hàng".
+3. Soi request POST /api/checkout được gửi đi:
+   - Đảm bảo các thông tin nhạy cảm (số thẻ, token xác thực) đã được che giấu hoặc mã hóa an toàn.
+   - Kiểm tra mã trạng thái trả về là HTTP 200 OK.
+4. Báo cáo nếu có bất kỳ phản hồi lỗi 4xx/5xx hoặc cảnh báo chính sách CORS nào xuất hiện.
+```
+
+---
+
+### 7. 🎨 Soi Thông Số Giao Diện & Đánh Giá Tương Phản (A11y)
+
+```markdown
+Mở Feedback Studio trên trình duyệt tại http://localhost:3000:
+1. Kích hoạt công cụ Element Inspector vào nút bấm Call-To-Action chính.
+2. Trích xuất các thuộc tính CSS thực tế (font-size, line-height, background-color, border-radius).
+3. Kiểm tra độ tương phản màu chữ so với màu nền theo chuẩn WCAG 2.2 AA.
+4. Nếu chưa đạt độ tương phản, hãy gợi ý mã màu hex thay thế và ghim ghi chú lỗi trực tiếp lên giao diện.
+```
+
+---
+
+### 8. 🎭 Ghi Nhận Thao Tác, Replay & Xuất Code Kiểm Thử Playwright
+
+```markdown
+Sử dụng tính năng Recorder của Agent Pilot tại http://localhost:3000:
+1. Bắt đầu ghi nhận kịch bản (recorder start) với tiêu đề "Checkout Flow".
+2. Thực hiện luồng: Tìm kiếm sản phẩm -> Thêm vào giỏ hàng -> Đi tới trang Thanh toán.
+3. Dừng ghi nhận (recorder stop) và chạy phát lại (recorder replay) để kiểm tra tính ổn định.
+4. Xuất kịch bản kiểm thử:
+   - Để xuất định dạng chuẩn Chrome DevTools Recorder JSON (dùng để import trực tiếp vào tab Recorder của Chrome DevTools), sử dụng lệnh CLI `agent-pilot recorder export`.
+   - Để xuất mã nguồn TypeScript Playwright trực tiếp, sử dụng công cụ MCP `browser_recorder_export` và lưu file kiểm thử tại ./tests/checkout.spec.ts.
+```
+
+---
+
+### 9. 🎥 Quay Video Kiểm Thử & Chụp Màn Hình Ghi Chú Thích Cho QA/QC
+
+```markdown
+Thực hiện kiểm thử nghiệm thu trực quan (Visual QA) cho trang http://localhost:3000/pricing:
+1. Bắt đầu quay video màn hình tab kiểm thử.
+2. Cuộn trang qua các gói cước, chuyển đổi nút gạt "Tháng / Năm" và bấm thử nút "Đăng ký".
+3. Chụp ảnh màn hình kèm khoanh vùng highlight bảng giá và đóng dấu tiêu đề "QA Verified - Pricing Table".
+4. Lưu file video .mp4 và ảnh chụp báo cáo vào thư mục ./artifacts/qa-report/.
+```
+
+---
+
+## 💡 Kinh Nghiệm Ra Lệnh (Best Practices) Cho AI Agent
+
+| Lời khuyên | Nên làm (Do) | Không nên (Don't) |
+| :--- | :--- | :--- |
+| **Ghi rõ URL và Tab** | "Mở `http://localhost:5173/` trong tab riêng" | "Kiểm tra web giúp tôi" nhưng không đưa URL |
+| **Yêu cầu bằng chứng ảnh** | "Chụp ảnh màn hình xác nhận sau khi bấm" | Tin tưởng kết quả mù quáng khi chưa xem ảnh |
+| **Không cướp chuột** | "Mở tab ngầm cách ly (background isolation)" | Tự lấy chuột bấm lung tung khi AI đang chạy |
+| **Liệt kê từng bước** | Đánh số thứ tự 1, 2, 3 rõ ràng, logic | Viết đoạn văn dài dòng không phân tách bước |
+| **Bắt lỗi chủ động** | "Nếu đăng nhập lỗi, hãy đọc log console" | Để AI dừng đột ngột mà không ghi lại nguyên nhân |
+
+---
+
+Source: https://ducconit.github.io/agent-pilot/vi/BUNDLE_README.md
+
+# 🚀 Agent Pilot — Tài Liệu Gói Cài Đặt Theo Hệ Điều Hành (OS Bundles)
+
+Mỗi gói phát hành (Release Bundle) của **Agent Pilot** được đóng gói riêng biệt cho từng hệ điều hành với **binary tĩnh (`CGO_ENABLED=0`)**, **script cài đặt tự động 1 lệnh** và **hướng dẫn cấu hình MCP Server / Background Service** chuyên biệt cho hệ điều hành đó:
+
+## 📚 Chọn Tài Liệu Theo Hệ Điều Hành Của Bạn
+
+| Hệ Điều Hành | Kiến Trúc | Tài Liệu Hướng Dẫn Chuyên Biệt | Script Cài Đặt Đi Kèm | Dịch Vụ Chạy Ngầm |
+| :--- | :--- | :--- | :--- | :--- |
+| 🐧 **Ubuntu / Linux** | `linux-amd64` | [**Hướng Dẫn Cài Đặt Ubuntu / Linux**](/vi/bundles/README.ubuntu) | `install.sh` | `systemd --user` (`~/.config/systemd/user/agent-pilot.service`) |
+| 🍎 **macOS** | `darwin-arm64` (Apple Silicon M1-M4) | [**Hướng Dẫn Cài Đặt macOS**](/vi/bundles/README.macos) | `install.sh` | `launchd` (`~/Library/LaunchAgents/com.agentpilot.bridge.plist`) |
+| 🪟 **Windows** | `windows-amd64` | [**Hướng Dẫn Cài Đặt Windows**](/vi/bundles/README.windows) | `install.ps1` | `Task Scheduler` (`AgentPilotBridge`) |
+
+---
+
+## 🤖 1 Prompt Tự Cài Đặt Bằng AI Agent (MCP Code Mode — Khuyên Dùng)
+
+Copy đúng prompt theo hệ điều hành của bạn gửi cho AI coding agent (**Google Antigravity**, **Claude Code**, **Cursor**, **Windsurf**, **Codex** — hỗ trợ tốt cả tiếng Việt lẫn đa ngôn ngữ):
+
+**🐧 Linux / Ubuntu (`linux-amd64`):**
+```text
+Hãy tự cài đặt Agent Pilot trên Linux/Ubuntu và cấu hình sẵn MCP Code Mode (`--mode code`):
+1. Tải bản mới nhất `agent-pilot-*-linux.zip` từ https://github.com/ducconit/agent-pilot/releases/latest và giải nén vào thư mục cố định (`~/agent-pilot`).
+2. Chạy `./install.sh` trong thư mục vừa giải nén (không dùng sudo nếu không bắt buộc).
+3. Kiểm tra `agent-pilot --version`, `agent-pilot service status` và `curl -sS http://127.0.0.1:58765/health`.
+4. Chạy `agent-pilot skill install --force` để cài skill `agent-pilot`.
+5. Cập nhật cấu hình MCP client của tôi (`mcpServers["agent-pilot"]`, ví dụ `~/.gemini/config/mcp_config.json`, Claude Desktop hoặc Cursor) với `"command": "<đường dẫn đầy đủ tới agent-pilot>"`, `"args": ["mcp", "--mode", "code"]`, `"env": { "AGENT_PILOT_PORT": "58765" }`.
+6. Kiểm tra qua stdio xác nhận `agent-pilot mcp --mode code` trả đúng 2 tool: `pilot_search` và `pilot_execute`.
+7. In ra đường dẫn tuyệt đối của thư mục `extensions/` để tôi mở `chrome://extensions` và bấm Load unpacked.
+```
+
+**🍎 macOS (Apple Silicon `darwin-arm64`):**
+```text
+Hãy tự cài đặt Agent Pilot trên macOS và cấu hình sẵn MCP Code Mode (`--mode code`):
+1. Tải bản mới nhất `agent-pilot-*-macos.zip` từ https://github.com/ducconit/agent-pilot/releases/latest và giải nén vào thư mục cố định (`~/agent-pilot`).
+2. Gỡ cờ Gatekeeper quarantine trước khi chạy: `xattr -dr com.apple.quarantine ~/agent-pilot`.
+3. Chạy `./install.sh` để cài binary và đăng ký dịch vụ chạy ngầm `launchd`.
+4. Kiểm tra `agent-pilot --version`, `agent-pilot service status` và `curl -sS http://127.0.0.1:58765/health`.
+5. Chạy `agent-pilot skill install --force`.
+6. Cập nhật cấu hình MCP client (`mcpServers["agent-pilot"]`) dùng đường dẫn tuyệt đối tới binary (ví dụ `~/.local/bin/agent-pilot`), `"args": ["mcp", "--mode", "code"]`, `"env": { "AGENT_PILOT_PORT": "58765" }`.
+7. Kiểm tra qua stdio xác nhận `agent-pilot mcp --mode code` trả đúng 2 tool: `pilot_search` và `pilot_execute`.
+8. In ra đường dẫn tuyệt đối của thư mục `extensions/` để tôi nạp unpacked trong `chrome://extensions`.
+```
+
+**🪟 Windows (`windows-amd64`, PowerShell):**
+```text
+Hãy tự cài đặt Agent Pilot trên Windows (PowerShell) và cấu hình sẵn MCP Code Mode (`--mode code`):
+1. Tải bản mới nhất `agent-pilot-*-windows.zip` từ https://github.com/ducconit/agent-pilot/releases/latest và giải nén vào `%LOCALAPPDATA%\AgentPilot`.
+2. Chạy `powershell -ExecutionPolicy Bypass -File .\install.ps1` trong thư mục vừa giải nén để cài `agent-pilot.exe` và đăng ký tác vụ nền `AgentPilotBridge`.
+3. Kiểm tra `agent-pilot.exe --version`, `agent-pilot.exe service status` và `Invoke-RestMethod http://127.0.0.1:58765/health`.
+4. Chạy `agent-pilot.exe skill install --force`.
+5. Cập nhật cấu hình MCP client (`mcpServers["agent-pilot"]`) với đường dẫn đầy đủ tới `agent-pilot.exe`, `"args": ["mcp", "--mode", "code"]`, `"env": { "AGENT_PILOT_PORT": "58765" }`.
+6. Kiểm tra qua stdio xác nhận `agent-pilot.exe mcp --mode code` trả đúng 2 tool: `pilot_search` và `pilot_execute`.
+7. In ra đường dẫn đầy đủ của thư mục `extensions\` để tôi nạp unpacked trong `chrome://extensions`.
+```
+
+---
+
+## 📦 Cấu Trúc Của Mỗi Gói Bundle
+
+Khi chạy `npm run pack:bundle` (hoặc `npm run pack:bundle:ubuntu`, `npm run pack:bundle:macos`, `npm run pack:bundle:windows`), hệ thống tạo ra 3 gói `.zip` tại `dist/bundles/` với cấu trúc:
+
+```text
+agent-pilot-v1.4.0-<os>/
+├── extensions/            Chrome Extension (Manifest V3) — nạp trực tiếp vào Chrome (Load unpacked)
+├── install.sh / .ps1      Script cài đặt 1 lệnh theo đúng hệ điều hành
+├── skills/agent-pilot/    Agent Skill + scripts/agent-pilot(.exe) native CLI/MCP
+└── README.md              Bản hướng dẫn đã được biên dịch riêng cho hệ điều hành tương ứng
+```
+
+---
+
+## 🛠️ Lệnh Đóng Gói Từng Bản Từ Mã Nguồn
+
+```bash
+# Đóng gói toàn bộ 3 hệ điều hành (linux, macos, windows):
+npm run pack:bundle
+
+# Hoặc đóng gói riêng từng bản theo hệ điều hành:
+npm run pack:bundle:ubuntu    # Chỉ đóng gói bản Ubuntu/Linux (linux-amd64)
+npm run pack:bundle:macos     # Chỉ đóng gói bản macOS (darwin-arm64)
+npm run pack:bundle:windows   # Chỉ đóng gói bản Windows (windows-amd64)
+```
+
+---
+MIT License · Tác giả **DNT** ([@ducconit](https://github.com/ducconit)) · https://github.com/ducconit/agent-pilot
+
+---
+
+Source: https://ducconit.github.io/agent-pilot/vi/ARCHITECTURE.md
+
+# 🏛️ Tài Liệu Kiến Trúc Hệ Thống Agent Pilot
+**Phiên bản**: v1.4.0
+**Mục tiêu**: Cung cấp giao diện kiểm soát trình duyệt hoàn chỉnh cho AI Coding Agent (Antigravity First), độ trễ thấp, không chiếm quyền focus, hỗ trợ CDP và phản hồi trực quan (Visual Feedback)
+**Tác giả duy trì**: DNT ([github.com/ducconit](https://github.com/ducconit))
+
+---
+
+## 1. 🌐 Sơ Đồ Kiến Trúc Đa Tầng Tổng Thể (End-to-End Architecture)
+
+Agent Pilot xây dựng cầu nối hai chiều khép kín, an toàn giữa các mô hình AI Agent (Antigravity, Claude Code, Cursor, OpenCode) và trình duyệt Chromium:
+
+```mermaid
+flowchart TB
+    subgraph AgentLayer["🤖 1. TẦNG AI AGENT"]
+        Agent["<b>AI Coding Agent</b><br/>(Google Antigravity / Claude Code / Cursor)"]
+    end
+
+    subgraph BridgeLayer["🌉 2. TẦNG CẦU NỐI & CLI (GOLANG STANDALONE ENGINE)"]
+        direction TB
+        ServerEntry["<b>Agent Pilot Engine (cli/agent-pilot)</b><br/>Port 58765 (Local Loopback 127.0.0.1)"]
+        DualMode{"<b>Dual Mode Engine</b><br/>Port Busy?"}
+        Master["<b>Master Mode</b><br/>Binds WebSocket ws://127.0.0.1:58765"]
+        Forwarder["<b>Forwarder Mode</b><br/>Forwards Stdio to HTTP POST /api"]
+        VerifyClient["<b>verifyClient Security Guard</b><br/>WebSocket Origin: chrome-ext & loopback nội bộ"]
+        ServerRedactor["<b>Secret Redaction Filter</b><br/>Masks 13 Dedicated Regex Patterns with *"]
+        InboxFS["<b>Local Inbox Storage</b><br/>~/.agent-pilot/inbox/feedback/"]
+    end
+
+    subgraph ExtensionLayer["🧩 3. TẦNG CHROME EXTENSION (MANIFEST V3)"]
+        direction TB
+        SW["<b>Background Service Worker (background.js)</b>"]
+        WSClient["<b>Bridge Client</b><br/>(bridge-client.js)"]
+        TabMgr["<b>Tab & Lock Manager</b><br/>(tab-manager.js)<br/>• Tab Groups '🤖 Agent Pilot'<br/>• runWithTabLock"]
+        CDPMgr["<b>CDP Manager</b><br/>(cdp-manager.js)<br/>• chrome.debugger (v1.3)<br/>• Console, Network, Perf"]
+        BatchExec["<b>Batch Executor</b><br/>(batch-executor.js)<br/>• Single Tool Call<br/>• omitDataUrls RAM Guard"]
+        ShotSvc["<b>Screenshot Service</b><br/>(screenshot-service.js)<br/>• CDP Screen Capture<br/>• OffscreenCanvas Crop"]
+        ClientRedactor["<b>Secret Sanitizer Layer</b><br/>(secret-sanitizer.js)<br/>• WeakSet Anti-Recursion"]
+        SidePanel["<b>Side Panel UI</b><br/>(sidepanel.html/js)<br/>• Agent Monitor & Inspector<br/>• Screenshot Studio & Loupe"]
+    end
+
+    subgraph PageLayer["🖥️ 4. TẦNG TRANG WEB & DOM NỘI BỘ"]
+        direction TB
+        MainWorld["<b>Main World Bridge</b><br/>(main-world-bridge.js)<br/>Exposes window.__AGENT_PILOT__"]
+        ContentScripts["<b>Isolated World Content Scripts</b>"]
+        CursorSim["<b>Virtual Mouse Cursor</b><br/>(cursor-simulator.js)<br/>Cubic Ease-Out & Ripple"]
+        LockShield["<b>Human Lock Shield</b><br/>(lock-shield.js)<br/>Prevents Human Interference"]
+        DOMInspector["<b>DOM Inspector & Loupe</b><br/>(dom-inspector.js, eyedropper.js)"]
+        FeedbackHUD["<b>Feedback Studio HUD & Pinned Layer</b><br/>(feedback-studio/*)<br/>Pins, Rect Boxes, Source Detection"]
+        TargetDOM["<b>Target Web Page DOM</b><br/>(React / Vue / Astro / HTML)"]
+    end
+
+    %% Communication Links
+    Agent -->|Stdio MCP JSON-RPC| ServerEntry
+    Agent -.->|Direct HTTP POST /api| ServerEntry
+    ServerEntry --> DualMode
+    DualMode -->|No: First Process| Master
+    DualMode -->|Yes: Port In Use| Forwarder
+    Master --> VerifyClient
+    VerifyClient -->|WebSocket Handshake| WSClient
+    Forwarder -.->|HTTP POST /api| Master
+
+    WSClient <--> SW
+    SW --> TabMgr
+    SW --> CDPMgr
+    SW --> BatchExec
+    SW --> ShotSvc
+    SW --> ClientRedactor
+    SW <--> SidePanel
+
+    CDPMgr -->|chrome.debugger CDP Commands| TargetDOM
+    ShotSvc -->|Page.captureScreenshot / OffscreenCanvas| TargetDOM
+    TabMgr -->|Dynamic Script Injection| ContentScripts
+    TabMgr -->|chrome.tabs.sendMessage| ContentScripts
+
+    ContentScripts --> CursorSim
+    ContentScripts --> LockShield
+    ContentScripts --> DOMInspector
+    ContentScripts --> FeedbackHUD
+
+    CursorSim -->|Synthetic DOM Events| TargetDOM
+    LockShield -->|Intercepts Pointer Events| TargetDOM
+    DOMInspector -->|Extracts Selector/XPath/CSS| TargetDOM
+    FeedbackHUD -->|Pins & Pinned Layer| TargetDOM
+
+    MainWorld <-->|CustomEvent __AGENT_PILOT_REQ/RES__| ContentScripts
+    FeedbackHUD -->|Channel B: Save Session| Master
+    Master --> InboxFS
+    Master --> ServerRedactor
+```
+
+---
+
+## 2. ⏱️ Sơ Đồ Tuần Tự (Sequence Diagram) - Vòng Đời Lệnh Của Agent
+
+Dưới đây là luồng thực thi chi tiết từng bước khi AI Agent gửi một lệnh tương tác (ví dụ: `browser_click` hoặc `browser_run_actions`) đến trình duyệt:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Agent as 🤖 AI Agent (Antigravity)
+    participant Server as 🌉 Bridge Server (58765)
+    participant Ext as 🧩 Extension Background
+    participant Tab as 📑 Tab & Lock Manager
+    participant Content as 📄 Content Script
+    participant CDP as ⚡ Chrome DevTools (CDP)
+    participant DOM as 🌐 Web Page DOM
+
+    Note over Agent,Server: 1. KHỞI TẠO HOẶC GỬI LỆNH
+    Agent->>Server: MCP call: browser_click({ selector: "#submit-btn", tabId: 101 })
+    Server->>Server: Kiểm tra client hợp lệ (activeClientId)
+    Server->>Ext: WebSocket JSON-RPC: { id: 42, method: "page.click", params: { ... } }
+
+    Note over Ext,Tab: 2. PHÂN TÍCH & BẢO VỆ PHIÊN (TAB LOCK)
+    Ext->>Tab: runWithTabLock(101, "click")
+    Tab->>Content: chrome.tabs.sendMessage("SET_BUSY", { busy: true, action: "AI Click" })
+    Content->>DOM: Hiển thị Viền Màn Hình Neon & Pill Hành Động (Subtle Indicator, pointer-events: none)
+
+    Note over Ext,Content: 3. THAO TÁC CHUỘT ẢO & TƯƠNG TÁC DOM
+    Ext->>Content: chrome.tabs.sendMessage("simulate_click", { selector: "#submit-btn" })
+    Content->>DOM: querySelector("#submit-btn") & getBoundingClientRect()
+    Content->>DOM: Di chuyển con trỏ chuột neon mượt mà (Cubic Ease-Out)
+    Content->>DOM: Kích hoạt sóng lan tỏa (Ripple Effect) & Badge tọa độ (X, Y)
+    Content->>DOM: Phát chuỗi DOM Events: pointerdown -> mousedown -> pointerup -> mouseup -> click
+    DOM-->>Content: Sự kiện click đã được xử lý (Counter tăng)
+    Content-->>Ext: { success: true, clicked: true, point: { x: 350, y: 220 } }
+
+    Note over Ext,Tab: 4. NHẢ KHÓA & TRẢ DỮ LIỆU BẢO MẬT
+    Tab->>Content: chrome.tabs.sendMessage("SET_BUSY", { busy: false })
+    Content->>DOM: Ẩn Viền Neon & Thanh Pill Hành Động
+    Ext->>Ext: sanitizeData(result) -> Quét 13 mẫu Regex chuyên biệt
+    Ext-->>Server: WebSocket Response: { id: 42, result: { ... }, secretFilterEnabled: true }
+    Server->>Server: sanitizeServerData(result) (Lớp lọc bảo mật thứ hai)
+    Server-->>Agent: MCP Tool Response: { success: true, clicked: true }
+```
+
+---
+
+## 3. 🎨 Sơ Đồ 3 Kênh Phản Hồi Trực Quan (3-Channel Visual Feedback)
+
+Hệ thống cung cấp 3 kênh trao đổi hai chiều giữa người dùng và AI Agent khi kiểm thử giao diện:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as 👤 Human Tester / Dev
+    participant HUD as ✏️ Feedback Studio (In-Page HUD)
+    participant Ext as 🧩 Extension Background
+    participant Server as 🌉 Bridge Server (58765)
+    participant Inbox as 💾 Local Inbox (~/.agent-pilot)
+    actor Agent as 🤖 AI Agent (Antigravity)
+
+    alt KÊNH A: Reactive Long-Polling (Live Agent Push)
+        Agent->>Server: browser_wait_for_feedback({ timeout: 120 })
+        Server-->>Server: Giữ kết nối chờ (pendingFeedbackWaiters)
+        User->>HUD: Chọn vùng / Ghim điểm & Bấm "🚀 Gửi Agent"
+        HUD->>Ext: chrome.runtime.sendMessage({ action: "push_feedback_live", payload })
+        Ext->>Server: POST /api/feedback/push (resolve pending waiter)
+        Server->>Inbox: Lưu session.json + item_*.png
+        Server-->>Agent: Trả về kết quả tức thì (Component source, line, selector, note, images)
+        Agent->>Agent: Tự động sửa code đúng file & dòng chỉ điểm
+    else KÊNH B: Persistent Shared Inbox
+        User->>HUD: Chọn nhiều vùng / component & Bấm "💾 Lưu Inbox"
+        HUD->>Server: POST /api/feedback/save (session payload)
+        Server->>Inbox: Ghi session.json, prompt.md (sạch, không base64), ảnh PNG
+        Note over Agent,Inbox: Agent rảnh rỗi hoặc được yêu cầu kiểm tra feedback
+        Agent->>Server: browser_get_pending_feedback({ limit: 5 })
+        Server->>Inbox: Đọc các thư mục timestamp mới nhất
+        Server-->>Agent: Trả về danh sách phiên kèm prompt Markdown & đường dẫn ảnh
+    else KÊNH C: 1-Click Clipboard Prompt
+        User->>HUD: Chọn vùng & Bấm "📋 Copy Prompt"
+        HUD->>User: Ghi thẳng Markdown format chuẩn vào System Clipboard
+        User->>Agent: Dán (Ctrl+V) vào khung chat bất kỳ
+    end
+```
+
+---
+
+## 4. 🛡️ Các Cơ Chế An Ninh & Phòng Thủ Trọng Yếu
+
+1. **Khóa Nguồn Gốc WebSocket Server (`IsWebSocketOriginAllowed`)**:
+   - Được hiện thực tại `IsWebSocketOriginAllowed` trong `cli/bridge/connections.go`.
+   - Quá trình nâng cấp kết nối WebSocket (Upgrade) **chặn hoàn toàn** các origin web `localhost` và `127.0.0.1` từ trình duyệt để chống tấn công Cross-Site WebSocket Hijacking (CSWSH).
+   - Chỉ cho phép các extension Chrome hợp lệ (`chrome-extension://<id>`) hoặc các tiến trình loopback nội bộ không mang header Origin (`Origin: ""`).
+   - Extension ID có thể được ghim chặt chẽ qua biến môi trường `AGENT_PILOT_EXTENSION_ID`.
+2. **Lớp Lọc Dữ Liệu Nhạy Cảm 2 Tầng (Dual-Layer Secret Redaction)**:
+   - Tự động nhận diện và che giấu bằng dấu sao `*` với **13 mẫu Regex chuyên biệt** (bao gồm Private Keys RSA/EC/SSH/PGP, OpenAI, Anthropic, Google, GitHub, AWS, Stripe, Slack, JWT, Bearer token, thông tin URL Basic Auth `https://user:password@host` tại mẫu số 11, tham số URL secret và cặp khóa-giá trị nhạy cảm) cùng bộ từ điển 23 khóa thuộc tính nhạy cảm (`sensitivePropRegex`).
+   - Bảo vệ chống tràn đệ quy vô tận bằng `WeakSet` (`[Circular]`) và giới hạn độ sâu đệ quy (`maxSanitizeDepth = 64`).
+   - Lọc ở Service Worker trước khi truyền qua mạng và lọc dự phòng ở tầng Go server (`SanitizeData`) trước khi trả về cho LLM.
+3. **Cách Ly Tuyệt Đối Giữa Main World & Content Script**:
+   - `main-world-bridge.js` chạy trong ngữ cảnh của trang web (`world: "MAIN"`), cung cấp `window.__AGENT_PILOT__` nhưng hoàn toàn **không có quyền hạn `chrome.*`**.
+   - Giao tiếp với Extension thông qua các sự kiện tùy biến `CustomEvent` (`__AGENT_PILOT_REQ__` và `__AGENT_PILOT_RES__`).
+4. **Bảo Vệ Độc Quyền Theo Tab (Tab-Level Mutex Lock)**:
+   - `runWithTabLock` ngăn chặn hai hành động của Agent hoặc một hành động của Agent và thao tác gõ/click của người dùng xung đột với nhau trên cùng một tab.
+5. **Mô Hình Tin Cậy & Xác Thực Của Bridge (Bridge Trust & Authentication Model)**:
+   - Bridge chỉ lắng nghe trên giao diện cục bộ `127.0.0.1:58765`. Mặc định không bắt buộc token xác thực để thuận tiện cho phát triển cục bộ.
+   - Hệ thống **đã hỗ trợ bảo mật nâng cao** qua biến môi trường `AGENT_PILOT_API_KEY` (xác thực qua header `X-Agent-Pilot-Key`, `Authorization: Bearer <token>` cho HTTP và frame `HANDSHAKE` đầu tiên cho WebSocket) cùng khóa `AGENT_PILOT_EXTENSION_ID` ghim extension ID hợp lệ (khớp với `cli/bridge/auth.go`).
+6. **Sandbox Thuần Go Cho MCP Code Mode (`cli/mcp/codemode_exec.go`)**:
+   - Thực thi JavaScript do agent sinh ra trong một `*sobek.Runtime` (`github.com/grafana/sobek`) mới hoàn toàn cho mỗi lần gọi `pilot_execute` (không Node.js, không CGo, không chia sẻ trạng thái giữa các lần chạy).
+   - Chỉ gắn đối tượng `pilot` SDK (sinh tự động từ `mcpTools`) và `console` có giới hạn bộ đệm — không có `fs`, `net`, `fetch`, `process` hay `require`.
+   - Áp dụng đầy đủ guardrails: `SetMaxCallStackSize(128)`, ngắt cứng timeout bằng `vm.Interrupt` (`timeoutMs` `100ms–300s`, mặc định `60s`), `pilot.sleep(ms)` có thể ngắt, giới hạn số lời gọi (`maxCalls` `1–500`, mặc định `150`), trần kích thước script/log/output (`256 KiB` / `64 KiB` / `512 KiB`), theo dõi `unclosedTabIds` + `failedCall`, và lọc secret bằng `bridge.SanitizeData` trước khi trả về LLM.
+
+---
+
+Source: https://ducconit.github.io/agent-pilot/vi/CDP_GUIDE.md
+
+# ⚡ Sổ Tay Chrome DevTools Protocol (CDP) trong Agent Pilot
+
+**Chrome DevTools Protocol (CDP)** là giao thức giao tiếp cấp thấp cho phép công cụ kiểm thử và các AI Agent tương tác trực tiếp với lõi Chromium. Trong **Agent Pilot**, CDP được khai thác qua API `chrome.debugger` chuẩn Manifest V3.
+
+---
+
+## 1. Cơ Chế Gắn Kết Nối (Attachment Lifecycle)
+
+Để bắt đầu giám sát hoặc phát lệnh cấp thấp tới một tab, Service Worker thực hiện gắn kết:
+
+```javascript
+// Gắn kết nối CDP với tab chỉ định (Phiên bản giao thức 1.3)
+chrome.debugger.attach({ tabId }, "1.3", async () => {
+  if (chrome.runtime.lastError) {
+    console.error("Lỗi gắn kết CDP:", chrome.runtime.lastError.message);
+    return;
+  }
+
+  // Kích hoạt các domain DevTools cần thiết
+  await sendCdpCommand(tabId, "Console.enable");
+  await sendCdpCommand(tabId, "Runtime.enable");
+  await sendCdpCommand(tabId, "Network.enable");
+  await sendCdpCommand(tabId, "Performance.enable");
+  await sendCdpCommand(tabId, "Page.enable");
+});
+```
+
+> [!NOTE]
+> **Thanh cảnh báo của Google Chrome**: Khi extension gắn kết nối CDP vào bất kỳ tab nào, Chrome sẽ tự động hiển thị thanh thông báo màu vàng ở đầu trình duyệt: `"Agent Pilot is debugging this browser"`. Đây là cơ chế bảo mật bắt buộc của Chromium để đảm bảo người dùng luôn biết trình duyệt đang được theo dõi/điều khiển.
+
+---
+
+## 2. Các Domain DevTools Được Khai Thác
+
+### 2.1 Domain Console & Runtime (Bắt Nhật Ký Lỗi)
+CDP cho phép Agent Pilot bắt toàn bộ các lời gọi `console.log`, `console.warn`, `console.error` và các ngoại lệ chưa được xử lý (Uncaught Exceptions):
+
+- **Lắng nghe sự kiện**:
+  ```javascript
+  chrome.debugger.onEvent.addListener((source, method, params) => {
+    if (method === "Runtime.consoleAPICalled") {
+      // params.type: "log" | "warn" | "error" | "info" | "table"
+      // params.args: Danh sách đối tượng tham số truyền vào
+      // params.stackTrace: Call stack tại vị trí gọi log
+    } else if (method === "Console.messageAdded") {
+      // params.message.level: Cấp độ log
+      // params.message.text: Nội dung thông điệp
+      // params.message.url: Tệp nguồn JavaScript phát sinh log
+    }
+  });
+  ```
+
+### 2.2 Domain Network (Giám Sát Mạng & API)
+Agent Pilot theo dõi toàn bộ chu trình sống của các HTTP/HTTPS request:
+
+1. `Network.requestWillBeSent`: Bắt đầu gửi request (URL, HTTP Method, Headers ban đầu, Resource Type: XHR, Fetch, Script, Image).
+2. `Network.responseReceived`: Nhận phản hồi từ server (HTTP Status 200/404/500, Status Text, Response Headers, MimeType).
+3. `Network.loadingFinished`: Quá trình tải dữ liệu hoàn tất (tổng kích thước byte nhận được).
+4. `Network.loadingFailed`: Request bị chặn bởi CORS, mạng rớt hoặc DNS fail.
+
+### 2.3 Domain Performance (Đo Lường Hiệu Năng & Bộ Nhớ)
+Cung cấp các chỉ số đo đạc nội bộ của engine V8 và Blink:
+
+```javascript
+const res = await sendCdpCommand(tabId, "Performance.getMetrics");
+// Trả về mảng các chỉ số:
+// - JSHeapUsedSize: Dung lượng RAM V8 JS thực tế đang sử dụng
+// - JSHeapTotalSize: Tổng dung lượng RAM V8 cấp phát
+// - Nodes: Số lượng node trên cây DOM hiện tại
+// - LayoutCount: Số lần trình duyệt phải tính toán lại Layout
+// - RecalcStyleCount: Số lần tính toán lại CSS Style
+```
+
+### 2.4 Domain Input (Mô Phỏng Chuột & Bàn Phím Cấp Hệ Thống)
+Bên cạnh việc kích hoạt synthetic DOM events trong Content Script, Agent Pilot hỗ trợ phát sự kiện trực tiếp vào engine qua CDP Input Domain. Input qua CDP là **trusted event** (`isTrusted: true`) nên có thể điều khiển được **cross-origin iframe, `<canvas>` và ứng dụng WebGL** (Unity, game Playables…) — nơi synthetic event bất lực.
+
+Hai helper chuẩn trong `extensions/background/cdp-manager.js`:
+
+```javascript
+// Click trusted: move -> press -> release
+await dispatchCdpMouseClick(tabId, x, y, { button: "left", clickCount: 1 });
+
+// Drag trusted: press -> nội suy nhiều bước -> giữ (hold) -> release
+// Dùng cho cơ chế kéo slingshot/ngắm trong game canvas
+await dispatchCdpMouseDrag(tabId, fromX, fromY, toX, toY, { steps: 10, holdMs: 800 });
+```
+
+Ví dụ thô với `Input.dispatchMouseEvent`:
+
+```javascript
+await sendCdpCommand(tabId, "Input.dispatchMouseEvent", {
+  type: "mouseMoved",
+  x: 250,
+  y: 180
+});
+await sendCdpCommand(tabId, "Input.dispatchMouseEvent", {
+  type: "mousePressed",
+  x: 250,
+  y: 180,
+  button: "left",
+  buttons: 1,
+  clickCount: 1
+});
+await sendCdpCommand(tabId, "Input.dispatchMouseEvent", {
+  type: "mouseReleased",
+  x: 250,
+  y: 180,
+  button: "left",
+  buttons: 0,
+  clickCount: 1
+});
+```
+
+> [!IMPORTANT]
+> **Khi nào BẮT BUỘC dùng CDP Input?** Trang thường (DOM) có thể dùng synthetic mặc định. Với **cross-origin iframe / canvas / WebGL**, synthetic event không vượt được ranh giới origin nên phải dùng CDP Input.
+> - CLI: `agent-pilot click --x 733 --y 668 --via cdp --tab <id>` và `agent-pilot drag --from-x 745 --from-y 490 --to-x 745 --to-y 832 --steps 10 --hold 800 --via cdp --tab <id>`
+> - `--via synthetic` (mặc định, giữ nguyên hành vi cũ) · `--via cdp` (trusted, không fallback) · `--via auto` (thử CDP, tự động fallback synthetic).
+> - Kiểm tra trước khi chạy: `agent-pilot cdp status --tab <id>`.
+>
+> **Xử lý lỗi gắn kết**: `ensureCdpAttached()` kiểm tra kết quả `chrome.debugger.attach` và ném lỗi rõ ràng `CDP_UNAVAILABLE: <reason>` (DevTools đang mở trên tab, quyền/policy bị chặn) thay vì treo hoặc fallback âm thầm.
+
+> [!NOTE]
+> **Hiệu ứng hình ảnh**: con trỏ neon và hiệu ứng ripple chỉ do **synthetic engine** vẽ. Input qua CDP là input thật cấp hệ thống nên **không** hiển thị con trỏ ảo.
+
+### 2.5 Domain Page (Chụp Ảnh Chuẩn Xác Từng Pixel)
+Cho phép chụp ảnh màn hình tab kèm khung cắt (crop box) chính xác theo tọa độ viewport:
+
+```javascript
+const res = await sendCdpCommand(tabId, "Page.captureScreenshot", {
+  format: "png",
+  clip: {
+    x: elementRect.x,
+    y: elementRect.y,
+    width: elementRect.width,
+    height: elementRect.height,
+    scale: 1
+  }
+});
+// Kết quả res.data là chuỗi Base64 PNG hoàn chỉnh
+```
+
+---
+
+Source: https://ducconit.github.io/agent-pilot/vi/DEVTOOLS.md
+
+# DevTools nâng cao
+
+Bản phát hành chứa một MCP binary tự đủ. Máy sử dụng chỉ cần Chrome, extension và binary đúng hệ điều hành/CPU. Không cần cài Node.js, npm, FFmpeg, chạy `install` dependency hay mở cổng remote debugging. Có thể trỏ cấu hình MCP thẳng vào binary vừa giải nén; script cài service là tùy chọn.
+
+Runtime và các thư viện đã khóa phiên bản được nhúng trong binary. Khi gọi tính năng nâng cao lần đầu, server giải nén chúng vào cache riêng của ứng dụng và tự khởi chạy. Không tải hoặc cài thêm phần mềm từ mạng. Các thao tác extension cơ bản vẫn chạy trực tiếp; runtime nâng cao chỉ khởi động khi cần. Audit và trace có thể dùng nhiều RAM hơn bridge cơ bản.
+
+## Các tool mới
+
+| Tool | Chức năng |
+| --- | --- |
+| `browser_get_css_styles` | Matched rules, inline/inherited styles, specificity, `!important`, layers, media/supports/container/scope, vị trí nguồn, computed styles; phân trang. |
+| `browser_lighthouse_audit` | Lighthouse thật trên tab hiện tại; điểm, audit thất bại, DOM liên quan, báo cáo HTML/JSON. |
+| `browser_lighthouse_analyze_audit` | Đào sâu audit theo `auditId`: mô tả, nguyên nhân, đề xuất, bảng chi tiết và DOM; đọc lại JSON sau khi khởi động lại. |
+| `browser_performance_analyze_insight` | Phân tích bằng DevTools trace engine: liệt kê insight sets rồi đào sâu LCP, CLS, render blocking và các insight có trong trace. |
+| `browser_screencast_start`, `browser_screencast_stop` | Quay MP4 bằng encoder trong Chrome, trả file khi dừng. |
+| `browser_create_context`, `browser_list_contexts`, `browser_close_context` | Phiên đăng nhập độc lập thật, có vòng đời rõ ràng. |
+| `browser_service_workers` | Liệt kê worker đang chạy, evaluate async, đọc console/error, gửi lệnh CDP Debugger và detach. |
+| `browser_accessibility_snapshot` | Accessibility tree thật của Chrome, vai trò/tên/trạng thái và backend DOM IDs. |
+| `browser_devtools_status` | Kiểm tra phiên bản runtime nhúng; không cần Node trên PATH. |
+| `browser_analyze_heapsnapshot` | Phân tích file V8 `.heapsnapshot`: constructor summary, class nodes/details, edges/retainers/retaining paths, dominator chain, duplicate strings, context analysis, close cache và diff giữa hai snapshot. `action: compare` dùng hai path; các action khác dùng `filePath`. |
+| `browser_list_3p_developer_tools`, `browser_execute_3p_developer_tool` | Discover và gọi developer tools mà trang tự expose qua event `devtoolstooldiscovery`, không cấp thêm quyền ngoài JavaScript của trang. |
+| `browser_list_webmcp_tools`, `browser_execute_webmcp_tool` | Discover và gọi WebMCP tools mà trang expose qua Puppeteer WebMCP runtime; không mở thêm quyền ngoài trang. |
+| `browser_get_os_app_state`, `browser_install_pwa`, `browser_launch_pwa`, `browser_uninstall_pwa` | Đọc và quản lý PWA qua browser-scoped `PWA.*` CDP domain. Chỉ hoạt động trên Chrome build có experimental PWA domain; không chạy qua extension relay. |
+| `browser_get_network_request` | Ngoài metadata và response body, có thể lấy request POST body, tắt từng body, và lưu request/response ra file `.network-request`/`.network-response`. |
+| `browser_recorder_start`, `browser_recorder_stop`, `browser_recorder_state`, `browser_recorder_replay`, `browser_recorder_measure`, `browser_recorder_export`, `browser_recorder_import`, `browser_recorder_edit`, `browser_recorder_clear` | Ghi, replay, chỉnh sửa, đo performance và trao đổi user flow theo JSON của Chrome DevTools Recorder. JSON giữ thuộc tính gốc; replay chỉ hỗ trợ tập step phù hợp với main-frame extension tab. |
+
+Các thao tác quản lý extension qua `browser_manage_extensions` hỗ trợ `list`, `setEnabled`, `toggle`, `install`, `reload`, `triggerAction` và `uninstall`. Các thao tác lifecycle cần Chrome CDP Extensions domain; extension managed/policy-controlled có thể từ chối. `uninstall` yêu cầu agent truyền xác nhận rõ ràng khi nhắm chính Agent Pilot.
+
+`browser_performance_trace` giờ lưu đầy đủ raw trace `.json`/`.json.gz`, không bị cắt ở 2.000 events. Dừng trace trả `traceId`, file và insight sets. File có thể mở lại trong Chrome DevTools.
+
+## Ví dụ MCP
+
+```json
+{"tool":"browser_get_css_styles","arguments":{"tabId":123,"selector":"#submit","pageSize":10}}
+{"tool":"browser_lighthouse_audit","arguments":{"tabId":123,"mode":"snapshot"}}
+{"tool":"browser_lighthouse_analyze_audit","arguments":{"reportId":"<reportId>","auditId":"color-contrast","pageSize":20}}
+{"tool":"browser_performance_trace","arguments":{"tabId":123,"action":"start","reload":true}}
+{"tool":"browser_performance_trace","arguments":{"tabId":123,"action":"stop","filePath":"/absolute/path/trace.json.gz"}}
+{"tool":"browser_performance_analyze_insight","arguments":{"traceId":"<traceId>","insightSetId":"<id from trace>","insightName":"LCPBreakdown"}}
+{"tool":"browser_screencast_start","arguments":{"tabId":123,"filePath":"/absolute/path/demo.mp4"}}
+{"tool":"browser_screencast_stop","arguments":{"tabId":123}}
+{"tool":"browser_recorder_start","arguments":{"tabId":123,"title":"Checkout flow"}}
+{"tool":"browser_recorder_export","arguments":{"tabId":123}}
+{"tool":"browser_recorder_replay","arguments":{"tabId":123}}
+{"tool":"browser_recorder_measure","arguments":{"tabId":123}}
+{"tool":"browser_analyze_heapsnapshot","arguments":{"action":"compare","baseFilePath":"/tmp/before.heapsnapshot","currentFilePath":"/tmp/after.heapsnapshot"}}
+{"tool":"browser_list_3p_developer_tools","arguments":{"tabId":123}}
+{"tool":"browser_execute_3p_developer_tool","arguments":{"tabId":123,"toolName":"component_state","input":{"id":"checkout"}}}
+{"tool":"browser_list_webmcp_tools","arguments":{"tabId":-1}}
+{"tool":"browser_execute_webmcp_tool","arguments":{"tabId":-1,"toolName":"checkout","input":{"cartId":"cart-1"}}}
+{"tool":"browser_get_os_app_state","arguments":{"manifestId":"https://example.test/manifest.webmanifest"}}
+{"tool":"browser_launch_pwa","arguments":{"manifestId":"https://example.test/manifest.webmanifest"}}
+```
+
+Audit `navigation` tải lại trang; `snapshot` kiểm tra trạng thái hiện tại. Mặc định chạy accessibility, best practices và SEO; thêm `performance` vào `categories` nếu muốn. `device` chọn giả định đánh giá của Lighthouse; viewport và user agent hiện tại được giữ để audit đúng trạng thái đã cấu hình qua `browser_emulate`. Báo cáo lưu tại `~/.agent-pilot/artifacts/` trừ khi chỉ định đường dẫn. File đã tồn tại không bị ghi đè.
+
+Quay video yêu cầu Chrome hiện hành có `Page.startScreenRecording`. Không có fallback yêu cầu cài FFmpeg.
+
+CSS trả computed values cuối cùng từ Chrome. Trạng thái declaration được tính trong từng tầng kế thừa; animation, `@scope`, container query hoặc cơ chế cascade đặc biệt có thể ảnh hưởng giá trị cuối cùng. Không xem các declaration trong ancestor là thuộc tính tự động kế thừa của node đang chọn.
+
+## Giả lập môi trường
+
+`browser_emulate` hỗ trợ CPU; offline/3G/4G hoặc tốc độ mạng tùy chỉnh; theme; reduced motion; contrast; forced colors; geolocation; user agent/client hints; HTTP headers; locale; timezone; viewport/mobile/touch/landscape/DPR. Các lần gọi giữ các thiết lập đã áp dụng trước đó. Dùng `auto`, chuỗi trống hoặc `null` theo schema để reset. Geolocation override vẫn tuân theo quyền vị trí của website.
+
+```json
+{"tool":"browser_emulate","arguments":{"tabId":123,"networkConditions":"slow-4g","prefersReducedMotion":"reduce","prefersContrast":"more","geolocation":{"latitude":13.75,"longitude":100.5,"accuracy":10},"timezoneId":"Asia/Bangkok","locale":"vi-VN","viewport":{"width":390,"height":844,"deviceScaleFactor":3,"mobile":true,"touch":true},"extraHttpHeaders":{"X-Test-Run":"mobile"}}}
+```
+
+## Phiên đăng nhập độc lập
+
+Context riêng sử dụng một Chrome do server tự mở qua pipe, không dùng profile cá nhân. Mỗi context có cookies, localStorage, IndexedDB, cache và service workers độc lập. Tab trong context có ID âm; truyền ID đó vào các tool thao tác như click, type, evaluate, screenshot, audit và trace. Chỉ agent tạo context được thao tác lên context/tab đó.
+
+```json
+{"tool":"browser_create_context","arguments":{"name":"account-a"}}
+{"tool":"browser_open_tab","arguments":{"url":"https://example.com/login","contextId":"<contextId>"}}
+{"tool":"browser_create_context","arguments":{"name":"account-b"}}
+{"tool":"browser_open_tab","arguments":{"url":"https://example.com/login","contextId":"<other-contextId>"}}
+{"tool":"browser_close_context","arguments":{"contextId":"<contextId>"}}
+```
+
+Cũng có thể mở trực tiếp với `isolatedContext: "account-a"`; context cùng tên được dùng lại trong phạm vi agent hiện tại. `headless` áp dụng lúc mở Chrome quản lý đầu tiên. Đóng context xóa phiên đăng nhập của context. Context không sống qua lần khởi động lại server. UI con trỏ/HUD của extension không được chèn vào các tab context do runtime quản lý.
+
+Service worker chỉ hiện khi đang chạy. Gọi `list`, chọn `serviceWorkerId`, rồi `evaluate`, `console`, `send` hoặc `detach`. Muốn nhận console từ trước thao tác, gọi `console` để attach trước. Trong context riêng, truyền thêm `contextId`.
+
+## CLI
+
+CLI dùng cùng trường tham số với MCP:
+
+```bash
+agent-pilot devtools status
+agent-pilot devtools css --tab 123 --params '{"selector":"#submit"}'
+agent-pilot devtools audit --tab 123 --params '{"mode":"snapshot"}'
+agent-pilot devtools audit-details --params '{"filePath":"/path/report.json","auditId":"image-alt"}'
+agent-pilot devtools video-start --tab 123
+agent-pilot devtools video-stop --tab 123
+agent-pilot recorder start --tab 123 --title "Checkout flow"
+agent-pilot recorder export --tab 123 --format json > checkout.recorder.json
+agent-pilot recorder replay --file checkout.recorder.json --tab 123 --format json
+agent-pilot devtools context-create --params '{"name":"account-a"}'
+agent-pilot devtools workers --params '{"action":"list"}'
+```
+
+Lệnh start/stop nhiều bước cần cùng một bridge/MCP server đang chạy để giữ state, như các phiên MCP bình thường.
+
+Recorder dùng `chrome.storage` để khôi phục flow khi service worker thức dậy. `browser_recorder_measure` cần tab ID Chrome dương, trả `failurePhase` nếu trace/replay lỗi hoặc replay chuyển sang tab khác; mặc định lược `eventsSummary` để giảm payload (`includeEvents: true` để nhận đầy đủ). Import/export giữ metadata của Chrome Recorder, nhưng replay trên extension tab từ chối các step không hỗ trợ như iframe/target khác, viewport và assertion nâng cao thay vì báo thành công giả.
+
+## Dành cho người build
+
+Chỉ máy build cần Go và Node để chạy `npm ci` rồi `npm run build:cli`. Script tải Node distribution đã pin và xác minh SHA-256, đóng gói runtime/dependency, sau đó nhúng archive vào Go binary. `npm run pack:bundle` làm bước này cho từng OS/architecture. Chạy `go build` trực tiếp mà chưa chuẩn bị payload tạo developer binary chỉ có nhóm chức năng cơ bản; không dùng binary đó để phát hành.
+
+Runtime chứa mã và giấy phép Node/Lighthouse/Puppeteer cùng các dependency; không yêu cầu cài chúng riêng trên máy sử dụng. Bản thân Go bridge vẫn dùng `CGO_ENABLED=0`; runtime Chrome/Node nhúng dùng nền tảng hệ điều hành tương ứng.
+
+---
+
+Source: https://ducconit.github.io/agent-pilot/vi/API_REFERENCE.md
+
+# 📚 Danh Mục Tham Chiếu API (Agent Pilot)
+
+Tài liệu đặc tả toàn bộ các thông điệp tin nhắn (Message Passing Actions), cấu trúc dữ liệu và API toàn cục của **Agent Pilot**.
+
+---
+
+## 1. Tin Nhắn Gửi Tới Background Service Worker
+
+Các lệnh được gửi qua `chrome.runtime.sendMessage({ action: "...", ... })`:
+
+### 1.1 Quản Lý Tab & Điều Hướng
+| Action | Tham số yêu cầu | Phản hồi (Response) | Mô tả |
+| :--- | :--- | :--- | :--- |
+| `get_active_tab` | Không | `{ tab: TabObject }` | Lấy thông tin tab đang hoạt động |
+| `list_tabs` | Không | `{ tabs: TabObject[] }` | Liệt kê tất cả các tab đang mở |
+| `new_tab` | `url?: string` | `{ success: true, tab }` | Mở tab mới với URL chỉ định |
+| `navigate` | `tabId: number, url: string` | `{ success: true, tab }` | Điều hướng tab đến URL mới |
+| `reload_tab` | `tabId: number` | `{ success: true }` | Tải lại trang trên tab chỉ định |
+| `close_tab` | `tabId: number` | `{ success: true }` | Đóng tab chỉ định |
+
+### 1.2 Chrome DevTools Protocol (CDP)
+| Action | Tham số yêu cầu | Phản hồi (Response) | Mô tả |
+| :--- | :--- | :--- | :--- |
+| `attach_debugger` | `tabId: number` | `{ success: boolean, error?: string }` | Gắn kết nối CDP và kích hoạt các domain Console, Network, Performance |
+| `detach_debugger` | `tabId: number` | `{ success: true }` | Ngắt kết nối CDP khỏi tab |
+| `get_debugger_status` | `tabId: number` | `{ attached: boolean }` | Kiểm tra trạng thái kết nối CDP hiện tại |
+| `get_devtools_data` | `tabId: number` | `{ console: [], network: [], attached }` | Lấy bộ đệm lịch sử logs console và network |
+| `clear_console` | `tabId: number` | `{ success: true }` | Xóa bộ đệm nhật ký console |
+| `clear_network` | `tabId: number` | `{ success: true }` | Xóa danh sách network requests |
+| `get_performance_metrics`| `tabId: number` | `{ success: boolean, metrics: Object }` | Đọc các chỉ số JS Heap, DOM Nodes, Layouts |
+
+### 1.3 Chụp Ảnh Màn Hình
+| Action | Tham số yêu cầu | Phản hồi (Response) | Mô tả |
+| :--- | :--- | :--- | :--- |
+| `capture_screenshot` | `mode: "visible"` | `{ success: true, dataUrl: string }` | Chụp toàn bộ khung nhìn hiển thị |
+| `capture_screenshot` | `mode: "element" \| "region", tabId, clip: {x, y, width, height}` | `{ success: true, dataUrl, requiresCrop?: boolean, clip }` | Chụp và cắt ảnh theo tọa độ chữ nhật |
+
+### 1.4 Phương Thức RPC Qua Bridge (WebSocket / HTTP `/api`)
+
+Các method nhận input có hỗ trợ chọn engine (`via`) và toạ độ cho canvas/game. Mặc định vẫn là synthetic để không phá vỡ hành vi cũ.
+
+| Method | Tham số | CDP? | Mô tả |
+| :--- | :--- | :--- | :--- |
+| `tabs.listAll` | Không | ❌ | Liệt kê toàn bộ các tab đang mở trên tất cả các cửa sổ Chrome |
+| `tabs.create` | `url?: string, active?: boolean` | ❌ | Tạo tab mới (mặc định mở nền trong nhóm `🤖 Agent Pilot`) |
+| `tabs.update` | `tabId?: number, url?: string, action?: "url" \| "back" \| "forward" \| "reload"` | ❌ | Điều hướng hoặc tải lại trang trên tab chỉ định |
+| `tabs.remove` | `tabId: number` | ❌ | Đóng tab chỉ định |
+| `page.click` | `selector?`, `x?`, `y?`, `via?: "synthetic" \| "cdp" \| "auto"`, `tabId?` | ⚙️ Tùy chọn | `via: "cdp"` phát trusted click (cross-origin iframe/canvas); `"auto"` tự fallback synthetic |
+| `page.type` | `selector?`, `text: string`, `clear?: boolean`, `pressEnter?: boolean`, `tabId?` | ❌ | Tự động gõ từng ký tự vào ô nhập |
+| `page.scroll` | `deltaX?: number, deltaY?: number`, `tabId?` | ❌ | Cuộn trang theo hướng ngang/dọc |
+| `page.hover` | `selector?`, `x?`, `y?`, `via?`, `tabId?` | ⚙️ Tự động | Ưu tiên CDP `Input.dispatchMouseEvent`, fallback synthetic |
+| `page.drag` | `from`/`to` (selector) **hoặc** `fromX/fromY/toX/toY`, `steps?`, `holdMs?`, `via?`, `tabId?` | ⚙️ Tùy chọn | Drag trusted cho slingshot/aim; `holdMs` giữ trước khi thả |
+| `page.pressKey` | `key: string`, `selector?`, `tabId?` | ⚙️ Tự động | Ưu tiên CDP `Input.dispatchKeyEvent`, fallback synthetic |
+| `page.fillForm` | `fields: Array<{selector, value}>`, `submitSelector?`, `tabId?` | ❌ | Điền nhiều trường form trong 1 lần gọi duy nhất |
+| `page.uploadFile`| `files: string[]`, `selector?`, `via?: "auto" \| "cdp"`, `tabId?` | ⚙️ Tùy chọn | Thiết lập file input qua CDP hoặc synthetic event; file giới hạn trong workspace hoặc `/tmp` |
+| `page.waitFor` | `selector?`, `text?`, `state?`, `timeoutMs?`, `tabId?` | ❌ | Chờ đợi trạng thái phần tử hoặc chuỗi văn bản |
+| `page.snapshot`| `maxElements?: number, format?: string, includeScreenshot?: boolean`, `tabId?` | ❌ | Lấy bản chụp DOM tương tác và cây khả năng tiếp cận (hỗ trợ ảnh Set-of-Marks) |
+| `page.screenshot`| `mode?: string, format?: "png" \| "jpeg" \| "webp", path?: string, clip?: Object, annotateInteractive?: boolean, somColor?: string, tabId?` | ⚙️ Tab ngầm | Chụp ảnh màn hình viewport, element, hoặc toàn trang (hỗ trợ overlay Set-of-Marks) |
+| `page.getElement`| `selector: string, includeStyles?: boolean`, `tabId?` | ❌ | Lấy chi tiết thông số tọa độ, selector, XPath, CSS computed |
+| `page.evaluate` | `expression?: string, script?: string, args?: any[], filePath?: string`, `tabId?` | ❌ | Thực thi mã JavaScript trong bối cảnh MAIN world (fallback CDP) |
+| `page.pickColor`| `x?: number, y?: number`, `tabId?` | ❌ | Lấy mẫu màu pixel với 5 định dạng (HEX, RGB, RGBA, HSL, OKLCH) |
+| `page.handleDialog` | `accept: boolean, promptText?: string`, `tabId?` | ✅ | Xử lý các hộp thoại JavaScript (alert, confirm, prompt) |
+| `page.setBusy` | `busy: boolean, action?: string`, `tabId?` | ❌ | Hiển thị viền neon bảo vệ input và thanh trạng thái hoạt động |
+| `session.start` | `name?: string`, `tabId?` | ❌ | Bắt đầu phiên làm việc hoạt động liên tục của Agent |
+| `session.end` | `closeTab?: boolean`, `tabId?` | ❌ | Kết thúc phiên làm việc Agent và ẩn viền neon |
+| `emulation.set` | `device?: string, viewport?: Object, userAgent?: string`, `tabId?` | ✅ | Giả lập kích thước viewport, thiết bị di động và User-Agent |
+| `emulation.resize` | `width: number, height: number, deviceScaleFactor?: number, mobile?: boolean`, `tabId?` | ✅ | Thay đổi kích thước khung nhìn viewport trang web |
+| `batch.run` | `actions: Object[], stopOnError?: boolean`, `tabId?` | ⚙️ Từng action | Thực thi hàng loạt hành động trong 1 chu trình duy nhất |
+| `cdp.status` | `tabId?` | ✅ | Trả `{ attached: boolean, error?, hint? }` để kiểm tra debugger trước khi dùng `via: "cdp"` |
+| `cdp.send` | `cdpMethod: string, cdpParams?: Object`, `tabId?` | ✅ | Gửi lệnh CDP thô; lỗi attach trả `CDP_UNAVAILABLE` rõ ràng |
+
+> Các method **bắt buộc CDP**: `page.screenshot` (tab ngầm), `page.uploadFile` (`via: "cdp"`), `page.handleDialog`, `emulation.*`, `network.*`, `performance.*`, `memory.*`, `devtools.getData`, `lighthouse.*`, `accessibility.*`.
+> Synthetic event **không vượt được cross-origin iframe** và không điều khiển được canvas/WebGL.
+> `memory.heapSnapshot` lưu snapshot V8 ra file `.heapsnapshot`; dùng MCP `browser_analyze_heapsnapshot` để query, xem retainers/retaining paths hoặc compare hai snapshot.
+
+---
+
+## 2. Tin Nhắn Gửi Tới Content Script (Web Page Context)
+
+Các lệnh được gửi qua `chrome.tabs.sendMessage(tabId, { action: "...", ... })`:
+
+### 2.1 Chuột Ảo & Tương Tác
+| Action | Tham số | Phản hồi | Mô tả |
+| :--- | :--- | :--- | :--- |
+| `virtual_mouse_move` | `x: number, y: number, duration?: number` | `{ x, y }` | Di chuyển con trỏ chuột ảo mượt mà đến tọa độ chỉ định |
+| `virtual_mouse_click`| `x?: number, y?: number` | `{ success: boolean, element }` | Kích hoạt hiệu ứng sóng ripple và chuỗi sự kiện click DOM |
+| `virtual_type` | `selector?: string, text: string` | `{ success: boolean, textEntered }` | Tự động gõ từng ký tự vào ô nhập |
+| `virtual_scroll` | `deltaX?: number, deltaY?: number` | `{ success: true, scrollX, scrollY }` | Cuộn trang theo hướng ngang/dọc |
+
+### 2.2 Soi Phần Tử, Vùng Cắt & Lấy Màu
+| Action | Tham số | Phản hồi | Mô tả |
+| :--- | :--- | :--- | :--- |
+| `toggle_inspector` | `enabled: boolean` | `{ success: true, active }` | Bật hoặc tắt chế độ thanh tra phần tử DOM |
+| `get_element_info` | `selector?: string` | `{ success: boolean, details }` | Lấy chi tiết thông số tọa độ, selector, xpath |
+| `start_region_crop`| Không | `{ success: true }` | Bật lớp phủ kéo thả chữ nhật để chọn vùng chụp |
+| `pick_color` | Không | `{ success: boolean, color: {hex, rgb, rgba, hsl, oklch} }` | Mở công cụ lấy màu pixel trên màn hình với 5 định dạng |
+| `set_agent_busy` | `busy: boolean, currentAction?: string` | `{ success: boolean, isAgentBusy: boolean, isSessionActive: boolean }` | Bật/tắt viền phát sáng và pill trạng thái hoạt động của Agent |
+
+---
+
+## 3. Sự Kiện Phát Sóng Cục Bộ (Broadcast Events)
+
+Service Worker và Content Script phát sóng các sự kiện sau tới Side Panel:
+
+| Tên sự kiện (`type`) | Cấu trúc dữ liệu | Mục đích |
+| :--- | :--- | :--- |
+| `DEBUGGER_STATUS_CHANGED` | `{ tabId: number, attached: boolean }` | Thông báo thay đổi trạng thái kết nối CDP |
+| `DEVTOOLS_CONSOLE_EVENT` | `{ tabId: number, entry: { type, text, timestamp } }` | Đẩy console log mới xuất hiện |
+| `DEVTOOLS_NETWORK_EVENT` | `{ tabId: number, request: { id, url, method, status } }` | Cập nhật tiến trình của network request |
+| `ELEMENT_SELECTED` | `{ details: ElementDetailsObject }` | Người dùng đã click chọn một phần tử khi soi |
+| `COLOR_PICKED` | `{ color: { hex, rgb, rgba, hsl, oklch, timestamp } }` | Người dùng đã nhặt được một mã màu mới (5 định dạng) |
+| `REGION_CROP_REQUESTED` | `{ clip: { x, y, width, height } }` | Người dùng đã kéo chọn xong vùng cần chụp |
+| `FEEDBACK_ITEMS_UPDATED` | `{ items: FeedbackItem[] }` | Đồng bộ danh sách chú thích UI giữa Web Page và Side Panel |
+
+---
+
+## 4. API Đối Tượng Toàn Cục `window.__AGENT_PILOT__`
+
+Được tích hợp sẵn trong Content Script để phục vụ việc lập trình tự động hóa:
+
+> ⚠️ **Ngữ nghĩa lỗi (Error Semantics)**: Các phương thức trả về `Promise` sẽ **reject kèm một `Error`** khi thao tác thất bại (trước đây resolve `null`). Riêng trường hợp **hết thời gian chờ (timeout)** vẫn resolve `null`.
+
+```typescript
+interface AgentPilotBridge {
+  version: string;
+  moveMouse(x: number, y: number, duration?: number): Promise<{ x: number, y: number }>;
+  click(x?: number, y?: number): Promise<{ success: boolean, element: any }>;
+  animateClick(x: number, y: number, selector?: string): Promise<any>;
+  type(selector: string | null, text: string, clear?: boolean): Promise<{ success: boolean, textEntered?: string }>;
+  scroll(deltaX?: number, deltaY?: number): Promise<{ success: boolean, scrollX: number, scrollY: number }>;
+  hover(selector: string): Promise<any>;
+  drag(from: string | { x: number, y: number }, to: string | { x: number, y: number }, steps?: number): Promise<any>;
+  pressKey(key: string, selector?: string): Promise<any>;
+  waitFor(options: any): Promise<any>;
+  snapshot(maxElements?: number, format?: string): Promise<any>;
+  fillForm(fields: any, submitSelector?: string, pressEnter?: boolean): Promise<any>;
+  toggleInspector(enabled: boolean): Promise<{ success: boolean, active: boolean }>;
+  isInspectorActive(): Promise<{ active: boolean }>;
+  getElement(selector: string, includeStyles?: boolean): Promise<ElementDetails | null>;
+  startElementSnap(): Promise<{ success: boolean }>;
+  stopElementSnap(): Promise<{ success: boolean }>;
+  isElementSnapActive(): Promise<boolean>;
+  startRegionCrop(): Promise<{ success: boolean }>;
+  getLockedElement(): Promise<ElementDetails | null>;
+  pickColor(x?: number, y?: number): Promise<{ success: boolean, color: { hex: string, rgb: string, rgba: string, hsl: string, oklch: string } | null }>;
+  stopEyedropper(): Promise<{ success: boolean }>;
+  isEyedropperActive(): Promise<{ active: boolean }>;
+  getCursorPosition(): Promise<{ x: number, y: number }>;
+  // Trạng thái tương tác & phiên Agent
+  isBusy(): Promise<boolean>;
+  isAgentTab(): Promise<boolean>;
+  setBusy(busy: boolean, action?: string): Promise<{ success: boolean, isAgentBusy: boolean }>;
+  // In-Page Feedback Studio
+  startFeedbackStudio(): Promise<{ success: boolean, active: boolean }>;
+  stopFeedbackStudio(): Promise<{ success: boolean, active: boolean }>;
+  isFeedbackStudioActive(): Promise<boolean>;
+  getFeedbackItems(): Promise<FeedbackItem[]>;
+  addFeedbackItem(item: FeedbackItem): Promise<any>;
+  clearFeedbackItems(): Promise<{ success: boolean }>;
+  copyFeedbackPrompt(): Promise<any>;
+  generateFeedbackPrompt(items?: FeedbackItem[]): Promise<string>;
+}
+```
+
+---
+
+## 5. Danh Mục Công Cụ Model Context Protocol (MCP) (68 Công Cụ)
+
+Agent Pilot hỗ trợ hai chế độ MCP stdio dùng chung bộ 68 tool SSOT (`mcp/agent-pilot/`): **Code Mode (`agent-pilot mcp --mode code`, Khuyến nghị)** — chỉ expose 2 tool thuần Go trong sandbox (`pilot_search`, `pilot_execute`) tự sinh từ registry với schema `tools/list` nhỏ hơn 96.9% — và **Classic Mode (`agent-pilot mcp`)** — expose trực tiếp cả 68 tool `browser_*`:
+
+| Nhóm chức năng | Danh sách công cụ (Số lượng) | Mô tả |
+| :--- | :--- | :--- |
+| **Quản lý Tab & Điều hướng** | `browser_open_tab`, `browser_close_tab`, `browser_list_tabs`, `browser_navigate` (4) | Vòng đời tab Chrome trong nhóm tab cách ly `🤖 Agent Pilot`. |
+| **Instance & Phiên làm việc** | `browser_list_instances`, `browser_select_instance`, `browser_start_session`, `browser_end_session`, `browser_set_busy` (5) | Khám phá đa trình duyệt, định tuyến instance, duy trì phiên hiển thị chuột neon và khiên khóa tương tác người dùng. |
+| **Tương tác Trang Web** | `browser_click`, `browser_type`, `browser_scroll`, `browser_hover`, `browser_drag`, `browser_press_key`, `browser_fill_form`, `browser_upload_file`, `browser_handle_dialog` (9) | Tự động hóa chuột & bàn phím (synthetic DOM hoặc CDP đáng tin cậy qua `via: "cdp"`), tải lên tệp tin và xử lý hộp thoại JS. |
+| **Quan sát & Thanh tra** | `browser_snapshot`, `browser_screenshot`, `browser_get_element`, `browser_evaluate`, `browser_wait_for`, `browser_pick_color` (6) | Bản chụp DOM/Accessibility, chụp ảnh màn hình tăng tốc phần cứng kèm chú thích/spotlight, hình học phần tử, chạy JS và nhặt mã màu. |
+| **Thực thi Hàng loạt** | `browser_run_actions` (1) | Bộ máy thực thi chuỗi hành động nguyên tử trong 1 round-trip (tiết kiệm 80%+ token và độ trễ). |
+| **Feedback Studio** | `browser_get_pending_feedback`, `browser_wait_for_feedback` (2) | Hệ thống phản hồi trực quan 3 kênh: đọc phản hồi từ hộp thư đến hoặc long-polling thời gian thực. |
+| **Giả lập & Bối cảnh Cô lập** | `browser_emulate`, `browser_resize_page`, `browser_create_context`, `browser_list_contexts`, `browser_close_context` (5) | Giả lập thiết bị/khung nhìn và tạo bối cảnh trình duyệt cô lập nhiều người dùng (tab ID âm). |
+| **DevTools & Mạng** | `browser_devtools_status`, `browser_get_devtools_data`, `browser_list_network_requests`, `browser_get_network_request`, `browser_get_css_styles` (5) | Kiểm tra kết nối CDP, bộ đệm console/network, nội dung response HTTP và thanh tra CSS computed/cascade. |
+| **Hiệu năng & Kiểm định** | `browser_performance_metrics`, `browser_performance_trace`, `browser_performance_analyze_insight`, `browser_lighthouse_audit`, `browser_lighthouse_analyze_audit`, `browser_accessibility_snapshot` (6) | Đo lường Core Web Vitals, trace timeline, phân tích insight hiệu năng, kiểm định Lighthouse và cây accessibility. |
+| **Bộ nhớ & JS Heap** | `browser_heap_capability`, `browser_take_heapsnapshot`, `browser_analyze_heapsnapshot` (3) | Kiểm tra năng lực HeapProfiler, chụp snapshot V8 heap, truy vấn retainers và so sánh constructor. |
+| **Ghi hình & Service Workers** | `browser_screencast_start`, `browser_screencast_stop`, `browser_service_workers` (3) | Ghi video màn hình MP4 gốc và kiểm tra/debug Service Workers. |
+| **Chrome Recorder** | `browser_recorder_start`, `browser_recorder_stop`, `browser_recorder_state`, `browser_recorder_replay`, `browser_recorder_measure`, `browser_recorder_export`, `browser_recorder_import`, `browser_recorder_edit`, `browser_recorder_clear` (9) | Ghi lại luồng DevTools Recorder, phát lại, đo lường hiệu năng, xuất/nhập JSON và chỉnh sửa bước. |
+| **Extensions & WebAuthn** | `browser_manage_extensions`, `browser_webauthn` (2) | Quản lý vòng đời tiện ích mở rộng Chrome (install/toggle/reload) và giả lập khóa bảo mật WebAuthn/Passkey. |
+| **PWA & Công cụ WebMCP** | `browser_install_pwa`, `browser_launch_pwa`, `browser_uninstall_pwa`, `browser_get_os_app_state`, `browser_list_webmcp_tools`, `browser_execute_webmcp_tool`, `browser_list_3p_developer_tools`, `browser_execute_3p_developer_tool` (8) | Quản lý ứng dụng PWA, thực thi công cụ WebMCP do trang phơi bày và tích hợp công cụ nhà phát triển bên thứ ba. |
+
+*(Tổng cộng: 68 Công cụ — xem chi tiết schema tham số trong [DEVTOOLS.md](DEVTOOLS.md) và `skills/agent-pilot/references/tool-routing.md`).*
+
+---
+
+Source: https://ducconit.github.io/agent-pilot/vi/BENCHMARKS.md
+
+# 📊 Đo Lường Hiệu Năng: MCP vs Standalone CLI (Benchmarks)
+
+Tài liệu này ghi lại kết quả thực nghiệm so sánh giữa **MCP Server** (`stdio` JSON-RPC) và **Standalone CLI** (`agent-pilot`) trên cùng môi trường Chrome và kịch bản tự động hóa trình duyệt tương đương.
+
+---
+
+## 🔬 Phương Pháp Đo Lường
+
+Cả hai giao thức đều được kiểm thử qua bridge `http://127.0.0.1:58766` trên cùng trang mẫu (`example.com`) với chuỗi 7 bước thao tác giống hệt nhau:
+
+1. **`open`**: Mở một tab nền được kiểm soát và chờ trang tải xong.
+2. **`snapshot`**: Chụp danh sách các phần tử DOM tương tác (tối đa 20 phần tử).
+3. **`scroll`**: Cuộn khung nhìn xuống 300px.
+4. **`evaluate`**: Thực thi biểu thức lấy `title`, `url`, `links` và `textLength`.
+5. **`performance metrics`**: Thu thập chỉ số Core Web Vitals, kích thước bộ nhớ heap và sức khỏe DOM.
+6. **`screenshot`**: Chụp ảnh màn hình khung nhìn hiện tại qua CDP.
+7. **`close`**: Đóng tab và giải phóng bộ nhớ.
+
+Video và ảnh chụp màn hình thực tế trong quá trình benchmark:
+- [🎬 Video thực thi qua MCP](https://ducconit.github.io/agent-pilot/artifacts/browser-comparison/mcp-example-com.mp4) · [🖼️ Ảnh chụp MCP](https://ducconit.github.io/agent-pilot/artifacts/browser-comparison/mcp-example-com.png)
+- [🎬 Video thực thi qua CLI](https://ducconit.github.io/agent-pilot/artifacts/browser-comparison/cli-example-com.mp4) · [🖼️ Ảnh chụp CLI](https://ducconit.github.io/agent-pilot/artifacts/browser-comparison/cli-example-com.png)
+
+> **Ghi chú về "Token Proxy"**: Chỉ số ước lượng token đầu ra được tính theo công thức `ceil(raw_bytes / 4)`, phản ánh dung lượng dữ liệu mà ngữ cảnh mô hình AI phải đọc (chưa bao gồm system prompt ẩn và suy luận nội bộ).
+
+---
+
+## 📈 Tổng Hợp Kết Quả
+
+| Kênh Giao Tiếp | Lệnh Thành Công | Thử Lại / Lỗi | Tổng Lệnh | Dung Lượng Thô | Ước Lượng Token | Độ Trễ Thực Thi | Thời Lượng Quay Màn Hình |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **MCP stdio** (`port 58766`) | 7 | 0 | 7 | 8,361 bytes | ≈ 2,091 tokens | 1.419 s | 68.1 s |
+| **CLI** (`port 58766`) | 7 | 1 / 1 | 8 | 3,992 bytes | ≈ 998 tokens | 1.329 s | 61.1 s |
+
+- **Tiết kiệm ngữ cảnh (Context Savings)**: Kết quả đầu ra của CLI tiêu tốn **ít hơn ~52.3% dung lượng dữ liệu** so với MCP.
+- **Tốc độ (Speed)**: CLI thực thi **nhanh hơn ~6.3%** về tổng độ trễ phản hồi.
+
+---
+
+## 🔍 Chi Tiết Độ Trễ & Dung Lượng Từng Bước
+
+| Bước Thao Tác | Độ Trễ / Dung Lượng MCP | Độ Trễ / Dung Lượng CLI | Ghi Chú |
+| :--- | :---: | :---: | :--- |
+| `open` | 1,148 ms / 1,186 B | 1,157 ms / 531 B | Cả hai đều chờ trạng thái trang sẵn sàng |
+| `snapshot` | 5 ms / 782 B | 10 ms / 417 B | Phản hồi MCP kèm thêm metadata `_meta` |
+| `scroll` | 154 ms / 667 B | 4 ms / 44 B | Cuộn mượt qua Synthetic DOM |
+| `scroll retry` | — | 7 ms / 67 B | CLI thử lại với cờ hợp lệ |
+| `evaluate` | 4 ms / 842 B | 8 ms / 231 B | Lấy tiêu đề, URL, liên kết, độ dài văn bản |
+| `performance metrics` | 5 ms / 3,404 B | 9 ms / 2,519 B | Core Web Vitals + sức khỏe DOM |
+| `screenshot` | 95 ms / 842 B | 123 ms / 133 B | CLI lưu thẳng ra tệp và chỉ trả về đường dẫn |
+| `close` | 8 ms / 638 B | 11 ms / 50 B | Phản hồi MCP bao gồm metadata |
+
+---
+
+## 🚀 Benchmark MCP Code Mode Thuần Go (`--mode code`)
+
+### 1. Dung Lượng Schema & RAM Đa Agent (Stdio Cô Lập)
+
+Đo trên binary `agent-pilot` thực tế (`v1.4.0`, `github.com/grafana/sobek`, không cần Node.js):
+
+| Chỉ số | MCP Classic (`--mode classic`) | MCP Code Mode (`--mode code`) | Chênh lệch |
+| :--- | :---: | :---: | :---: |
+| Số tool trong `tools/list` | 68 | 2 (`pilot_search`, `pilot_execute`) | -66 tool |
+| Payload `tools/list` (minified) | 67,620 B (≈ 16,905 tok) | 2,077 B (≈ 519 tok) | **-96.9%** |
+| Index `pilot_search({})` | — | 1,444 B (≈ 361 tok) | — |
+| Cold VM + `pilot_execute` round-trip | — | ≈ 1 ms | — |
+| Idle RSS (5 agent song song) | 79.9 MiB (TB 16.0 MiB/agent) | 79.8 MiB (TB 16.0 MiB/agent) | ≈ 0 MiB |
+| Active RSS (5 agent, vòng lặp 10k) | — | 94.9 MiB (TB 19.0 MiB/agent, 3 ms wall) | +3.0 MiB/agent |
+
+### 2. Thực Chiến QA Nhiều Route: CLI vs MCP Code Mode
+
+Đo trong cùng một phiên kiểm thử thực tế (CLI chạy trên localhost; Code Mode chạy trên môi trường HTTPS từ xa nên thời gian phản ánh độ trễ mạng, không phải overhead sandbox):
+
+| Chỉ số | CLI (`agent-pilot` qua shell) | Code Mode (Phiên kết hợp) | Code Mode (Phiên QA nặng) |
+| :--- | :---: | :---: | :---: |
+| Số lượt LLM (turns) | 32 | 22 | 35 (7 search + 28 execute) |
+| Số tool call | 32 shell calls | 29 MCP calls (1 search + 28 execute) | 35 MCP calls |
+| Tổng hành động trình duyệt | 96 | 273 | **1,062** (đỉnh: 81 lệnh / script) |
+| Hành động / 1 turn | 3.00 | 12.41 | **30.34** (**gấp 10× CLI**) |
+| Tổng I/O / 1 hành động (args + resp) | 929 B (≈ 232 tok) | 466 B (≈ 116 tok) | **251 B (≈ 63 tok, -73% so với CLI)** |
+| RSS tiến trình MCP chạy bền | — | 25.1 MiB (56 phút) | — |
+
+---
+
+## 💡 Khuyến Nghị Khi Cấu Hình Cho AI Agent
+
+1. **Dùng MCP Code Mode (`agent-pilot mcp --mode code`) — Khuyến nghị mặc định cho MCP & QA nhiều bước**:
+   - Phù hợp nhất khi quét nhiều route, phân trang, lọc log/DOM ngay trong JS, chạy trên host không có shell hoặc muốn giảm số turn trên context dài.
+   - Giữ giá trị `return` gọn (< 2 KB) và luôn đóng tab trong `finally`.
+2. **Dùng Standalone CLI (`agent-pilot`) khi cần kết hợp chặt với shell**:
+   - Lý tưởng cho CI, script seed DB/file, pipe qua `jq`, tải file nhị phân có cookie (`agent-pilot download`) và kiểm tra nhanh 1–2 lệnh rời.
+3. **Dùng MCP Classic (`agent-pilot mcp`) chỉ khi cần khám phá từng bước & duyệt quyền theo từng tool**:
+   - Tốt nhất khi hệ thống yêu cầu xác nhận riêng từng hành động trình duyệt.
+4. **Quy tắc chạy đồng thời nhiều Agent (Concurrency Rule)**:
+   - Khi chạy nhiều agent đồng thời, đặt tên nhóm tab riêng (`--agent-name` / MCP `clientInfo.name`), truyền `--tab <id>` và `--port <58765>` rõ ràng để tránh xung đột tab giữa các agent.
+
+---
+
+Source: https://ducconit.github.io/agent-pilot/vi/bundles/README.ubuntu.md
+
+# 🐧 Agent Pilot — Hướng Dẫn Cài Đặt Trên Ubuntu / Linux
+
+Gói cài đặt chuyên biệt dành cho **Ubuntu / Debian / Linux (x86_64 / amd64)**, tích hợp sẵn Chrome Extension, MCP Server tĩnh và Agent Skill:
+
+```text
+agent-pilot-v1.4.0-linux/
+├── extensions/            Chrome Extension (Manifest V3) — nạp trực tiếp vào Chrome/Chromium
+├── install.sh             Script cài đặt tự động 1 lệnh cho Ubuntu/Linux
+├── skills/agent-pilot/    Agent Skill + scripts/agent-pilot native binary
+└── README.md              Tài liệu hướng dẫn cho Ubuntu/Linux
+```
+
+## Yêu cầu hệ thống
+- **Hệ điều hành**: Ubuntu 20.04+ / Debian / Linux (amd64) có `systemd`
+- **Trình duyệt**: Google Chrome 116+, Chromium, Brave hoặc Microsoft Edge (hỗ trợ Side Panel API)
+- **Phụ thuộc**: Không cần cài Node.js hay Go (`skills/agent-pilot/scripts/agent-pilot` được biên dịch tĩnh `CGO_ENABLED=0`)
+
+---
+
+## ⚡ Cài đặt nhanh 1 lệnh (Khuyên dùng)
+
+Mở Terminal tại thư mục vừa giải nén và chạy:
+
+```bash
+chmod +x ./install.sh && ./install.sh
+```
+
+Script `install.sh` sẽ tự động:
+1. Cài đặt binary `agent-pilot` vào `~/.local/bin/agent-pilot` (không cần `sudo`).
+2. Đăng ký và kích hoạt dịch vụ chạy ngầm `systemd --user` (`~/.config/systemd/user/agent-pilot.service`).
+3. Cài đặt Agent Skill vào `~/.agents/skills/agent-pilot` và `~/.gemini/config/skills/agent-pilot` (Antigravity).
+4. In ra đoạn cấu hình JSON MCP kèm đường dẫn chính xác trên máy của bạn.
+
+Binary native cũng có sẵn tại `skills/agent-pilot/scripts/agent-pilot`; skill
+installer tự sao chép nó vào skill đã cài để agent có thể gọi khi GUI IDE không
+truyền đúng `PATH`.
+
+---
+
+## 🛠️ Hoặc Cài Đặt Thủ Công Từng Bước
+
+### Bước 1: Nạp Chrome Extension
+1. Mở trình duyệt Chrome/Chromium, truy cập `chrome://extensions`.
+2. Bật công tắc **Developer mode** (Chế độ dành cho nhà phát triển) ở góc trên bên phải.
+3. Nhấn **Load unpacked** (Tải tiện ích đã giải nén) → chọn thư mục `extensions/` trong gói này.
+4. Ghim biểu tượng **Agent Pilot (📌)** lên thanh công cụ và nhấp vào biểu tượng để mở Side Panel (hoặc tự cấu hình phím tắt tại `chrome://extensions/shortcuts`).
+
+### Bước 2: Cài đặt CLI / MCP Server & Service (`systemd --user`)
+```bash
+# Cấp quyền thực thi và cài vào ~/.local/bin (hoặc /usr/local/bin nếu muốn dùng toàn hệ thống)
+mkdir -p ~/.local/bin
+chmod +x ./skills/agent-pilot/scripts/agent-pilot
+cp ./skills/agent-pilot/scripts/agent-pilot ~/.local/bin/agent-pilot
+
+# Đảm bảo ~/.local/bin nằm trong PATH (thêm vào ~/.bashrc nếu chưa có)
+export PATH="$HOME/.local/bin:$PATH"
+
+# Cài đặt và kích hoạt systemd user service tự chạy khi đăng nhập
+agent-pilot service install
+agent-pilot service status
+```
+
+Quản lý dịch vụ `systemd --user`:
+```bash
+agent-pilot service status     # hoặc: systemctl --user status agent-pilot.service
+agent-pilot service restart    # hoặc: systemctl --user restart agent-pilot.service
+agent-pilot service stop       # hoặc: systemctl --user stop agent-pilot.service
+agent-pilot service uninstall  # Gỡ bỏ service khỏi ~/.config/systemd/user/
+journalctl --user -u agent-pilot.service -f   # Xem log thời gian thực
+```
+
+---
+
+## 🤖 Cấu Hình MCP Server Trên Ubuntu / Linux
+
+Thêm cấu hình dưới đây vào tệp cấu hình MCP của AI Agent bạn đang sử dụng.
+
+> 💡 **Mẹo trên Linux**: Dùng đường dẫn tuyệt đối `/home/<user>/.local/bin/agent-pilot` (hoặc `/usr/local/bin/agent-pilot`) giúp các IDE khởi chạy từ Desktop Launcher luôn tìm thấy binary kể cả khi `PATH` trong `.bashrc` chưa được nạp vào phiên GUI.
+
+```json
+{
+  "mcpServers": {
+    "agent-pilot": {
+      "command": "/home/<ten_user_cua_ban>/.local/bin/agent-pilot",
+      "args": ["mcp", "--mode", "code"]
+    }
+  }
+}
+```
+*(Khuyến nghị: **MCP Code Mode** `--mode code` chỉ expose 2 tool thuần Go trong sandbox, giảm 96.9% dung lượng schema. Chỉ bỏ `"--mode", "code"` nếu cần Classic 68 tool.)*
+
+### Đường dẫn file cấu hình MCP trên Ubuntu / Linux:
+| AI Coding Agent | Đường dẫn file cấu hình trên Ubuntu / Linux |
+| :--- | :--- |
+| **Google Antigravity** | `~/.gemini/config/mcp_config.json` |
+| **Claude Desktop / Claude Code** | `~/.config/Claude/claude_desktop_config.json` hoặc `~/.claude.json` |
+| **Cursor IDE** | `~/.cursor/mcp.json` (hoặc *Cursor Settings → MCP → Add Server*) |
+| **OpenCode / Codex** | `~/.config/opencode/opencode.json` / `~/.codex/config.toml` |
+
+Kiểm tra kết nối từ Terminal:
+```bash
+curl http://127.0.0.1:58765/health
+agent-pilot tabs
+```
+
+---
+
+## 📦 Cài Đặt Agent Skill Cho AI Coding Assistant
+```bash
+agent-pilot skill install --force          # Chuẩn chung: ~/.agents/skills/agent-pilot
+agent-pilot skill install --agy --force    # Antigravity: ~/.gemini/config/skills/agent-pilot
+```
+
+---
+
+## 🧪 Lệnh CLI & Batch Automation Thường Dùng
+```bash
+agent-pilot open "https://example.com" --active
+agent-pilot snapshot
+agent-pilot click "#login-button"
+agent-pilot type "#username" "testuser" --enter
+agent-pilot screenshot -o page.png --mode visible
+agent-pilot batch flow.json
+agent-pilot close
+```
+
+---
+
+## 🔧 Xử Lý Sự Cố Thường Gặp Trên Ubuntu / Linux
+| Vấn đề | Nguyên nhân & Cách xử lý trên Ubuntu / Linux |
+| :--- | :--- |
+| `command not found: agent-pilot` | Thư mục `~/.local/bin` chưa có trong `PATH`. Chạy `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc && source ~/.bashrc`, hoặc copy vào `/usr/local/bin/agent-pilot`. |
+| `Failed to connect to bus` khi chạy `service install` | Phiên đăng nhập SSH tối giản không có `DBUS_SESSION_BUS_ADDRESS`. Hãy chạy trên terminal trong phiên Desktop, hoặc chạy trực tiếp `nohup agent-pilot server >/tmp/agent-pilot.log 2>&1 &`. |
+| `no Chrome Extension connected` | Mở Chrome, kiểm tra tiện ích Agent Pilot đã bật tại `chrome://extensions` và dịch vụ `agent-pilot service status` đang báo `active (running)`. |
+| `Another debugger is already attached` | Đóng cửa sổ DevTools (`F12`) trên tab đang điều khiển rồi thử lại. |
+| Đổi cổng mặc định `58765` | Đặt biến môi trường `export AGENT_PILOT_PORT=58765` hoặc cấu hình `Environment="AGENT_PILOT_PORT=..."` trong `~/.config/systemd/user/agent-pilot.service`. |
+
+---
+MIT License · Tác giả **DNT** ([@ducconit](https://github.com/ducconit)) · https://github.com/ducconit/agent-pilot-extension
+
+---
+
+Source: https://ducconit.github.io/agent-pilot/vi/bundles/README.macos.md
+
+# 🍎 Agent Pilot — Hướng Dẫn Cài Đặt Trên macOS
+
+Gói cài đặt chuyên biệt dành cho **macOS (darwin-arm64 — Apple Silicon M1-M4)**, tích hợp sẵn Chrome Extension, MCP Server tĩnh và Agent Skill:
+
+```text
+agent-pilot-v1.4.0-macos/
+├── extensions/            Chrome Extension (Manifest V3) — nạp trực tiếp vào Chrome/Brave/Arc
+├── install.sh             Script cài đặt tự động 1 lệnh cho macOS (tự gỡ Gatekeeper quarantine)
+├── skills/agent-pilot/    Agent Skill + scripts/agent-pilot native binary
+└── README.md              Tài liệu hướng dẫn cho macOS
+```
+
+## Yêu cầu hệ thống
+- **Hệ điều hành**: macOS 12 Monterey trở lên (`darwin-arm64` cho chip M1/M2/M3/M4 hoặc `darwin-amd64` cho chip Intel)
+- **Trình duyệt**: Google Chrome 116+, Brave, Arc hoặc Microsoft Edge (hỗ trợ Side Panel API)
+- **Phụ thuộc**: Không cần cài Node.js hay Go (`skills/agent-pilot/scripts/agent-pilot` đã được biên dịch độc lập)
+
+---
+
+## ⚡ Cài đặt nhanh 1 lệnh (Khuyên dùng)
+
+Mở **Terminal** (hoặc iTerm2) tại thư mục vừa giải nén và chạy:
+
+```bash
+chmod +x ./install.sh && ./install.sh
+```
+
+Script `install.sh` sẽ tự động:
+1. Gỡ cờ cách ly **macOS Gatekeeper** (`xattr -cr`) khỏi toàn bộ gói tải về để macOS không chặn thực thi ngầm khi MCP gọi.
+2. Cài đặt binary `agent-pilot` vào `~/.local/bin/agent-pilot` (hoặc `/usr/local/bin/agent-pilot` nếu có quyền ghi).
+3. Đăng ký và kích hoạt dịch vụ chạy ngầm `launchd` (`~/Library/LaunchAgents/com.agentpilot.bridge.plist`).
+4. Cài đặt Agent Skill vào `~/.agents/skills/agent-pilot` và `~/.gemini/config/skills/agent-pilot` (Antigravity).
+5. In ra đoạn cấu hình JSON MCP với đường dẫn tuyệt đối chuẩn cho macOS.
+
+Binary native cũng có sẵn tại `skills/agent-pilot/scripts/agent-pilot`; skill
+installer tự sao chép nó vào skill đã cài để agent có thể gọi khi GUI IDE không
+truyền đúng `PATH`.
+
+---
+
+## 🛠️ Hoặc Cài Đặt Thủ Công Từng Bước
+
+### Bước 1: Gỡ Gatekeeper Quarantine & Cài Đặt Binary
+> ⚠️ **Quan trọng trên macOS**: Khi tải file `.zip` bằng Safari/Chrome, macOS tự động gắn thuộc tính `com.apple.quarantine`. Nếu không gỡ bỏ, các ứng dụng như Claude Desktop / Cursor / Antigravity khi gọi `agent-pilot mcp` chạy ngầm sẽ bị macOS chặn âm thầm.
+
+```bash
+# 1. Gỡ thuộc tính quarantine của macOS Gatekeeper
+xattr -cr .
+chmod +x ./skills/agent-pilot/scripts/agent-pilot
+
+# 2. Cài vào ~/.local/bin (không cần sudo) hoặc /usr/local/bin
+mkdir -p ~/.local/bin
+cp ./skills/agent-pilot/scripts/agent-pilot ~/.local/bin/agent-pilot
+
+# Đảm bảo ~/.local/bin có trong ~/.zshrc
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+### Bước 2: Kích Hoạt Dịch Vụ Ngầm (`launchd` User Agent)
+```bash
+agent-pilot service install
+agent-pilot service status
+```
+Lệnh trên tạo tệp `~/Library/LaunchAgents/com.agentpilot.bridge.plist` tự khởi động khi đăng nhập macOS và ghi log tại `~/Library/Logs/agent-pilot.log`.
+
+Quản lý dịch vụ `launchd` trên macOS:
+```bash
+agent-pilot service status     # hoặc: launchctl list com.agentpilot.bridge
+agent-pilot service restart    # Nạp lại LaunchAgent
+agent-pilot service stop       # Tạm dừng LaunchAgent
+agent-pilot service uninstall  # Gỡ bỏ ~/Library/LaunchAgents/com.agentpilot.bridge.plist
+tail -f ~/Library/Logs/agent-pilot.log ~/Library/Logs/agent-pilot.err
+```
+
+### Bước 3: Nạp Chrome Extension
+1. Mở Chrome, truy cập `chrome://extensions`.
+2. Bật **Developer mode** (góc trên bên phải).
+3. Nhấn **Load unpacked** → chọn thư mục `extensions/` trong gói này.
+4. Ghim biểu tượng **Agent Pilot (📌)** lên thanh công cụ và nhấp vào biểu tượng để mở Side Panel (hoặc tự cấu hình phím tắt tại `chrome://extensions/shortcuts`).
+
+---
+
+## 🤖 Cấu Hình MCP Server Trên macOS
+
+> 💡 **Lưu ý đặc biệt cho ứng dụng GUI trên macOS**: Các ứng dụng macOS khởi chạy từ Finder/Dock/Spotlight (như Claude Desktop, Cursor, Antigravity) **không đọc `PATH` trong `~/.zshrc`**. Vì vậy bạn **nên khai báo đường dẫn tuyệt đối** tới file binary trong `"command"` để tránh lỗi `spawn agent-pilot ENOENT`.
+
+```json
+{
+  "mcpServers": {
+    "agent-pilot": {
+      "command": "/Users/<ten_user_cua_ban>/.local/bin/agent-pilot",
+      "args": ["mcp", "--mode", "code"]
+    }
+  }
+}
+```
+*(Khuyến nghị: **MCP Code Mode** `--mode code` chỉ expose 2 tool thuần Go trong sandbox, giảm 96.9% dung lượng schema. Chỉ bỏ `"--mode", "code"` nếu cần Classic 68 tool.)*
+*(Nếu bạn chép binary vào `/usr/local/bin/agent-pilot` hoặc `/opt/homebrew/bin/agent-pilot`, hãy thay `"command"` bằng đường dẫn tương ứng).*
+
+### Đường dẫn file cấu hình MCP trên macOS:
+| AI Coding Agent | Đường dẫn file cấu hình trên macOS |
+| :--- | :--- |
+| **Google Antigravity** | `~/.gemini/config/mcp_config.json` |
+| **Claude Desktop** | `~/Library/Application Support/Claude/claude_desktop_config.json` |
+| **Claude Code CLI** | `~/.claude.json` |
+| **Cursor IDE** | `~/.cursor/mcp.json` (hoặc *Cursor Settings → MCP → Add Server*) |
+| **OpenCode / Codex** | `~/.config/opencode/opencode.json` / `~/.codex/config.toml` |
+
+Kiểm tra kết nối từ Terminal:
+```bash
+curl http://127.0.0.1:58765/health
+agent-pilot tabs
+```
+
+---
+
+## 📦 Cài Đặt Agent Skill Cho AI Coding Assistant
+```bash
+agent-pilot skill install --force          # Chuẩn chung: ~/.agents/skills/agent-pilot
+agent-pilot skill install --agy --force    # Antigravity: ~/.gemini/config/skills/agent-pilot
+```
+
+---
+
+## 🔧 Xử Lý Sự Cố Thường Gặp Trên macOS
+| Vấn đề | Nguyên nhân & Cách xử lý trên macOS |
+| :--- | :--- |
+| macOS báo *"agent-pilot cannot be opened because the developer cannot be verified"* | Chạy `xattr -d com.apple.quarantine ./skills/agent-pilot/scripts/agent-pilot` (hoặc `xattr -cr .` tại thư mục giải nén), hoặc vào **System Settings → Privacy & Security → Allow Anyway**. |
+| MCP báo `spawn agent-pilot ENOENT` trong Claude / Cursor | Do ứng dụng GUI trên macOS không nhận `PATH` của `~/.zshrc`. Hãy đổi `"command": "agent-pilot"` thành đường dẫn tuyệt đối `"/Users/<user>/.local/bin/agent-pilot"` hoặc `"/usr/local/bin/agent-pilot"`. |
+| Cài đặt phím tắt mở Side Panel | Tiện ích không gán phím tắt mặc định để tránh xung đột hệ thống. Bạn có thể tự gán tại `chrome://extensions/shortcuts`. |
+| `Another debugger is already attached` | Đóng cửa sổ DevTools (<kbd>Cmd + Option + I</kbd>) trên tab đang điều khiển rồi thử lại. |
+
+---
+MIT License · Tác giả **DNT** ([@ducconit](https://github.com/ducconit)) · https://github.com/ducconit/agent-pilot-extension
+
+---
+
+Source: https://ducconit.github.io/agent-pilot/vi/bundles/README.windows.md
+
+# 🪟 Agent Pilot — Hướng Dẫn Cài Đặt Trên Windows
+
+Gói cài đặt chuyên biệt dành cho **Windows 10 / Windows 11 (x86_64 / amd64)**, tích hợp sẵn Chrome Extension, MCP Server tĩnh và Agent Skill:
+
+```text
+agent-pilot-v1.4.0-windows\
+├── extensions\            Chrome Extension (Manifest V3) — nạp trực tiếp vào Chrome/Edge/Brave
+├── install.ps1            Script PowerShell cài đặt tự động 1 lệnh cho Windows
+├── skills\agent-pilot\    Agent Skill + scripts\agent-pilot.exe native binary
+└── README.md              Tài liệu hướng dẫn cho Windows
+```
+
+## Yêu cầu hệ thống
+- **Hệ điều hành**: Windows 10 / Windows 11 (amd64)
+- **Trình duyệt**: Google Chrome 116+, Microsoft Edge hoặc Brave (hỗ trợ Side Panel API)
+- **Phụ thuộc**: Không cần cài Node.js hay Go (`skills\agent-pilot\scripts\agent-pilot.exe` chạy độc lập, không cần quyền Administrator)
+
+---
+
+## ⚡ Cài đặt nhanh 1 lệnh bằng PowerShell (Khuyên dùng)
+
+Mở **PowerShell** tại thư mục vừa giải nén và chạy:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+Script `install.ps1` sẽ tự động:
+1. Gỡ chặn SmartScreen (`Unblock-File`) cho tệp thực thi tải từ Internet.
+2. Sao chép `agent-pilot.exe` vào thư mục chuẩn `%LOCALAPPDATA%\Programs\agent-pilot\agent-pilot.exe`.
+3. Thêm `%LOCALAPPDATA%\Programs\agent-pilot` vào biến môi trường `PATH` của User (không cần quyền Admin).
+4. Đăng ký và khởi chạy tác vụ chạy ngầm trong **Windows Task Scheduler** (`AgentPilotBridge`).
+5. Cài đặt Agent Skill vào `%USERPROFILE%\.agents\skills\agent-pilot` và `%USERPROFILE%\.gemini\config\skills\agent-pilot` (Antigravity).
+6. In ra đoạn cấu hình JSON MCP với đường dẫn `C:\\Users\\...` đã được escape chuẩn cho Windows.
+
+Binary native cũng có sẵn tại `skills\agent-pilot\scripts\agent-pilot.exe`; skill
+installer tự sao chép nó vào skill đã cài để agent có thể gọi khi GUI IDE không
+truyền đúng `PATH`.
+
+---
+
+## 🛠️ Hoặc Cài Đặt Thủ Công Từng Bước
+
+### Bước 1: Nạp Chrome / Edge Extension
+1. Mở Google Chrome truy cập `chrome://extensions` (hoặc Microsoft Edge tại `edge://extensions`).
+2. Bật công tắc **Developer mode** (Chế độ dành cho nhà phát triển).
+3. Nhấn **Load unpacked** (Tải tiện ích đã giải nén) → chọn thư mục `extensions` bên trong gói này.
+4. Ghim biểu tượng **Agent Pilot (📌)** lên thanh công cụ và nhấp vào biểu tượng để mở Side Panel (hoặc tự cấu hình phím tắt tại `chrome://extensions/shortcuts`).
+
+### Bước 2: Cài Đặt `agent-pilot.exe` & Background Service (Task Scheduler)
+Chạy trong **PowerShell**:
+```powershell
+# 1. Gỡ khóa SmartScreen (nếu tải file zip từ trình duyệt)
+Unblock-File -Path .\skills\agent-pilot\scripts\agent-pilot.exe
+
+# 2. Tạo thư mục cài đặt chuẩn trong AppData\Local\Programs
+$installDir = "$env:LOCALAPPDATA\Programs\agent-pilot"
+New-Item -ItemType Directory -Force -Path $installDir | Out-Null
+Copy-Item .\skills\agent-pilot\scripts\agent-pilot.exe -Destination "$installDir\agent-pilot.exe" -Force
+
+# 3. Đăng ký và chạy dịch vụ nền qua Windows Task Scheduler
+& "$installDir\agent-pilot.exe" service install
+& "$installDir\agent-pilot.exe" service status
+```
+
+Quản lý dịch vụ nền trên Windows:
+```powershell
+agent-pilot.exe service status     # hoặc: schtasks /Query /TN AgentPilotBridge
+agent-pilot.exe service restart    # Khởi động lại Task
+agent-pilot.exe service stop       # Dừng Task
+agent-pilot.exe service uninstall  # Xóa Task AgentPilotBridge khỏi Task Scheduler
+```
+
+---
+
+## 🤖 Cấu Hình MCP Server Trên Windows
+
+Thêm cấu hình dưới đây vào tệp cấu hình MCP của AI Agent bạn đang sử dụng.
+
+> ⚠️ **Lưu ý cú pháp JSON trên Windows**: Trong file `.json`, dấu gạch chéo ngược `\` trong đường dẫn Windows **bắt buộc phải viết kép thành `\\`** (ví dụ `C:\\Users\\...\\agent-pilot.exe`). Sử dụng đường dẫn tuyệt đối giúp Claude Desktop, Cursor và Antigravity luôn gọi được MCP Server ngay cả khi bạn chưa khởi động lại máy sau khi sửa `PATH`.
+
+```json
+{
+  "mcpServers": {
+    "agent-pilot": {
+      "command": "C:\\Users\\<TenUserCuaBan>\\AppData\\Local\\Programs\\agent-pilot\\agent-pilot.exe",
+      "args": ["mcp", "--mode", "code"]
+    }
+  }
+}
+```
+*(Khuyến nghị: **MCP Code Mode** `--mode code` chỉ expose 2 tool thuần Go trong sandbox, giảm 96.9% dung lượng schema. Chỉ bỏ `"--mode", "code"` nếu cần Classic 68 tool.)*
+
+### Đường dẫn file cấu hình MCP trên Windows:
+| AI Coding Agent | Đường dẫn file cấu hình trên Windows |
+| :--- | :--- |
+| **Google Antigravity** | `%USERPROFILE%\.gemini\config\mcp_config.json` (`C:\Users\<User>\.gemini\config\mcp_config.json`) |
+| **Claude Desktop** | `%APPDATA%\Claude\claude_desktop_config.json` (`C:\Users\<User>\AppData\Roaming\Claude\claude_desktop_config.json`) |
+| **Claude Code CLI** | `%USERPROFILE%\.claude.json` |
+| **Cursor IDE** | `%USERPROFILE%\.cursor\mcp.json` (hoặc *Cursor Settings → MCP → Add Server*) |
+| **OpenCode / Codex** | `%USERPROFILE%\.config\opencode\opencode.json` / `%USERPROFILE%\.codex\config.toml` |
+
+Kiểm tra kết nối từ PowerShell:
+```powershell
+Invoke-RestMethod http://127.0.0.1:58765/health
+agent-pilot.exe tabs
+```
+
+---
+
+## 📦 Cài Đặt Agent Skill Cho AI Coding Assistant
+```powershell
+agent-pilot.exe skill install --force          # %USERPROFILE%\.agents\skills\agent-pilot
+agent-pilot.exe skill install --agy --force    # %USERPROFILE%\.gemini\config\skills\agent-pilot
+```
+
+---
+
+## 🧪 Lệnh CLI & Batch Automation Thường Dùng (PowerShell / CMD)
+```powershell
+agent-pilot.exe open "https://example.com" --active
+agent-pilot.exe snapshot
+agent-pilot.exe click "#login-button"
+agent-pilot.exe type "#username" "testuser" --enter
+agent-pilot.exe screenshot -o page.png --mode visible
+agent-pilot.exe batch flow.json
+agent-pilot.exe close
+```
+
+---
+
+## 🔧 Xử Lý Sự Cố Thường Gặp Trên Windows
+| Vấn đề | Nguyên nhân & Cách xử lý trên Windows |
+| :--- | :--- |
+| Windows Defender SmartScreen cảnh báo *"Windows protected your PC"* | Bấm **More info (Thêm thông tin)** → **Run anyway**, hoặc chạy lệnh PowerShell: `Unblock-File .\skills\agent-pilot\scripts\agent-pilot.exe`. |
+| PowerShell báo *"cannot be loaded because running scripts is disabled"* | Chạy kèm cờ bypass: `powershell -ExecutionPolicy Bypass -File .\install.ps1`. |
+| Lỗi JSON cú pháp khi thêm vào `mcp_config.json` | Kiểm tra lại dấu `\` trong đường dẫn `C:\Users\...` — phải viết thành `C:\\Users\\...` trong JSON. |
+| Đổi cổng mặc định `58765` | Đặt biến môi trường trong PowerShell: `$env:AGENT_PILOT_PORT="58765"`. |
+| `Another debugger is already attached` | Đóng cửa sổ DevTools (`F12`) trên tab đang điều khiển rồi thử lại. |
+
+---
+MIT License · Tác giả **DNT** ([@ducconit](https://github.com/ducconit)) · https://github.com/ducconit/agent-pilot-extension
+
+---
+
+Source: https://ducconit.github.io/agent-pilot/vi/DEVELOPER_GUIDE.md
+
+# 🛠️ Tài Liệu Dành Cho Lập Trình Viên: Luồng Hoạt Động & Đóng Góp
+
+Chào mừng bạn đến với tài liệu định hướng phát triển của **Agent Pilot**. Tài liệu này mô tả luồng vận hành nội bộ của hệ thống, vai trò của từng thành phần, quy trình quản lý nhánh Git Flow và cách thức tham gia đóng góp cho dự án.
+
+> **TÀI LIỆU CHUNG & BÁO LỖI**
+- Nếu bạn cần xem hướng dẫn cài đặt hoặc mẫu câu lệnh cho AI, vui lòng truy cập [Hướng Dẫn & Cài Đặt](/vi/USAGE_GUIDE) và [Prompt Mẫu](/vi/PROMPT_RECIPES).
+- Nếu bạn muốn báo cáo lỗi hoặc đề xuất tính năng mới, vui lòng truy cập mục [Báo Lỗi & Đề Xuất](/vi/COMMUNITY_SUPPORT).
+
+---
+
+## 🔄 1. Luồng Hoạt Động Tổng Thể (Operational Flow)
+
+Agent Pilot kết nối các trợ lý AI với trình duyệt Google Chrome thông qua một chuỗi xử lý đa tầng khép kín. Mọi yêu cầu điều khiển từ AI Agent đều đi qua 4 giai đoạn cốt lõi:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Agent as 🤖 AI Coding Agent<br/>(Skills+CLI hoặc MCP)
+    participant Bridge as 🌉 Local Bridge Daemon<br/>(WebSocket / HTTP)
+    participant Worker as ⚙️ Extension Service Worker<br/>(Manifest V3)
+    participant Page as 🌐 Tab Trình Duyệt Đích<br/>(DOM / CDP Engine)
+
+    Agent->>Bridge: 1. Gửi ý định thao tác (Mở trang, Click, Gõ phím, Kiểm định)
+    Bridge->>Bridge: 2. Xác thực phiên kết nối & điều phối luồng cục bộ
+    Bridge->>Worker: 3. Chuyển tiếp lệnh qua kết nối WebSocket thường trực
+    Worker->>Page: 4. Thực thi qua Synthetic DOM hoặc Trusted CDP
+    Page-->>Worker: 5. Trả về cây DOM, trạng thái giao diện hoặc dữ liệu đo lường
+    Worker->>Worker: 6. Quét & che giấu dữ liệu nhạy cảm (Secret Sanitizer)
+    Worker-->>Bridge: 7. Truyền tải dữ liệu phản hồi đã làm sạch
+    Bridge-->>Agent: 8. Trả kết quả có cấu trúc về ngữ cảnh của AI
+```
+
+### Chi Tiết 4 Giai Đoạn Xử Lý
+
+| Giai đoạn | Tên gọi | Cơ chế hoạt động bên trong |
+| :--- | :--- | :--- |
+| **Giai đoạn 1** | **Tiếp Nhận Ý Định (Intent Dispatch)** | AI Agent chuyển đổi yêu cầu ngôn ngữ tự nhiên của người dùng thành lệnh điều khiển chuẩn hóa thông qua CLI hoặc giao thức MCP. |
+| **Giai đoạn 2** | **Điều Phối Qua Bridge (Bridge Routing)** | Dịch vụ chạy ngầm trên máy trạm tiếp nhận yêu cầu, quản lý khóa đồng thời khi có nhiều AI chạy song song và định tuyến lệnh tới đúng phiên trình duyệt. |
+| **Giai đoạn 3** | **Thực Thi Động Cơ Kép (Dual-Engine)** | Chrome Extension tự động chọn phương thức tối ưu: dùng mô phỏng DOM tốc độ cao (kèm hiệu ứng chuột ảo neon) cho các tác vụ thông thường, hoặc nâng cấp lên Chrome DevTools Protocol (CDP) khi xử lý iframe chéo miền, Canvas, WebGL và đo lường bộ nhớ. |
+| **Giai đoạn 4** | **Làm Sạch & Phản Hồi (Sanitization)** | Trước khi dữ liệu rời khỏi trình duyệt để trả về cho mô hình AI, bộ lọc Secret Sanitizer (13 mẫu Regex chuyên biệt & 23 khóa thuộc tính nhạy cảm) sẽ tự động che giấu mật khẩu, API key, JWT token, URL Basic Auth và khóa bí mật trong cả DOM lẫn log console. |
+
+---
+
+## 🧩 2. Phân Tách Trách Nhiệm Các Thành Phần
+
+Hệ thống được thiết kế theo kiến trúc phân tầng độc lập nhằm đảm bảo tính ổn định, dễ mở rộng và an toàn bảo mật:
+
+```mermaid
+flowchart TB
+    subgraph AI["Tầng Giao Tiếp AI"]
+        A1["Giao Diện Agent Skills"]
+        A2["Máy Chủ Giao Thức MCP"]
+    end
+
+    subgraph Daemon["Tầng Dịch Vụ Máy Trạm (Host Daemon)"]
+        D1["Cầu Nối IPC WebSocket & REST"]
+        D2["Bộ Phân Tích DevTools & Lighthouse"]
+        D3["Trình Quản Lý Dịch Vụ Hệ Điều Hành"]
+    end
+
+    subgraph Extension["Tầng Tiện Ích Chrome (Manifest V3)"]
+        E1["Bộ Điều Phối Nền & Cách Ly Tab Group"]
+        E2["Trình Quản Lý Phiên CDP & Debugger"]
+        E3["Chuột Ảo Neon & Công Cụ Soi DOM"]
+        E4["Giao Diện Tương Tác Feedback Studio"]
+    end
+
+    AI --> Daemon
+    Daemon --> Extension
+```
+
+- **Tầng Giao Tiếp AI**: Chuẩn hóa mọi lệnh gọi từ các công cụ AI khác nhau (Claude Code, Cursor, Windsurf, Antigravity, OpenCode...) về một định dạng thông điệp thống nhất.
+- **Tầng Dịch Vụ Máy Trạm (Host Daemon)**: Duy trì kết nối nền ổn định trên Linux, macOS và Windows; đồng thời đảm nhận các tác vụ phân tích nặng (như kiểm định Lighthouse và so sánh snapshot bộ nhớ V8) ở ngoài trình duyệt để không làm chậm tab web.
+- **Tầng Tiện Ích Chrome (Manifest V3)**: Gom toàn bộ tab do AI điều khiển vào nhóm riêng (`🤖 Agent Pilot`) để không làm gián đoạn công việc của người dùng, tái hiện chuyển động chuột trực quan và cung cấp bảng điều khiển Side Panel cho việc kiểm thử thủ công.
+
+---
+
+## 🌿 3. Quy Trình Git Flow & Quản Lý Nhánh
+
+Dự án áp dụng mô hình **Git Flow** xoay quanh nhánh chính `main`. Nhánh `main` luôn được bảo vệ và duy trì ở trạng thái ổn định, sẵn sàng phát hành.
+
+```mermaid
+gitGraph
+   commit id: "Phát hành v1.2.0"
+   branch feat/cursor-animation
+   checkout feat/cursor-animation
+   commit id: "Thiết kế quỹ đạo chuột"
+   commit id: "Bổ sung kịch bản kiểm chứng"
+   checkout main
+   merge feat/cursor-animation id: "Hợp nhất PR #101"
+   branch fix/tab-group-isolation
+   checkout fix/tab-group-isolation
+   commit id: "Xử lý chống cướp focus"
+   checkout main
+   merge fix/tab-group-isolation id: "Hợp nhất PR #102"
+   commit id: "Phát hành v1.3.0" tag: "v1.3.0"
+```
+
+### Phân Loại Nhánh Phát Triển
+| Tiền tố nhánh | Mục đích sử dụng | Ví dụ phạm vi |
+| :--- | :--- | :--- |
+| **`feat/`** | Phát triển tính năng mới hoặc mở rộng năng lực cho AI Agent | Bổ sung chỉ số chẩn đoán DevTools mới |
+| **`fix/`** | Khắc phục lỗi vận hành, xung đột luồng hoặc lỗi hiển thị | Sửa lỗi chụp ảnh màn hình trên tab chạy ngầm |
+| **`docs/`** | Cập nhật hướng dẫn sử dụng, bổ sung prompt mẫu hoặc dịch thuật | Thêm kịch bản prompt mẫu cho kiểm thử form |
+| **`refactor/`** | Tối ưu hóa cấu trúc nội bộ mà không làm thay đổi hành vi bên ngoài | Chuẩn hóa luồng sự kiện trong Service Worker |
+| **`chore/`** | Cập nhật quy trình tự động hóa CI/CD hoặc đóng gói bản phát hành | Tinh chỉnh luồng xuất bản GitHub Pages |
+
+---
+
+## 🤝 4. Quy Trình Đóng Góp (How to Contribute)
+
+Chúng tôi luôn chào đón mọi đóng góp từ cộng đồng—từ việc hoàn thiện tài liệu, chia sẻ thêm các mẫu prompt thực tế cho đến cải tiến hiệu năng điều khiển trình duyệt.
+
+```mermaid
+flowchart LR
+    S1["<b>1. Fork & Tạo Nhánh</b><br/>Tạo nhánh theo đúng tiền tố"] --> S2["<b>2. Triển Khai</b><br/>Tuân thủ ranh giới kiến trúc"]
+    S2 --> S3["<b>3. Kiểm Chứng</b><br/>Đảm bảo chất lượng & bảo mật"]
+    S3 --> S4["<b>4. Gửi Pull Request</b><br/>Mô tả rõ thay đổi & kết quả"]
+    S4 --> S5["<b>5. Review & Hợp Nhất</b><br/>Kiểm tra tự động & đưa vào main"]
+```
+
+### Các Bước Tham Gia Đóng Góp
+1. **Thảo Luận Định Hướng**: Với các đề xuất thay đổi lớn về kiến trúc hoặc tính năng mới, hãy mở thảo luận trước để thống nhất hướng tiếp cận và tránh trùng lặp công việc.
+2. **Fork & Khởi Tạo Nhánh**: Fork kho lưu trữ về tài khoản cá nhân và tạo nhánh mới từ `main` theo đúng bảng phân loại tiền tố nhánh ở trên.
+3. **Tuân Thủ Nguyên Tắc Thiết Kế**:
+   - Giữ sự tách biệt rõ ràng giữa tầng điều phối nền (Background) và tầng tương tác giao diện trên trang (Content).
+   - Đảm bảo mọi dữ liệu trích xuất trả về cho AI đều đi qua lớp lọc bảo mật thông tin nhạy cảm.
+   - Duy trì tính đồng bộ song ngữ (Tiếng Anh và Tiếng Việt) khi bổ sung hoặc cập nhật tài liệu.
+4. **Đảm Bảo Tiêu Chuẩn Chất Lượng**:
+   - **Không gây lỗi hồi quy (Zero Regression)**: Giữ nguyên tính tương thích của các tính năng điều khiển DOM, CDP và MCP hiện có.
+   - **An toàn dữ liệu**: Bảo toàn 100% 13 mẫu Regex chuyên biệt và các quy tắc che giấu thông tin bí mật.
+   - **Lịch sử rõ ràng**: Đặt tiêu đề commit ngắn gọn, súc tích theo chuẩn Conventional Commits (`feat:`, `fix:`, `docs:`, `refactor:`).
+5. **Gửi Yêu Cầu Hợp Nhất (Pull Request)**: Tạo Pull Request về nhánh `main` kèm mô tả rõ vấn đề giải quyết, phạm vi ảnh hưởng và kết quả kiểm chứng thực tế.
+
+---
+
+## 📚 Tài Liệu Kiến Trúc Chuyên Sâu
+
+Dành cho lập trình viên muốn tìm hiểu sâu hơn về thiết kế của từng phân hệ:
+- 🏛️ [Kiến Trúc Tổng Thể Hệ Thống](/vi/ARCHITECTURE)
+- ⚡ [Cơ Chế Giao Thức CDP & Trusted Input](/vi/CDP_GUIDE)
+- 🔬 [Chẩn Đoán DevTools & Phân Tích Bộ Nhớ](/vi/DEVTOOLS)
+- 📊 [Báo Cáo Đo Lường Hiệu Năng Thực Nghiệm](/vi/BENCHMARKS)
+- 📋 [Danh Mục Tham Chiếu API & Bản Tin](/vi/API_REFERENCE)
+
+---
+
+Source: https://ducconit.github.io/agent-pilot/vi/QA.md
+
+# ❓ Hỏi & Đáp Thường Gặp (Q&A)
+
+Tài liệu này giải đáp các câu hỏi thường gặp nhất về **Agent Pilot**, bao gồm kiến trúc hệ thống, tích hợp AI Assistant và các kịch bản kiểm thử chất lượng giao diện (Web QA/QC Testing).
+
+> **LƯU Ý VỀ ĐỊNH HƯỚNG PHÁT TRIỂN**
+Bộ tính năng hiện tại của Agent Pilot đã hoàn chỉnh cho toàn bộ quy trình tự động hóa trình duyệt, kiểm thử giao diện trực quan và debug web chuyên sâu. Trọng tâm tương lai của dự án là duy trì sự ổn định và tương thích, chưa có kế hoạch mở rộng thêm tính năng mới.
+
+---
+
+## 1. Câu Hỏi Chung & Kiến Trúc Hệ Thống
+
+### Q1: Agent Pilot khác gì so với Chrome MCP mặc định?
+
+Các Chrome MCP server thông thường hay mở ra một cửa sổ trình duyệt hoàn toàn mới, liên tục cướp focus chuột/màn hình khi bạn đang làm việc, trả về cây DOM HTML thô ngốn hàng ngàn tokens, và khi cần chụp ảnh báo cáo lỗi thì AI phải tự viết thêm script Python (`Pillow`/`OpenCV`) tạm bợ để vẽ khung viền.
+
+**Agent Pilot** giải quyết triệt để các hạn chế trên:
+1. **Không cướp màn hình làm việc**: Chạy trực tiếp trên trình duyệt Chrome bạn đang mở, gom các tab điều khiển vào một nhóm tab riêng (`🤖 Agent Pilot`) chạy ngầm, giữ nguyên cookie và phiên đăng nhập.
+2. **Tiết kiệm >50% token**: Rút gọn cấu trúc DOM thành các nhãn tương tác siêu nhẹ (`@1`, `@2`...), hỗ trợ cờ đợi inline (`--wait-for`, `--include-snapshot`) và chạy hàng loạt hành động trong 1 lệnh (Batch Execution).
+3. **Tích hợp sẵn công cụ Visual QA**: Tự động chụp ảnh highlight viền đỏ và đóng dấu banner tiêu đề lỗi trực tiếp từ Chrome mà không cần AI phải sinh code Python.
+4. **Bộ công cụ DevTools chuyên sâu**: Đo lường Core Web Vitals, kiểm tra rò rỉ bộ nhớ (V8 Heap Diff), quay video `.mp4` quá trình thao tác kèm chuột ảo neon và xuất trực tiếp kịch bản ra mã nguồn Playwright TypeScript.
+
+---
+
+### Q2: Agent Pilot có mất phí hay cần API key riêng không?
+
+**Hoàn toàn không.** Agent Pilot là phần mềm mã nguồn mở 100% miễn phí phát hành theo giấy phép MIT License. Toàn bộ binary Go CLI và tiện ích Chrome chạy offline trực tiếp trên máy tính của bạn, không thu thập dữ liệu và không yêu cầu đăng ký tài khoản hay API key đám mây nào.
+
+---
+
+### Q3: Công cụ hỗ trợ những trình duyệt web nào?
+
+Agent Pilot được xây dựng tối ưu cho Google Chrome (Manifest V3) và tương thích hoàn toàn với các trình duyệt nhân Chromium hỗ trợ Chrome Side Panel API và Manifest V3:
+- **Google Chrome** (từ phiên bản 116 trở lên)
+- **Brave Browser**
+- **Microsoft Edge**
+
+---
+
+### Q4: Vì sao Agent Pilot tiết kiệm được hơn 50% token ngữ cảnh?
+
+Khả năng tối ưu token vượt trội đến từ 3 thiết kế cốt lõi:
+1. **Interactive Element References (`@1`, `@2`...)**: Thay vì gửi toàn bộ cây DOM HTML thô dài hàng ngàn dòng, công cụ chỉ trích xuất các phần tử tương tác được và gán nhãn ngắn gọn.
+2. **Cờ đợi nội tuyến (Inline Wait Flags)**: Cho phép kết hợp 3 bước (Click → Đợi giao diện → Lấy lại Snapshot) vào **đúng 1 lệnh duy nhất** (`agent-pilot click "@1" --wait-for "#modal" --include-snapshot`), giảm tối đa các vòng trao đổi (roundtrips) qua lại với LLM.
+3. **Định dạng CLI JSON gọn nhẹ**: Giao tiếp qua lệnh CLI với cờ `--format json` loại bỏ toàn bộ overhead của schema JSON-RPC cồng kềnh trong giao thức MCP.
+
+---
+
+### Q5: Có thể kiểm thử các trang yêu cầu đăng nhập hoặc mã OTP/2FA không?
+
+**Có, hoàn toàn bình thường.** Vì Agent Pilot kết nối trực tiếp vào phiên Chrome đang mở của bạn, mọi cookie, session và trạng thái đăng nhập tài khoản cá nhân đều được giữ nguyên. AI có thể kiểm thử trực tiếp các trang quản trị nội bộ mà không cần bạn phải cung cấp mật khẩu hay mã OTP trong prompt.
+
+---
+
+## 2. Tích Hợp AI Agent & Cấu Hình
+
+### Q6: Khi nào nên cài qua Release Bundle, khi nào dùng `npx skills add`?
+
+- **Bộ cài Release Bundle theo OS (Khuyên dùng)**: Lựa chọn tốt nhất cho máy tính làm việc hàng ngày. Gói phát hành chỉ chứa duy nhất binary cho hệ điều hành của bạn (dung lượng nhẹ), có sẵn script cài đặt 1 bước (`./install.sh` hoặc `.\install.ps1`) tự động cấu hình PATH và đăng ký dịch vụ chạy ngầm (`systemd` / `launchd` / Windows service).
+- **Lệnh `npx skills add`**: Lựa chọn khi cần cài nhanh vào các AI coding agent (Claude Code, Cursor, Windsurf, Antigravity, OpenCode, Codex). Lệnh này tải gói kỹ năng đa nền tảng chứa sẵn binary của **cả 3 hệ điều hành** trong `skills/agent-pilot/scripts/`.
+
+---
+
+### Q7: Khi nào nên sử dụng cờ `--via cdp` thay vì sự kiện DOM thông thường?
+
+Mặc định, Agent Pilot dùng sự kiện giả lập DOM siêu tốc (kèm hiệu ứng chuột ảo neon). Bạn nên bật `--via cdp` khi:
+1. Tương tác với các thẻ `<iframe>` khác tên miền (cross-origin iframe).
+2. Nhấp chuột hoặc kéo thả bên trong thẻ `<canvas>` HTML5, giao diện đồ họa WebGL hoặc game Unity/Phaser.
+3. Cần mô phỏng sự kiện phần cứng cấp thấp (Trusted Input).
+
+*(Mẹo: Dùng cờ `--via auto` để ưu tiên thử CDP trước, nếu debugger bị chặn sẽ tự động chuyển sang DOM giả lập mà không bị dừng đột ngột).*
+
+---
+
+### Q8: Hệ thống xử lý đa tác nhân (Multi-Agent Concurrency) như thế nào?
+
+Agent Pilot quản lý tab bằng mã số nguyên `tabId`. Khi một Agent mở tab mới bằng `agent-pilot open` hoặc `browser_open_tab`, công cụ sẽ trả về một `tabId` riêng biệt (ví dụ `1546114498`). Bằng cách truyền `tabId` này vào các thao tác tiếp theo, nhiều agent độc lập có thể làm việc song song trên các tab khác nhau mà không sợ xung đột hay tranh chấp lẫn nhau.
+
+---
+
+## 3. Quy Trình Kiểm Thử QA / QC (Quality Assurance)
+
+### Q9: Làm sao để chụp ảnh màn hình báo cáo lỗi kèm highlight khung đỏ và banner tiêu đề?
+
+Bạn có thể tạo ảnh chụp báo cáo lỗi hoàn chỉnh chỉ với 1 dòng lệnh:
+
+```bash
+# Khoanh khung đỏ phần tử @1 và đóng dấu tiêu đề báo cáo lỗi
+agent-pilot screenshot -o bug-checkout.png --highlight "@1" --title "Lỗi #402: Nút thanh toán bị che khuất" --tab 12345
+```
+
+Hoặc thông qua công cụ MCP:
+```json
+{
+  "tool": "browser_screenshot",
+  "arguments": {
+    "tabId": 12345,
+    "highlightSelector": "#btn-checkout",
+    "title": "Lỗi #402: Nút thanh toán bị che khuất",
+    "mode": "visible"
+  }
+}
+```
+
+---
+
+### Q10: Làm thế nào để xuất luồng thao tác ra code kiểm thử Playwright TypeScript?
+
+Sau khi bạn hoặc AI thực hiện xong một kịch bản kiểm thử trên trình duyệt, hãy xuất toàn bộ luồng đó:
+
+- **Qua MCP Tool**:
+  ```json
+  { "tool": "browser_recorder_export", "arguments": {} }
+  ```
+  Công cụ sẽ trả về toàn bộ code Playwright TypeScript hoàn chỉnh, có sẵn cơ chế auto-waiting assertions.
+- **Qua CLI**:
+  ```bash
+  agent-pilot recorder export > flow.spec.ts
+  ```
+
+---
+
+### Q11: Cách phát hiện rò rỉ bộ nhớ (Memory Leak) với V8 Heap Snapshot?
+
+Agent Pilot cho phép chụp và so sánh dung lượng bộ nhớ Heap trước và sau chuỗi thao tác:
+
+```bash
+# 1. Chụp ảnh bộ nhớ ban đầu (Baseline)
+agent-pilot heap snapshot baseline.heapsnapshot --tab 12345
+
+# 2. Thực hiện thao tác lặp (ví dụ: mở đóng popup 10 lần)
+agent-pilot batch test-popup-cycle.json
+
+# 3. Chụp ảnh bộ nhớ sau thao tác để phân tích sự chênh lệch đối tượng chưa được GC
+agent-pilot heap snapshot post-cycle.heapsnapshot --tab 12345
+```
+
+---
+
+### Q12: Làm thế nào để quay video .mp4 quá trình AI thao tác kiểm thử?
+
+Để quay lại video minh họa quá trình thao tác kèm chuột ảo neon và sóng click chuột:
+
+```bash
+# Bắt đầu quay video tab
+agent-pilot devtools video-start --tab 12345
+
+# Thực hiện chuỗi thao tác kiểm thử
+agent-pilot click "@1" --tab 12345
+agent-pilot type "@2" "dữ liệu kiểm thử" --enter --tab 12345
+
+# Dừng quay và lưu tệp video .mp4
+agent-pilot devtools video-stop --tab 12345
+```
+
+---
+
+Source: https://ducconit.github.io/agent-pilot/vi/TROUBLESHOOTING.md
+
+# 🔍 Lỗi Thường Gặp & Cách Khắc Phục (Troubleshooting)
+
+Tài liệu này tổng hợp các sự cố thường gặp nhất trong quá trình cài đặt, cấu hình và vận hành **Agent Pilot**, kèm theo các bước chẩn đoán và hướng dẫn khắc phục chi tiết.
+
+> **LƯU Ý PHẦN MỀM VIBE-CODED**
+Agent Pilot là công cụ mã nguồn mở thử nghiệm được xây dựng 100% bằng phương pháp vibe coding cùng Google Antigravity. Vui lòng luôn kiểm thử các thao tác tự động hóa trên môi trường kiểm thử (staging) hoặc phiên làm việc cô lập.
+
+---
+
+## 📋 Danh Sách Kiểm Tra Nhanh (Quick Checklist)
+
+Khi gặp bất kỳ sự cố nào, bạn hãy thực hiện lần lượt 4 bước kiểm tra nhanh sau trên terminal:
+
+```bash
+# 1. Kiểm tra bản nhị phân CLI có hoạt động bình thường không
+agent-pilot version
+
+# 2. Kiểm tra trạng thái dịch vụ chạy ngầm
+agent-pilot service status
+
+# 3. Kiểm tra cổng giao tiếp của Bridge Server (mặc định 58765)
+curl -s http://127.0.0.1:58765/health
+
+# 4. Kiểm tra danh sách các tab đang chịu sự kiểm soát của Agent Pilot
+agent-pilot tabs
+```
+
+---
+
+## 1. Lỗi Kết Nối & Cầu Nối (Bridge)
+
+### 1.1 `Connection refused on 127.0.0.1:58765` hoặc `Bridge: Disconnected`
+
+#### Dấu hiệu nhận biết:
+- Chạy lệnh CLI báo lỗi: `dial tcp 127.0.0.1:58765: connect: connection refused`.
+- Trợ lý AI báo không thể kết nối tới trình duyệt.
+- Bảng điều khiển Side Panel hiển thị chấm đỏ: `🔴 Bridge: Disconnected`.
+
+#### Nguyên nhân:
+1. Dịch vụ nền (background daemon) chưa được cài đặt hoặc chưa khởi động.
+2. Cổng mạng `58765` bị chặn bởi tường lửa hoặc đang bị phần mềm khác chiếm dụng.
+3. Tiện ích mở rộng Chrome đang ở trạng thái tắt hoặc chưa được nạp.
+
+#### Cách xử lý:
+1. **Khởi động lại dịch vụ nền**:
+   - **Linux / macOS**:
+     ```bash
+     agent-pilot service stop
+     agent-pilot service start
+     agent-pilot service status
+     ```
+   - **Windows (PowerShell)**:
+     ```powershell
+     agent-pilot service restart
+     agent-pilot service status
+     ```
+2. **Khởi động trực tiếp để soi nhật ký (Debug logs)**:
+   ```bash
+   agent-pilot server --port 58765
+   ```
+   Nếu cổng `58765` bị trùng, bạn có thể chuyển sang cổng khác:
+   ```bash
+   agent-pilot server --port 59000
+   ```
+   *(Nhớ chỉnh lại số cổng tương ứng trong phần cài đặt của Side Panel trên Chrome).*
+3. **Kiểm tra tiện ích Chrome**:
+   - Truy cập `chrome://extensions`.
+   - Đảm bảo công tắc của **Agent Pilot** đang được **BẬT**.
+   - Bấm vào biểu tượng mũi tên xoay tròn (🔄) để nạp lại tiện ích nếu Service Worker bị ngủ đông.
+
+---
+
+### 1.2 `No controlled tabs found` hoặc `Tab not in Agent Pilot group`
+
+#### Dấu hiệu nhận biết:
+- Chạy `agent-pilot snapshot` hoặc `agent-pilot click` nhận được thông báo lỗi: `Error: tab not found or not in Agent Pilot tab group`.
+- Công cụ MCP trả về danh sách tab rỗng: `[]`.
+
+#### Nguyên nhân:
+Nhằm bảo vệ an toàn và sự riêng tư tối đa, **Agent Pilot chỉ thao tác trên các tab nằm trong nhóm tab `🤖 Agent Pilot`**. Tiện ích tuyệt đối không can thiệp vào các tab cá nhân của người dùng hoặc cướp tiêu điểm (focus) màn hình khi bạn đang làm việc.
+
+#### Cách xử lý:
+1. **Luôn mở tab thông qua Agent Pilot**:
+   Khởi tạo tab bằng lệnh CLI hoặc công cụ MCP:
+   ```bash
+   # Bằng CLI
+   agent-pilot open "https://example.com"
+   ```
+   ```json
+   // Bằng MCP
+   { "tool": "browser_open_tab", "arguments": { "url": "https://example.com" } }
+   ```
+2. **Lưu lại và truyền chính xác `tabId`**:
+   Lệnh `open` sẽ trả về một số nguyên `tabId` (ví dụ `1546114498`). Bạn hãy truyền `tabId` này vào các lệnh tiếp theo:
+   ```bash
+   agent-pilot snapshot --tab 1546114498
+   agent-pilot click "@1" --tab 1546114498
+   ```
+
+---
+
+## 2. Lỗi Đường Dẫn & Lệnh CLI (PATH)
+
+### 2.1 `command not found: agent-pilot`
+
+#### Dấu hiệu nhận biết:
+- Terminal báo lỗi: `zsh: command not found: agent-pilot` hoặc `'agent-pilot' is not recognized as an internal or external command`.
+
+#### Nguyên nhân:
+Thư mục chứa file nhị phân chưa được đưa vào biến môi trường `PATH` của người dùng.
+
+#### Cách xử lý:
+1. **Trên Linux / Ubuntu**:
+   Bổ sung `~/.local/bin` vào tệp cấu hình shell:
+   ```bash
+   echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
+   source ~/.bashrc
+   ```
+2. **Trên macOS**:
+   Bổ sung `~/.local/bin` vào `.zshrc`:
+   ```bash
+   echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
+   source ~/.zshrc
+   ```
+3. **Trên Windows (PowerShell)**:
+   Thêm đường dẫn cài đặt vào biến môi trường người dùng:
+   ```powershell
+   $targetDir = "$env:LOCALAPPDATA\Programs\agent-pilot"
+   [Environment]::SetEnvironmentVariable("Path", "$targetDir;" + [Environment]::GetEnvironmentVariable("Path", "User"), "User")
+   ```
+   Khởi động lại cửa sổ PowerShell.
+
+---
+
+### 2.2 `spawn agent-pilot ENOENT` Trên Ứng Dụng GUI macOS (Claude Desktop / Cursor / Antigravity)
+
+#### Dấu hiệu nhận biết:
+- Ứng dụng AI báo lỗi không khởi động được MCP Server: `spawn agent-pilot ENOENT`.
+
+#### Nguyên nhân:
+Trên hệ điều hành macOS, các ứng dụng có giao diện (GUI) được mở từ Finder, Dock hoặc Spotlight **không đọc cấu hình `PATH` trong file `~/.zshrc`**. Do đó chúng chỉ chạy với biến `PATH` mặc định tối thiểu của hệ thống (`/usr/bin:/bin:/usr/sbin:/sbin`).
+
+#### Cách xử lý:
+Trong tệp cấu hình MCP (`claude_desktop_config.json`, `~/.gemini/antigravity/mcp/` hoặc Cursor Settings), hãy **khai báo đường dẫn tuyệt đối** tới file thực thi:
+
+```json
+{
+  "mcpServers": {
+    "agent-pilot": {
+      "command": "/Users/TEN_NGUOI_DUNG/.local/bin/agent-pilot",
+      "args": ["mcp", "--mode", "code"]
+    }
+  }
+}
+```
+*(Khuyến nghị: **MCP Code Mode** `--mode code`; chỉ bỏ `"--mode", "code"` nếu cần Classic 68 tool.)*
+
+---
+
+## 3. Lỗi Giao Thức Chrome DevTools Protocol (CDP)
+
+### 3.1 `CDP_UNAVAILABLE: Cannot attach to this target`
+
+#### Dấu hiệu nhận biết:
+- Khi chạy lệnh kèm cờ `--via cdp`, chạy đo Lighthouse hoặc chụp V8 Heap Snapshot, terminal trả về: `Error: CDP_UNAVAILABLE: Cannot attach to this target: Another debugger is already attached`.
+
+#### Nguyên nhân:
+Trình duyệt Google Chrome chỉ cho phép **duy nhất một kết nối debugger gắn vào tab tại một thời điểm**. Nếu bạn đang mở cửa sổ Chrome DevTools (phím F12 hoặc Inspect) trên tab đó, Chrome sẽ chặn yêu cầu kết nối CDP của Agent Pilot.
+
+#### Cách xử lý:
+1. **Đóng cửa sổ F12 DevTools**: Tắt cửa sổ Developer Tools trên tab bạn đang muốn AI tương tác.
+2. **Sử dụng chế độ `--via auto`**: Cho phép Agent Pilot ưu tiên thử CDP trước, nếu debugger bị chặn sẽ tự động chuyển sang sự kiện DOM giả lập mà không bị gián đoạn:
+   ```bash
+   agent-pilot click "#submit" --via auto --tab 12345
+   ```
+3. **Giới hạn tab hệ thống**: Chrome nghiêm cấm gắn debugger vào các URL nội bộ đặc biệt (như `chrome://`, `chrome-extension://` và Chrome Web Store).
+
+---
+
+### 3.2 Màn Hình Đen (Black Screen) Trong Môi Trường Headless / Linux
+
+#### Dấu hiệu nhận biết:
+- Ảnh chụp màn hình hoặc video quay lại hiển thị khung hình đen hoàn toàn trên máy chủ Linux headless hoặc môi trường Wayland.
+
+#### Nguyên nhân:
+Xung đột tăng tốc phần cứng (Hardware Acceleration) hoặc thiếu bộ đệm hiển thị ảo (Virtual Framebuffer).
+
+#### Cách xử lý:
+1. Chạy thông qua bộ đệm ảo `xvfb`:
+   ```bash
+   xvfb-run -a agent-pilot screenshot -o output.png --tab 12345
+   ```
+2. Thêm cờ `--disable-gpu` và `--ozone-platform=x11` vào cấu hình khởi chạy Chrome trên Linux không có màn hình vật lý.
+
+---
+
+## 4. Bảo Mật WebSocket & Đa Tác Nhân (Multi-Agent)
+
+### 4.1 `403 Forbidden: Origin not allowed` Khi Bắt Tay WebSocket
+
+#### Dấu hiệu nhận biết:
+- Yêu cầu kết nối WebSocket tới cổng `58765` bị từ chối với mã lỗi `403 Forbidden`.
+
+#### Nguyên nhân:
+Cơ chế bảo vệ chống tấn công **Cross-Site WebSocket Hijacking (CSWSH)** của Agent Pilot sẽ từ chối kết nối bắt nguồn từ các website tùy ý (bao gồm cả `http://localhost` hay các trang web khác). Cầu nối chỉ chấp nhận kết nối từ extension ID hợp lệ (`chrome-extension://...`) hoặc client loopback nội bộ không gửi header Origin.
+
+#### Cách xử lý:
+- Đảm bảo kết nối được gửi từ chính tiện ích Chrome Agent Pilot.
+- Nếu bạn tự viết kịch bản tự động hóa từ ngoài, hãy giao tiếp qua socket TCP tiêu chuẩn hoặc HTTP REST API, không khởi tạo WebSocket từ môi trường trình duyệt bên thứ ba.
+
+---
+
+## 5. Lỗi Trên Hệ Điều Hành Windows & PowerShell
+
+### 5.1 `install.ps1 cannot be loaded because running scripts is disabled on this system`
+
+#### Dấu hiệu nhận biết:
+- Chạy `.\install.ps1` báo lỗi bảo mật chính sách PowerShell: `PSSecurityException`.
+
+#### Nguyên nhân:
+PowerShell trên Windows mặc định đặt chính sách thực thi ở mức `Restricted` (chặn chạy các tệp script `.ps1` chưa ký số).
+
+#### Cách xử lý:
+Chạy lệnh kèm cờ `ExecutionPolicy Bypass`:
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+---
+
+### 5.2 Lỗi Cú Pháp JSON Do Dấu Gạch Chéo Ngược (`\`)
+
+#### Dấu hiệu nhận biết:
+- Tệp cấu hình MCP báo lỗi: `Invalid character in string: escape sequence`.
+
+#### Nguyên nhân:
+Đường dẫn thư mục trên Windows dùng dấu gạch chéo ngược (`\`). Trong file JSON, ký tự `\` cần phải được escape thành `\\`.
+
+#### Cách xử lý:
+Nhân đôi dấu gạch chéo ngược trong file cấu hình JSON:
+```json
+{
+  "command": "C:\\Users\\Username\\.local\\bin\\agent-pilot.exe"
+}
+```
+Hoặc dùng dấu gạch chéo xuôi (`/`), Windows hỗ trợ hoàn toàn bình thường:
+```json
+{
+  "command": "C:/Users/Username/.local/bin/agent-pilot.exe"
+}
+```
+
+---
+
+## 6. Vẫn Cần Hỗ Trợ?
+
+Nếu vấn đề của bạn chưa được giải quyết:
+1. Xem nhật ký máy chủ trực tiếp khi chạy ở chế độ foreground:
+   ```bash
+   agent-pilot server
+   ```
+2. Xem log chạy ngầm của Chrome Extension:
+   - Mở `chrome://extensions`.
+   - Tìm **Agent Pilot**, nhấp vào dòng chữ **Inspect views: service worker** để xem Console log trực tiếp.
+3. Tạo issue báo lỗi trên GitHub kèm log tại [GitHub Issues](https://github.com/ducconit/agent-pilot/issues/new) hoặc đọc [Hướng Dẫn Hỗ Trợ Cộng Đồng](/vi/COMMUNITY_SUPPORT).
+
+---
+
+Source: https://ducconit.github.io/agent-pilot/vi/COMMUNITY_SUPPORT.md
+
+# 🐞 Báo Lỗi & Đề Xuất Tính Năng
+
+Cảm ơn bạn đã sử dụng **Agent Pilot**. Mọi ý kiến đóng góp hoặc báo cáo lỗi của bạn đều giúp dự án ngày càng hoàn thiện hơn cho cộng đồng.
+
+---
+
+## 🐞 Báo Cáo Lỗi (Report Bugs) & Đề Xuất Tính Năng
+
+Nếu trong quá trình sử dụng bạn gặp lỗi kết nối, trình duyệt thao tác chưa chuẩn xác, hoặc gặp vấn đề tương thích với một công cụ AI cụ thể, hãy gửi thông báo để khắc phục kịp thời.
+
+### Kênh Tiếp Nhận Chính Thức
+- **Báo cáo lỗi (Bug Report)**: [Tạo Issue báo lỗi trên GitHub](https://github.com/ducconit/agent-pilot/issues/new)
+- **Đề xuất tính năng (Feature Request)**: [Gửi ý tưởng tính năng mới trên GitHub](https://github.com/ducconit/agent-pilot/issues/new)
+- **Lỗ hổng bảo mật (Security)**: Vui lòng xem hướng dẫn tại [Chính Sách Bảo Mật (SECURITY.md)](https://github.com/ducconit/agent-pilot/blob/main/SECURITY.md) trước khi công bố các lỗ hổng nhạy cảm.
+
+### Thông Tin Cần Cung Cấp Khi Báo Lỗi
+Để giúp việc tái hiện và xử lý lỗi diễn ra nhanh nhất, bạn vui lòng đính kèm các thông tin sau:
+
+| Hạng mục | Nội dung chi tiết cần mô tả |
+| :--- | :--- |
+| **Hệ điều hành** | Windows 10/11, macOS (Intel / Apple Silicon) hoặc bản phân phối Linux đang dùng |
+| **Phiên bản trình duyệt** | Google Chrome, Chromium, Brave hoặc Edge (ví dụ: Chrome 130+) |
+| **Công cụ AI sử dụng** | Claude Code, Cursor, Windsurf, Google Antigravity, Cline, OpenCode... |
+| **Phương thức kết nối** | Bạn đang kết nối qua **Skills + CLI** hay qua **MCP Server** |
+| **Các bước tái hiện lỗi** | Câu lệnh prompt đã dùng hoặc trình tự các bước dẫn đến lỗi |
+| **Hình ảnh / Log minh họa** | Ảnh chụp màn hình hoặc thông báo lỗi (lưu ý che các thông tin cá nhân nếu có) |
