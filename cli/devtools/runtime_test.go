@@ -1,7 +1,9 @@
 package devtools
 
 import (
+	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -85,5 +87,109 @@ func TestUnpackRuntimeErrorIncludesVersionAndRemediation(t *testing.T) {
 	msg := err.Error()
 	if !strings.Contains(msg, "npm ci && npm run build:cli") || !strings.Contains(msg, "agent-pilot service restart") {
 		t.Fatalf("expected actionable build + restart guidance in error, got: %s", msg)
+	}
+}
+
+func startFakeNodeHost(t *testing.T, script string) *Host {
+	t.Helper()
+	nodeBin := resolveNodeExecutable()
+	if nodeBin == "" {
+		t.Skip("node binary not available")
+	}
+	scriptPath := filepath.Join(t.TempDir(), "fake_runner.mjs")
+	if err := os.WriteFile(scriptPath, []byte(script), 0600); err != nil {
+		t.Fatalf("write fake runner: %v", err)
+	}
+	h := NewHost(nil)
+	cmd := exec.Command(nodeBin, scriptPath)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatalf("stdin pipe: %v", err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatalf("stdout pipe: %v", err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start fake node runner: %v", err)
+	}
+	done := make(chan struct{})
+	h.cmd, h.stdin, h.done = cmd, stdin, done
+	go h.read(cmd, stdout, done)
+	t.Cleanup(func() {
+		h.abort()
+	})
+	return h
+}
+
+func TestHostCallWithContextCancelKeepsHealthyProcessAlive(t *testing.T) {
+	script := `
+import readline from "node:readline";
+const send = (m) => process.stdout.write(JSON.stringify(m) + "\n");
+const active = new Map();
+const rl = readline.createInterface({ input: process.stdin });
+rl.on("line", (line) => {
+  const msg = JSON.parse(line);
+  if (msg.kind === "ping") { send({ kind: "pong", id: msg.id }); return; }
+  if (msg.kind === "cancel") {
+    const t = active.get(msg.id);
+    if (t) { clearTimeout(t); active.delete(msg.id); }
+    send({ id: msg.id, error: "canceled" });
+    return;
+  }
+  if (msg.method === "slow") {
+    const t = setTimeout(() => send({ id: msg.id, result: { pid: process.pid } }), 10000);
+    active.set(msg.id, t);
+    return;
+  }
+  send({ id: msg.id, result: { pid: process.pid, ok: true } });
+});
+`
+	h := startFakeNodeHost(t, script)
+	res1, err := h.CallWithContext(context.Background(), "fast", nil, 2*time.Second)
+	if err != nil {
+		t.Fatalf("initial fast call failed: %v", err)
+	}
+	pid1 := res1.(map[string]interface{})["pid"].(float64)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := h.CallWithContext(ctx, "slow", nil, 5*time.Second); err == nil || !strings.Contains(err.Error(), "canceled") {
+		t.Fatalf("expected canceled error, got: %v", err)
+	}
+
+	res2, err := h.CallWithContext(context.Background(), "fast", nil, 2*time.Second)
+	if err != nil {
+		t.Fatalf("follow-up fast call failed: %v", err)
+	}
+	pid2 := res2.(map[string]interface{})["pid"].(float64)
+	if pid1 != pid2 {
+		t.Fatalf("expected shared node process to stay alive on healthy cancel (pid %v -> %v)", pid1, pid2)
+	}
+}
+
+func TestHostCallWithContextAbortsWedgedProcessOnPingTimeout(t *testing.T) {
+	script := `
+import readline from "node:readline";
+const send = (m) => process.stdout.write(JSON.stringify(m) + "\n");
+const rl = readline.createInterface({ input: process.stdin });
+rl.on("line", (line) => {
+  const msg = JSON.parse(line);
+  // Deliberately ignore ping and slow calls to simulate a wedged event loop
+  if (msg.kind === "ping" || msg.kind === "cancel" || msg.method === "wedged") return;
+  send({ id: msg.id, result: { ok: true } });
+});
+`
+	h := startFakeNodeHost(t, script)
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+	defer cancel()
+	if _, err := h.CallWithContext(ctx, "wedged", nil, 5*time.Second); err == nil {
+		t.Fatal("expected error for wedged call")
+	}
+	h.mu.Lock()
+	stillRunning := h.cmd != nil
+	h.mu.Unlock()
+	if stillRunning {
+		t.Fatal("expected wedged process ignoring ping to be aborted")
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"archive/zip"
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
@@ -34,18 +35,23 @@ type response struct {
 	err    error
 }
 type Host struct {
-	mu        sync.Mutex
-	writeMu   sync.Mutex
-	cmd       *exec.Cmd
-	stdin     io.WriteCloser
-	done      chan struct{}
-	pending   map[int64]chan response
-	sequence  atomic.Int64
-	extension ExtensionRequest
+	mu          sync.Mutex
+	writeMu     sync.Mutex
+	cmd         *exec.Cmd
+	stdin       io.WriteCloser
+	done        chan struct{}
+	pending     map[int64]chan response
+	pingPending map[int64]chan struct{}
+	sequence    atomic.Int64
+	extension   ExtensionRequest
 }
 
 func NewHost(extension ExtensionRequest) *Host {
-	return &Host{extension: extension, pending: make(map[int64]chan response)}
+	return &Host{
+		extension:   extension,
+		pending:     make(map[int64]chan response),
+		pingPending: make(map[int64]chan struct{}),
+	}
 }
 
 func runtimeNodeBinaryName() string {
@@ -328,6 +334,15 @@ func (h *Host) read(cmd *exec.Cmd, stdout io.Reader, done chan struct{}) {
 		if json.Unmarshal(scanner.Bytes(), &message) != nil {
 			continue
 		}
+		if message.Kind == "pong" {
+			h.mu.Lock()
+			if ch := h.pingPending[message.ID]; ch != nil {
+				delete(h.pingPending, message.ID)
+				close(ch)
+			}
+			h.mu.Unlock()
+			continue
+		}
 		if message.Kind == "extensionRequest" {
 			go func(id int64, method string, params map[string]interface{}) {
 				result, err := h.extension(method, params)
@@ -363,9 +378,49 @@ func (h *Host) read(cmd *exec.Cmd, stdout io.Reader, done chan struct{}) {
 			channel <- response{nil, err}
 			delete(h.pending, id)
 		}
+		for id, ch := range h.pingPending {
+			close(ch)
+			delete(h.pingPending, id)
+		}
 	}
 	h.mu.Unlock()
 	close(done)
+}
+
+const hostPingTimeout = 1500 * time.Millisecond
+
+func (h *Host) ping(timeout time.Duration) bool {
+	if timeout <= 0 {
+		timeout = hostPingTimeout
+	}
+	id := h.sequence.Add(1)
+	ch := make(chan struct{})
+	h.mu.Lock()
+	if h.cmd == nil {
+		h.mu.Unlock()
+		return false
+	}
+	h.pingPending[id] = ch
+	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		delete(h.pingPending, id)
+		h.mu.Unlock()
+	}()
+	if err := h.write(map[string]interface{}{"kind": "ping", "id": id}); err != nil {
+		return false
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-ch:
+		h.mu.Lock()
+		alive := h.cmd != nil
+		h.mu.Unlock()
+		return alive
+	case <-timer.C:
+		return false
+	}
 }
 
 // abort stops a wedged private runtime and waits until its reader has released
@@ -391,6 +446,13 @@ func (h *Host) abort() {
 }
 
 func (h *Host) Call(method string, params map[string]interface{}, timeout time.Duration) (interface{}, error) {
+	return h.CallWithContext(context.Background(), method, params, timeout)
+}
+
+func (h *Host) CallWithContext(ctx context.Context, method string, params map[string]interface{}, timeout time.Duration) (interface{}, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if err := h.start(); err != nil {
 		return nil, err
 	}
@@ -400,7 +462,11 @@ func (h *Host) Call(method string, params map[string]interface{}, timeout time.D
 	h.pending[id] = channel
 	h.mu.Unlock()
 	defer func() { h.mu.Lock(); delete(h.pending, id); h.mu.Unlock() }()
-	if err := h.write(map[string]interface{}{"id": id, "method": method, "params": params}); err != nil {
+	req := map[string]interface{}{"id": id, "method": method, "params": params}
+	if timeout > 0 {
+		req["timeoutMs"] = timeout.Milliseconds()
+	}
+	if err := h.write(req); err != nil {
 		return nil, err
 	}
 	timer := time.NewTimer(timeout)
@@ -408,8 +474,17 @@ func (h *Host) Call(method string, params map[string]interface{}, timeout time.D
 	select {
 	case result := <-channel:
 		return result.result, result.err
+	case <-ctx.Done():
+		_ = h.write(map[string]interface{}{"kind": "cancel", "id": id})
+		if !h.ping(hostPingTimeout) {
+			h.abort()
+		}
+		return nil, fmt.Errorf("DevTools command canceled (%s): %w", method, ctx.Err())
 	case <-timer.C:
-		h.abort()
+		_ = h.write(map[string]interface{}{"kind": "cancel", "id": id})
+		if !h.ping(hostPingTimeout) {
+			h.abort()
+		}
 		return nil, fmt.Errorf("DevTools command timed out: %s", method)
 	}
 }

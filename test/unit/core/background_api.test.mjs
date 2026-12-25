@@ -25,6 +25,7 @@ import {
   activeDialogs,
   agentControlledTabs,
   tabLockStates,
+  tabLockQueues,
   memoryBaselines,
   beforeUnloadPolicies,
   cleanupTabResources
@@ -2804,6 +2805,198 @@ record(
   `compositedDraws=${compositedOps49.length}, hasOverlay=${compositedOps49.some((op) => op.isOverlay === true)}, actions=${actionCountBeforeUndo}->${actionCountAfterUndo}->${actionsAfterToolSwitch}, dpr=${dummyCanvasDpr}`
 );
 
+// 50. runWithTabLock enforces per-tab FIFO mutex while allowing cross-tab parallelism
+{
+  const { runWithTabLock } = await import("../../../extensions/background/tab-manager.js");
+  const prevChrome50 = globalThis.chrome;
+  globalThis.chrome = {
+    tabs: {
+      get: async () => ({ id: 950, url: "http://localhost:3000" }),
+      sendMessage: (_tabId, _msg, cb) => cb({ success: true })
+    },
+    scripting: {
+      executeScript: async () => [{ result: true }]
+    },
+    runtime: { lastError: null }
+  };
+
+  const events50 = [];
+  let activeOn950 = 0;
+  let maxConcurrentOn950 = 0;
+  const delay50 = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  const p1 = runWithTabLock(950, "op1", async () => {
+    activeOn950++;
+    maxConcurrentOn950 = Math.max(maxConcurrentOn950, activeOn950);
+    events50.push("950:1:start");
+    await delay50(40);
+    events50.push("950:1:end");
+    activeOn950--;
+    throw new Error("boom-1");
+  }).catch((e) => e.message);
+
+  const p2 = runWithTabLock(950, "op2", async () => {
+    activeOn950++;
+    maxConcurrentOn950 = Math.max(maxConcurrentOn950, activeOn950);
+    events50.push("950:2:start");
+    await delay50(20);
+    events50.push("950:2:end");
+    activeOn950--;
+    return "ok-2";
+  });
+
+  const pOther = runWithTabLock(951, "opOther", async () => {
+    events50.push("951:start");
+    await delay50(15);
+    events50.push("951:end");
+    return "ok-951";
+  });
+
+  const [r1, r2, rOther] = await Promise.all([p1, p2, pOther]);
+  const otherRanBefore1Ended = events50.indexOf("951:end") < events50.indexOf("950:1:end");
+  const serializedOn950 = events50.indexOf("950:1:end") < events50.indexOf("950:2:start");
+  const lockMapsCleared = !tabLockQueues.has(950) && !tabLockQueues.has(951);
+
+  cleanupTabResources(950);
+  cleanupTabResources(951);
+  globalThis.chrome = prevChrome50;
+
+  record(
+    "50. runWithTabLock enforces per-tab FIFO mutex and releases on error without blocking other tabs",
+    maxConcurrentOn950 === 1 &&
+      serializedOn950 &&
+      otherRanBefore1Ended &&
+      r1 === "boom-1" &&
+      r2 === "ok-2" &&
+      rOther === "ok-951" &&
+      lockMapsCleared,
+    `maxConc=${maxConcurrentOn950}, serialized=${serializedOn950}, crossTabParallel=${otherRanBefore1Ended}, events=${events50.join(",")}`
+  );
+}
+
+// 51. Anonymous callers blocked from hijacking owned tabs + tabOwners persistence across SW restart
+{
+  const sessionStore51 = {};
+  const prevChrome51 = globalThis.chrome;
+  globalThis.chrome = {
+    tabs: {
+      get: async (id) => ({ id: Number(id), groupId: 7 })
+    },
+    tabGroups: {
+      get: async (gid) => (gid === 7 ? { id: 7, title: "🤖 Agent Pilot" } : null)
+    },
+    storage: {
+      session: {
+        get: (key, cb) => cb({ [key]: sessionStore51[key] }),
+        set: (values, cb) => {
+          Object.assign(sessionStore51, values);
+          if (cb) cb();
+        }
+      }
+    },
+    runtime: { lastError: null }
+  };
+
+  agentControlledTabs.clear();
+  agentControlledTabs.add(501);
+  agentControlledTabs.add(502);
+
+  const clientBeforeRestart = Object.assign({
+    lastAgentTabId: null,
+    agentLastTabIds: new Map(),
+    tabOwners: new Map(),
+    ownershipHydrated: false,
+    ownershipHydrationPromise: null
+  }, commandMethods);
+
+  clientBeforeRestart.recordAgentTab(501, "mcp_owner_A", { isOwner: true });
+
+  // Anonymous caller (agentId=null/undefined) must NOT access tab 501 owned by mcp_owner_A
+  const anonExplicitDenied = await getTargetTabId(501, null, {
+    tabOwners: clientBeforeRestart.tabOwners,
+    agentId: null
+  }).then(() => false).catch((e) => String(e?.message || "").includes("owned by another agent"));
+
+  // Anonymous caller CAN still access unowned tab 502
+  const anonUnownedAllowed = (await getTargetTabId(502, null, {
+    tabOwners: clientBeforeRestart.tabOwners,
+    agentId: null
+  })) === 502;
+
+  // Simulate MV3 Service Worker restart: fresh client with empty in-memory maps
+  const clientAfterRestart = Object.assign({
+    lastAgentTabId: null,
+    agentLastTabIds: new Map(),
+    tabOwners: new Map(),
+    ownershipHydrated: false,
+    ownershipHydrationPromise: null
+  }, commandMethods);
+  await clientAfterRestart.ensureOwnershipHydrated();
+  const hydratedOwner = clientAfterRestart.tabOwners.get(501);
+  const hydratedLastTab = clientAfterRestart.agentLastTabIds.get("mcp_owner_A");
+
+  globalThis.chrome = prevChrome51;
+
+  record(
+    "51. Anonymous callers blocked from owned tabs and tabOwners survives SW restart via storage.session",
+    anonExplicitDenied &&
+      anonUnownedAllowed &&
+      hydratedOwner === "mcp_owner_A" &&
+      hydratedLastTab === 501,
+    `anonDenied=${anonExplicitDenied}, unownedOk=${anonUnownedAllowed}, hydratedOwner=${hydratedOwner}, hydratedLast=${hydratedLastTab}`
+  );
+}
+
+// 52. flow.record/replay call client.recordAgentTab (not registerAgentTab) and tabs.getActive forwards agentId
+{
+  const { pageQueryHandlers } = await import("../../../extensions/background/agent-handlers/page-query.js");
+  const { tabsHandlers } = await import("../../../extensions/background/agent-handlers/tabs.js");
+  const prevChrome52 = globalThis.chrome;
+  globalThis.chrome = {
+    tabs: {
+      get: async (id) => ({ id: Number(id), url: "http://localhost:3000", title: "App" }),
+      create: (_opts, cb) => cb({ id: 601, url: "http://localhost:3000" }),
+      query: (_q, cb) => cb([])
+    },
+    runtime: { lastError: null }
+  };
+
+  const recordedCalls52 = [];
+  let getActiveAgentId52 = "unset";
+  const mockClient52 = {
+    getTargetTabId: async (_reqTabId, agentId) => {
+      getActiveAgentId52 = agentId;
+      return null;
+    },
+    recordAgentTab: (tabId, agentId, opts) => {
+      recordedCalls52.push({ tabId, agentId, opts });
+    }
+  };
+
+  let flowRecordRes52 = null;
+  await new Promise((resolve) => {
+    pageQueryHandlers["flow.record"](mockClient52, { enabled: true, url: "http://localhost:3000", agentId: "cli_agent_X" }, (res) => {
+      flowRecordRes52 = res;
+      resolve();
+    });
+  });
+
+  await tabsHandlers["tabs.getActive"](mockClient52, { agentId: "cli_agent_Y" }, () => {});
+
+  globalThis.chrome = prevChrome52;
+
+  record(
+    "52. flow.record uses recordAgentTab with isOwner on createdNewTab and tabs.getActive forwards agentId",
+    flowRecordRes52?.tabId === 601 &&
+      recordedCalls52.length === 1 &&
+      recordedCalls52[0].tabId === 601 &&
+      recordedCalls52[0].agentId === "cli_agent_X" &&
+      recordedCalls52[0].opts?.isOwner === true &&
+      getActiveAgentId52 === "cli_agent_Y",
+    `recorded=${JSON.stringify(recordedCalls52)}, getActiveAgentId=${getActiveAgentId52}`
+  );
+}
+
 } catch (err) {
   console.error("❌ Exception during test:", err);
   process.exitCode = 1;
@@ -2817,6 +3010,7 @@ record(
   devtoolsBuffers.clear();
   agentControlledTabs.clear();
   tabLockStates.clear();
+  tabLockQueues.clear();
   activeDialogs.clear();
   activeTracingSessions.clear();
   memoryBaselines.clear();

@@ -7,6 +7,13 @@ import { analyzeTraceEvents } from "../extensions/background/cdp-performance.js"
 const traces = new Map();
 let activeTrace = null;
 
+export function abortActiveTraceForKey(key) {
+  if (!activeTrace) return;
+  if (!key || activeTrace.key === key) {
+    activeTrace = null;
+  }
+}
+
 /**
  * Chrome 156+ no longer emits `TracingStartedInBrowser`, which the trace
  * engine relies on to identify the main frame. It emits `markAsMainFrame`

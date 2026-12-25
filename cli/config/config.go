@@ -33,6 +33,7 @@ const (
 	// for backward compatibility with existing local agents and extensions.
 	APIKeyEnvVar     = "AGENT_PILOT_API_KEY"
 	InstanceIDEnvVar = "AGENT_PILOT_INSTANCE_ID"
+	AgentIDEnvVar    = "AGENT_PILOT_AGENT_ID"
 	APIKeyHeader     = "X-Agent-Pilot-Key"
 	APITokenScheme   = "Bearer"
 	WSAuthTimeout    = 5 * time.Second
@@ -52,9 +53,9 @@ const (
 	WSWriteControlTimeout = 5 * time.Second
 
 	// --- Request / response body caps ---------------------------------------
-	MaxAPIBodyBytes      = 5 * 1024 * 1024  // generic /api JSON-RPC payloads and small feedback control bodies
+	MaxAPIBodyBytes      = 32 * 1024 * 1024 // generic /api JSON-RPC payloads (sized for 20 MiB base64 synthetic uploads + envelope)
 	MaxFeedbackBodyBytes = 50 * 1024 * 1024 // feedback.save accepts inline base64 screenshots
-	MaxForwardBody       = 16 * 1024 * 1024 // response forwarded from a master bridge
+	MaxForwardBody       = 50 * 1024 * 1024 // response forwarded from a master bridge (matches WSReadLimitBytes)
 	MaxMCPLineBytes      = 8 * 1024 * 1024  // single stdio JSON-RPC message
 
 	// --- Command dispatch timing --------------------------------------------
@@ -118,6 +119,11 @@ var instanceIDOverride struct {
 	value string
 }
 
+var agentIDOverride struct {
+	sync.RWMutex
+	value string
+}
+
 // BridgeAPIKey returns the optional API key configured for the local bridge.
 // Reading the environment at request time makes tests and long-running service
 // wrappers predictable without ever persisting or logging the secret.
@@ -175,4 +181,25 @@ func SetInstanceIDOverride(instanceID string) {
 	instanceIDOverride.Lock()
 	instanceIDOverride.value = strings.TrimSpace(instanceID)
 	instanceIDOverride.Unlock()
+}
+
+// DefaultAgentID resolves the optional logical agent session ID for multi-agent
+// tab isolation. An explicit CLI override takes precedence over AGENT_PILOT_AGENT_ID.
+func DefaultAgentID() string {
+	agentIDOverride.RLock()
+	value := agentIDOverride.value
+	agentIDOverride.RUnlock()
+	if value != "" {
+		return value
+	}
+	return strings.TrimSpace(os.Getenv(AgentIDEnvVar))
+}
+
+// SetAgentIDOverride selects a logical agent session ID for the current CLI
+// process. An empty value clears the override and returns to the environment
+// fallback.
+func SetAgentIDOverride(agentID string) {
+	agentIDOverride.Lock()
+	agentIDOverride.value = strings.TrimSpace(agentID)
+	agentIDOverride.Unlock()
 }

@@ -2,7 +2,7 @@
  * Agent Pilot - Full End-to-End Automated Verification Test
  * Tests all features in real Chromium under Xvfb with Puppeteer.
  *
- * Per-feature assertions live in scripts/features/feature-*.mjs; this entry point
+ * Per-feature assertions live in test/e2e/features/feature-*.mjs; this entry point
  * wires up the shared harness (static server, browser launch, service-worker wait)
  * and runs the numbered sections in their original order.
  */

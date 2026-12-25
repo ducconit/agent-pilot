@@ -66,16 +66,30 @@ func DispatchCommand(method string, params map[string]interface{}, port int) (in
 	if params == nil {
 		params = make(map[string]interface{})
 	}
+	cloned := false
+	cloneParams := func() {
+		if cloned {
+			return
+		}
+		// Do not mutate the caller's map: MCP may reuse its argument object
+		// across concurrent requests, and CLI helpers may log it after dispatch.
+		copyMap := make(map[string]interface{}, len(params)+2)
+		for key, value := range params {
+			copyMap[key] = value
+		}
+		params = copyMap
+		cloned = true
+	}
 	if _, explicitlySelected := params["instanceId"]; !explicitlySelected {
 		if instanceID := config.DefaultInstanceID(); instanceID != "" {
-			// Do not mutate the caller's map: MCP may reuse its argument object
-			// across concurrent requests, and CLI helpers may log it after dispatch.
-			cloned := make(map[string]interface{}, len(params)+1)
-			for key, value := range params {
-				cloned[key] = value
-			}
-			cloned["instanceId"] = instanceID
-			params = cloned
+			cloneParams()
+			params["instanceId"] = instanceID
+		}
+	}
+	if _, hasAgent := params["agentId"]; !hasAgent {
+		if agentID := config.DefaultAgentID(); agentID != "" {
+			cloneParams()
+			params["agentId"] = agentID
 		}
 	}
 	if port <= 0 {

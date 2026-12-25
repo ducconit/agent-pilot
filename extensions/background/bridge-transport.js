@@ -34,6 +34,8 @@ export function initializeTransport(client, broadcastFn) {
   client.lastAgentTabId = null;
   client.agentLastTabIds = new Map();
   client.tabOwners = new Map();
+  client.ownershipHydrated = false;
+  client.ownershipHydrationPromise = null;
   client.apiKey = "";
   client.broadcastFn = broadcastFn;
   client.outboundQueue = [];
@@ -66,6 +68,7 @@ export function initializeTransport(client, broadcastFn) {
   } else {
     client.connect();
   }
+  client.ensureOwnershipHydrated?.();
 }
 
 export const transportMethods = {

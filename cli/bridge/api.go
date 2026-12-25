@@ -73,9 +73,13 @@ func requirePostMethod(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func decodeJSONRequest(w http.ResponseWriter, r *http.Request, maxBytes int64) (map[string]interface{}, bool) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxBytes))
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxBytes+1))
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Failed to read request body"})
+		return nil, false
+	}
+	if int64(len(body)) > maxBytes {
+		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": fmt.Sprintf("Request body exceeds maximum allowed size (%d bytes)", maxBytes)})
 		return nil, false
 	}
 	var payload map[string]interface{}
@@ -89,9 +93,13 @@ func decodeJSONRequest(w http.ResponseWriter, r *http.Request, maxBytes int64) (
 // decodeOptionalJSONBody parses a JSON object when the request body is non-empty,
 // returning (nil, true) on an empty body and writing HTTP 400 on read/parse errors.
 func decodeOptionalJSONBody(w http.ResponseWriter, r *http.Request, maxBytes int64) (map[string]interface{}, bool) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxBytes))
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxBytes+1))
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Failed to read request body"})
+		return nil, false
+	}
+	if int64(len(body)) > maxBytes {
+		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": fmt.Sprintf("Request body exceeds maximum allowed size (%d bytes)", maxBytes)})
 		return nil, false
 	}
 	if len(bytes.TrimSpace(body)) == 0 {
@@ -408,9 +416,12 @@ func ForwardCommandToActiveServer(method string, params map[string]interface{}, 
 		_ = resp.Body.Close()
 	}()
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, config.MaxForwardBody))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, config.MaxForwardBody+1))
 	if err != nil {
 		return nil, err
+	}
+	if int64(len(body)) > config.MaxForwardBody {
+		return nil, fmt.Errorf("bridge response exceeds maximum forwarded size (%d bytes)", config.MaxForwardBody)
 	}
 
 	var res map[string]interface{}

@@ -9,6 +9,7 @@ export const attachedTabs = new Set();
 export const devtoolsBuffers = new Map(); // tabId -> { console: [], network: Map, performance: {} }
 export const agentControlledTabs = new Set(); // Track tabs opened or controlled by AI Agent
 export const tabLockStates = new Map(); // tabId -> { manualLock: boolean, autoCount: number, unlockTimer: any, currentAction: string, sessionActive: boolean, sessionName: string }
+export const tabLockQueues = new Map(); // tabId -> Promise tail for per-tab mutex serialization
 export const activeDialogs = new Map(); // tabId -> { type, message, defaultPrompt, url, timestamp }
 export const activeTracingSessions = new Map(); // tabId -> { buffer: [], categories: string, startTime: number }
 export const memoryBaselines = new Map(); // tabId -> { timestamp, metrics, heapSummary, domSummary }
@@ -141,6 +142,7 @@ export function cleanupTabResources(tabId) {
     clearTimeout(lockState.unlockTimer);
   }
   tabLockStates.delete(tabId);
+  tabLockQueues.delete(tabId);
 }
 
 function safeEncodeAuthComponent(val) {

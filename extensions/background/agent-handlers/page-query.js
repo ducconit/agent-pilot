@@ -136,8 +136,8 @@ export const pageQueryHandlers = {
     await ensureFlowRecorderHydrated();
     setFlowRecording(tabId || params.tabId || null, params.enabled !== false, params.url || "", params.title || params.name || "")
       .then((res) => {
-        if (res?.tabId && typeof client.registerAgentTab === "function") {
-          client.registerAgentTab(res.tabId, params.agentId);
+        if (res?.tabId && typeof client.recordAgentTab === "function") {
+          client.recordAgentTab(res.tabId, params.agentId, { isOwner: Boolean(res.createdNewTab) });
         }
         respond(res);
       })
@@ -177,8 +177,8 @@ export const pageQueryHandlers = {
       : runReplay();
     promise
       .then((res) => {
-        if (res?.tabId && typeof client.registerAgentTab === "function") {
-          client.registerAgentTab(res.tabId, params.agentId);
+        if (res?.tabId && typeof client.recordAgentTab === "function") {
+          client.recordAgentTab(res.tabId, params.agentId, { isOwner: Boolean(res.createdNewTab) });
         }
         respond(res);
       })

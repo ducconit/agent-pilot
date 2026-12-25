@@ -287,11 +287,22 @@ func ExecCloseAll(format string) error {
 			tabs = tSlice
 		}
 	}
+	myAgentID := config.DefaultAgentID()
 	tabIDs := make([]int, 0, len(tabs))
 	seen := make(map[int]struct{}, len(tabs))
 	for _, t := range tabs {
 		tm, ok := t.(map[string]interface{})
 		if !ok {
+			continue
+		}
+		owner, _ := tm["ownerAgentId"].(string)
+		if myAgentID == "" {
+			// Anonymous CLI calls must not close tabs owned by an active MCP/CLI agent.
+			if owner != "" {
+				continue
+			}
+		} else if owner != myAgentID {
+			// Named agents only close tabs they own.
 			continue
 		}
 		rawID := tm["tabId"]

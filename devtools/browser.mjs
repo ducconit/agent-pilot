@@ -131,6 +131,18 @@ export class Browsers {
     if (event.type === "DEVTOOLS_PROTOCOL_CLOSED") { relay.transport.close(); this.relays.delete(key); }
     else relay.transport.event(event.source || {}, event.method, event.params);
   }
+  async resetRelay(instanceId, tabId) {
+    const key = `${instanceId}:${tabId}`;
+    const relay = this.relays.get(key);
+    if (relay) {
+      this.relays.delete(key);
+      try { relay.transport?.close(); } catch {}
+      try { relay.browser?.disconnect(); } catch {}
+    }
+    if (tabId > 0) {
+      await this.extension("devtools.protocol.close", { tabId, instanceId }).catch(() => {});
+    }
+  }
   async close() {
     for (const tab of this.relays.values()) { tab.transport.close(); tab.browser?.disconnect(); }
     await this.managedBrowser?.close().catch(() => {});

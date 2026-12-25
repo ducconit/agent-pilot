@@ -382,3 +382,25 @@ func TestSendCommandToExtensionWithContextCancellation(t *testing.T) {
 		t.Fatalf("expected fast cancellation (<2s), took %v", elapsed)
 	}
 }
+
+func TestHTTPAPIBodyLimitsReturn413AndAcceptLargePayload(t *testing.T) {
+	// 1. Oversized body returns 413 instead of misleading 400 Invalid JSON
+	recSmall := httptest.NewRecorder()
+	reqSmall := httptest.NewRequest(http.MethodPost, "/api", strings.NewReader(`{"method":"ping","pad":"0123456789"}`))
+	if _, ok := decodeJSONRequest(recSmall, reqSmall, 16); ok {
+		t.Fatal("expected decodeJSONRequest to reject payload > 16 bytes")
+	}
+	if recSmall.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("expected 413 Request Entity Too Large, got %d: %s", recSmall.Code, recSmall.Body.String())
+	}
+
+	// 2. Valid >5 MiB JSON payload succeeds on handleHTTPAPI (previously capped at 5 MiB)
+	largePad := strings.Repeat("a", 6*1024*1024)
+	body := `{"method":"ping","params":{"pad":"` + largePad + `"}}`
+	recLarge := httptest.NewRecorder()
+	reqLarge := httptest.NewRequest(http.MethodPost, "/api", strings.NewReader(body))
+	handleHTTPAPI(recLarge, reqLarge)
+	if recLarge.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK for 6 MiB payload, got %d: %s", recLarge.Code, recLarge.Body.String())
+	}
+}

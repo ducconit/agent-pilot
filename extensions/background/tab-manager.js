@@ -8,6 +8,7 @@ import {
   agentControlledTabs,
   beforeUnloadPolicies,
   tabLockStates,
+  tabLockQueues,
   getTabLockState,
   AGENT_GROUP_TITLE,
   AGENT_GROUP_COLOR,
@@ -100,7 +101,7 @@ export async function isTabInAgentGroup(tabOrId) {
 
 function isTabAllowedForAgent(tid, options = {}) {
   const { tabOwners = null, agentId = null } = options || {};
-  if (tabOwners instanceof Map && agentId) {
+  if (tabOwners instanceof Map) {
     const owner = tabOwners.get(tid);
     if (owner && owner !== agentId) {
       return false;
@@ -474,10 +475,22 @@ export async function setTabLock(tabId, busy, action = "") {
 }
 
 /**
- * Wrap an action in temporary lock shield during execution
+ * Wrap an action in a per-tab FIFO mutex and temporary lock shield during execution.
+ * Calls targeting the same tabId are strictly serialized; calls on different tabs
+ * continue to run concurrently.
  */
 export async function runWithTabLock(tabId, actionName, runner) {
   if (!tabId) return await runner();
+
+  const prevTail = tabLockQueues.get(tabId) || Promise.resolve();
+  let releaseLock;
+  const currentGate = new Promise((resolve) => {
+    releaseLock = resolve;
+  });
+  const nextTail = prevTail.catch(() => {}).then(() => currentGate);
+  tabLockQueues.set(tabId, nextTail);
+
+  await prevTail.catch(() => {});
 
   const state = getTabLockState(tabId);
   if (state.unlockTimer) {
@@ -485,7 +498,6 @@ export async function runWithTabLock(tabId, actionName, runner) {
     state.unlockTimer = null;
   }
 
-  const wasBusy = state.sessionActive || state.manualLock || state.autoCount > 0;
   state.autoCount++;
   state.currentAction = actionName;
 
@@ -500,6 +512,10 @@ export async function runWithTabLock(tabId, actionName, runner) {
     return await runner();
   } finally {
     state.autoCount = Math.max(0, state.autoCount - 1);
+    const hasQueuedWaiter = tabLockQueues.get(tabId) !== nextTail;
+    if (!hasQueuedWaiter) {
+      tabLockQueues.delete(tabId);
+    }
     if (state.sessionActive) {
       // During active session, do not hide shield or cursor! Revert to session standby.
       sendTabMessageWithRetry(tabId, {
@@ -507,7 +523,7 @@ export async function runWithTabLock(tabId, actionName, runner) {
         busy: false,
         currentAction: state.sessionName || "Session đang hoạt động (Sẵn sàng)"
       }).catch((err) => logDebug("runWithTabLock session revert error", err));
-    } else if (!state.manualLock && state.autoCount === 0) {
+    } else if (!state.manualLock && state.autoCount === 0 && !hasQueuedWaiter) {
       state.unlockTimer = setTimeout(() => {
         state.unlockTimer = null;
         if (!state.sessionActive && !state.manualLock && state.autoCount === 0) {
@@ -515,6 +531,7 @@ export async function runWithTabLock(tabId, actionName, runner) {
         }
       }, 1200);
     }
+    releaseLock();
   }
 }
 

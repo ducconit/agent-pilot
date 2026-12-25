@@ -20,6 +20,7 @@ export class AgentBridgeClient {
    * handler only implements its own domain logic.
    */
   async handleAgentMessage(msg) {
+    await this.ensureOwnershipHydrated?.();
     const { id, method, params = {} } = msg;
     const respond = this.createResponder(id, method, params);
 

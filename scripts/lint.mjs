@@ -48,3 +48,17 @@ if (failed > 0) {
   process.exit(1);
 }
 console.log(`✅ Syntax check passed for ${files.length} files`);
+
+try {
+  execFileSync("go", ["vet", "./..."], { cwd: ROOT_DIR, stdio: "pipe" });
+  console.log("✅ Go vet passed (./...)");
+} catch (err) {
+  if (err?.code === "ENOENT") {
+    console.warn("⚠️ Skipping go vet: 'go' binary not found on PATH");
+  } else {
+    console.error("❌ Go vet failed (./...)");
+    const output = (err.stderr || err.stdout || "").toString().trim();
+    if (output) console.error(output);
+    process.exit(1);
+  }
+}

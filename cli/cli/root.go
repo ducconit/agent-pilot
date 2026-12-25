@@ -38,6 +38,7 @@ func Run(args []string) {
 	defer bridge.CloseDevtoolsHost()
 	_ = config.SetBridgePortOverride(0)
 	config.SetInstanceIDOverride("")
+	config.SetAgentIDOverride("")
 	root := newRootCommand()
 	root.SetArgs(normalizeLegacyFlags(args))
 	if err := root.Execute(); err != nil {
@@ -91,17 +92,20 @@ func newLeafCommand(name string, aliases []string, run func(args []string) error
 			if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
 				return cmd.Help()
 			}
-			filteredArgs, port, instanceID, err := extractBridgeOptions(args)
+			filteredArgs, opts, err := extractProcessOptions(args)
 			if err != nil {
 				return fmt.Errorf("❌ Invalid bridge port: %v", err)
 			}
-			if port > 0 {
-				if err := config.SetBridgePortOverride(port); err != nil {
+			if opts.Port > 0 {
+				if err := config.SetBridgePortOverride(opts.Port); err != nil {
 					return fmt.Errorf("❌ Invalid bridge port: %v", err)
 				}
 			}
-			if instanceID != "" {
-				config.SetInstanceIDOverride(instanceID)
+			if opts.InstanceID != "" {
+				config.SetInstanceIDOverride(opts.InstanceID)
+			}
+			if opts.AgentID != "" {
+				config.SetAgentIDOverride(opts.AgentID)
 			}
 			return run(filteredArgs)
 		},
@@ -114,15 +118,28 @@ func newLeafCommand(name string, aliases []string, run func(args []string) error
 	cmd.Flags().Int("bridge-port", 0, "Bridge port to target (overrides AGENT_PILOT_PORT)")
 	cmd.Flags().Int("port", 0, "Alias for --bridge-port")
 	cmd.Flags().String("instance-id", "", "Browser instance ID to target")
+	cmd.Flags().String("agent-id", "", "Logical agent session ID for multi-agent tab isolation (overrides AGENT_PILOT_AGENT_ID)")
 	return cmd
+}
+
+type processBridgeOptions struct {
+	Port       int
+	InstanceID string
+	AgentID    string
 }
 
 // extractBridgeOptions removes process-level bridge and instance selectors
 // before legacy command parsers see them.
 func extractBridgeOptions(args []string) ([]string, int, string, error) {
+	filtered, opts, err := extractProcessOptions(args)
+	return filtered, opts.Port, opts.InstanceID, err
+}
+
+// extractProcessOptions removes process-level bridge, instance, and agent
+// selectors before legacy command parsers see them.
+func extractProcessOptions(args []string) ([]string, processBridgeOptions, error) {
 	filtered := make([]string, 0, len(args))
-	port := 0
-	instanceID := ""
+	var opts processBridgeOptions
 	endFlags := false
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
@@ -137,7 +154,7 @@ func extractBridgeOptions(args []string) ([]string, int, string, error) {
 		}
 		if arg == "--bridge-port" || arg == "-bridge-port" || arg == "--port" || arg == "-port" {
 			if i+1 >= len(args) {
-				return nil, 0, "", fmt.Errorf("cờ %s yêu cầu một giá trị", arg)
+				return nil, processBridgeOptions{}, fmt.Errorf("cờ %s yêu cầu một giá trị", arg)
 			}
 			i++
 			arg = args[i]
@@ -145,18 +162,34 @@ func extractBridgeOptions(args []string) ([]string, int, string, error) {
 			arg = strings.SplitN(arg, "=", 2)[1]
 		} else if arg == "--instance-id" || arg == "-instance-id" {
 			if i+1 >= len(args) {
-				return nil, 0, "", fmt.Errorf("cờ %s yêu cầu một giá trị", arg)
+				return nil, processBridgeOptions{}, fmt.Errorf("cờ %s yêu cầu một giá trị", arg)
 			}
 			i++
-			instanceID = strings.TrimSpace(args[i])
-			if instanceID == "" {
-				return nil, 0, "", fmt.Errorf("instance ID không được để trống")
+			opts.InstanceID = strings.TrimSpace(args[i])
+			if opts.InstanceID == "" {
+				return nil, processBridgeOptions{}, fmt.Errorf("instance ID không được để trống")
 			}
 			continue
 		} else if strings.HasPrefix(arg, "--instance-id=") || strings.HasPrefix(arg, "-instance-id=") {
-			instanceID = strings.TrimSpace(strings.SplitN(arg, "=", 2)[1])
-			if instanceID == "" {
-				return nil, 0, "", fmt.Errorf("instance ID không được để trống")
+			opts.InstanceID = strings.TrimSpace(strings.SplitN(arg, "=", 2)[1])
+			if opts.InstanceID == "" {
+				return nil, processBridgeOptions{}, fmt.Errorf("instance ID không được để trống")
+			}
+			continue
+		} else if arg == "--agent-id" || arg == "-agent-id" {
+			if i+1 >= len(args) {
+				return nil, processBridgeOptions{}, fmt.Errorf("cờ %s yêu cầu một giá trị", arg)
+			}
+			i++
+			opts.AgentID = strings.TrimSpace(args[i])
+			if opts.AgentID == "" {
+				return nil, processBridgeOptions{}, fmt.Errorf("agent ID không được để trống")
+			}
+			continue
+		} else if strings.HasPrefix(arg, "--agent-id=") || strings.HasPrefix(arg, "-agent-id=") {
+			opts.AgentID = strings.TrimSpace(strings.SplitN(arg, "=", 2)[1])
+			if opts.AgentID == "" {
+				return nil, processBridgeOptions{}, fmt.Errorf("agent ID không được để trống")
 			}
 			continue
 		} else {
@@ -165,11 +198,11 @@ func extractBridgeOptions(args []string) ([]string, int, string, error) {
 		}
 		parsed, err := strconv.Atoi(strings.TrimSpace(arg))
 		if err != nil || parsed < 1 || parsed > 65535 {
-			return nil, 0, "", fmt.Errorf("giá trị bridge port không hợp lệ: %s", arg)
+			return nil, processBridgeOptions{}, fmt.Errorf("giá trị bridge port không hợp lệ: %s", arg)
 		}
-		port = parsed
+		opts.Port = parsed
 	}
-	return filtered, port, instanceID, nil
+	return filtered, opts, nil
 }
 
 // newRootCommand builds the Cobra root command and registers every subcommand.
@@ -248,7 +281,7 @@ var legacyLongFlags = []string{
 	"max", "format", "mode", "o", "output", "clip", "text", "state", "timeout",
 	"wait", "sleep", "wait-ms", "sleep-ms", "wait-for", "wait-text", "ms",
 	"dx", "dy", "styles", "include-styles", "submit",
-	"action", "name", "network", "cpu", "theme", "filter", "method", "type", "bridge-port", "instance-id",
+	"action", "name", "network", "cpu", "theme", "filter", "method", "type", "bridge-port", "instance-id", "agent-id",
 	"limit", "categories", "enabled", "path", "force", "agy", "antigravity",
 	"gc", "port", "step", "step-id", "operation", "index", "title", "url", "steps",
 	"level", "load-timeout", "version", "json", "short", "all", "delay", "delay-ms", "repeat",

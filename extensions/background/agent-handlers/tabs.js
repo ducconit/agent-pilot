@@ -75,9 +75,9 @@ export const tabsHandlers = {
     }
   },
 
-  "tabs.getActive": async (client, _params, respond) => {
+  "tabs.getActive": async (client, params, respond) => {
     try {
-      const tabId = await client.getTargetTabId(null);
+      const tabId = await client.getTargetTabId(null, params?.agentId);
       if (!tabId) {
         return respond(null);
       }

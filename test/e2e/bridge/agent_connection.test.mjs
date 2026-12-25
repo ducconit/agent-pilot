@@ -4,7 +4,7 @@
  *
  * The bridge plumbing plus the page/lock/cursor assertions live here; the CDP,
  * background-tab, batch, secret-filter and feedback sections are extracted into
- * scripts/features/agent-*.mjs and run against a shared context object.
+ * test/e2e/features/agent-*.mjs and run against a shared context object.
  */
 
 import http from "node:http";

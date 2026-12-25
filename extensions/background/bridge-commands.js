@@ -24,7 +24,96 @@ import { captureTabScreenshot } from "./screenshot-service.js";
 import { executeBatchActions } from "./batch-executor.js";
 import { normalizeVia, resolvePoint } from "./batch-validation.js";
 
+const OWNERSHIP_STORAGE_KEY = "agentPilotTabOwnershipV1";
+
+function getSessionStorage() {
+  return globalThis.chrome?.storage?.session || null;
+}
+
 export const commandMethods = {
+  ensureOwnershipHydrated() {
+    if (this.ownershipHydrated) return Promise.resolve();
+    if (this.ownershipHydrationPromise) return this.ownershipHydrationPromise;
+    const area = getSessionStorage();
+    if (!area || typeof area.get !== "function") {
+      this.ownershipHydrated = true;
+      return Promise.resolve();
+    }
+    this.ownershipHydrationPromise = new Promise((resolve) => {
+      let settled = false;
+      const finish = (items) => {
+        if (settled) return;
+        settled = true;
+        try {
+          const data = items?.[OWNERSHIP_STORAGE_KEY];
+          if (data && typeof data === "object") {
+            if (!(this.tabOwners instanceof Map)) this.tabOwners = new Map();
+            if (!(this.agentLastTabIds instanceof Map)) this.agentLastTabIds = new Map();
+            if (Array.isArray(data.tabOwners)) {
+              for (const entry of data.tabOwners) {
+                if (!Array.isArray(entry) || entry.length !== 2) continue;
+                const tid = Number(entry[0]);
+                const aid = typeof entry[1] === "string" ? entry[1] : "";
+                if (Number.isInteger(tid) && tid > 0 && aid && !this.tabOwners.has(tid)) {
+                  this.tabOwners.set(tid, aid);
+                }
+              }
+            }
+            if (Array.isArray(data.agentLastTabIds)) {
+              for (const entry of data.agentLastTabIds) {
+                if (!Array.isArray(entry) || entry.length !== 2) continue;
+                const aid = typeof entry[0] === "string" ? entry[0] : "";
+                const tid = Number(entry[1]);
+                if (aid && Number.isInteger(tid) && tid > 0 && !this.agentLastTabIds.has(aid)) {
+                  this.agentLastTabIds.set(aid, tid);
+                }
+              }
+            }
+            const lastTid = Number(data.lastAgentTabId);
+            if (!this.lastAgentTabId && Number.isInteger(lastTid) && lastTid > 0) {
+              this.lastAgentTabId = lastTid;
+            }
+          }
+        } catch (err) {
+          console.debug("[AgentPilot] ownership hydration error", err);
+        }
+        this.ownershipHydrated = true;
+        resolve();
+      };
+      try {
+        const res = area.get(OWNERSHIP_STORAGE_KEY, (items) => finish(items));
+        if (res && typeof res.then === "function") {
+          res.then((items) => finish(items), () => finish(null));
+        }
+      } catch (_) {
+        finish(null);
+      }
+    }).finally(() => {
+      this.ownershipHydrationPromise = null;
+    });
+    return this.ownershipHydrationPromise;
+  },
+
+  persistOwnershipState() {
+    const area = getSessionStorage();
+    if (!area || typeof area.set !== "function") return;
+    try {
+      const payload = {
+        [OWNERSHIP_STORAGE_KEY]: {
+          tabOwners: this.tabOwners instanceof Map ? Array.from(this.tabOwners.entries()) : [],
+          agentLastTabIds: this.agentLastTabIds instanceof Map ? Array.from(this.agentLastTabIds.entries()) : [],
+          lastAgentTabId: this.lastAgentTabId || null
+        }
+      };
+      const res = area.set(payload, () => {});
+      if (res && typeof res.catch === "function") {
+        res.catch(() => {});
+      }
+    } catch (err) {
+      console.debug("[AgentPilot] ownership persist error", err);
+    }
+  },
+
   async getActiveTabId() {
     return await getActiveTabId();
   },
@@ -58,6 +147,7 @@ export const commandMethods = {
     } else {
       this.lastAgentTabId = tabId;
     }
+    this.persistOwnershipState();
   },
 
   clearAgentTab(tabId) {
@@ -75,6 +165,7 @@ export const commandMethods = {
         }
       }
     }
+    this.persistOwnershipState();
   },
 
   async getTargetTabId(requestedTabId, agentId = null, options = {}) {

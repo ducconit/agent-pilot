@@ -70,3 +70,21 @@ func TestInstanceIDOverridePrecedenceAndClear(t *testing.T) {
 		t.Fatalf("cleared instance ID = %q, want env-browser", got)
 	}
 }
+
+func TestAgentIDOverridePrecedenceAndClear(t *testing.T) {
+	t.Setenv(AgentIDEnvVar, "env-agent")
+	SetAgentIDOverride("")
+	t.Cleanup(func() { SetAgentIDOverride("") })
+
+	if got := DefaultAgentID(); got != "env-agent" {
+		t.Fatalf("environment agent ID = %q, want env-agent", got)
+	}
+	SetAgentIDOverride(" cli-agent ")
+	if got := DefaultAgentID(); got != "cli-agent" {
+		t.Fatalf("override agent ID = %q, want cli-agent", got)
+	}
+	SetAgentIDOverride("")
+	if got := DefaultAgentID(); got != "env-agent" {
+		t.Fatalf("cleared agent ID = %q, want env-agent", got)
+	}
+}

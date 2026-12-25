@@ -78,7 +78,7 @@ func dispatchLocalCommandWithContext(ctx context.Context, method string, params 
 			cloned["instanceId"] = client.ID
 		}
 	}
-	result, err := devtoolsHost.Call(method, cloned, time.Duration(DeriveCommandTimeout(method, cloned, 0))*time.Millisecond)
+	result, err := devtoolsHost.CallWithContext(ctx, method, cloned, time.Duration(DeriveCommandTimeout(method, cloned, 0))*time.Millisecond)
 	// File artifacts contain their original bytes; redact only the inline result.
 	return SanitizeData(result, atomic.LoadInt32(&secretFilterOn) == 1), err
 }

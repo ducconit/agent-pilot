@@ -576,3 +576,28 @@ func TestApplyInlineWaitAndNegativePositionalArgs(t *testing.T) {
 		t.Fatalf("unexpected webauthn flags: %#v", webauthnArgs.Flags)
 	}
 }
+
+func TestExtractProcessOptionsAgentID(t *testing.T) {
+	args, opts, err := extractProcessOptions([]string{"--agent-id", "agent-alpha", "--port=58766", "tabs"})
+	if err != nil {
+		t.Fatalf("extractProcessOptions failed: %v", err)
+	}
+	if opts.AgentID != "agent-alpha" || opts.Port != 58766 {
+		t.Fatalf("unexpected opts: %+v", opts)
+	}
+	if len(args) != 1 || args[0] != "tabs" {
+		t.Fatalf("filtered args = %#v", args)
+	}
+
+	args2, opts2, err := extractProcessOptions([]string{"-agent-id=agent-beta", "tabs"})
+	if err != nil {
+		t.Fatalf("extractProcessOptions single-dash failed: %v", err)
+	}
+	if opts2.AgentID != "agent-beta" || len(args2) != 1 {
+		t.Fatalf("unexpected single-dash result: opts=%+v args=%#v", opts2, args2)
+	}
+
+	if _, _, err := extractProcessOptions([]string{"--agent-id", "   "}); err == nil {
+		t.Fatal("expected empty --agent-id to fail")
+	}
+}

@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { Browsers } from "./browser.mjs";
 import { pageCommand, accessibilitySnapshot, inlineWait } from "./pages.mjs";
 import { runAudit, analyzeAudit } from "./audits.mjs";
-import { performanceTrace, analyzeInsight } from "./traces.mjs";
+import { performanceTrace, analyzeInsight, abortActiveTraceForKey } from "./traces.mjs";
 import { screencast, stopAllRecordings } from "./video.mjs";
 import { analyzeHeapSnapshot } from "./heap-analysis.mjs";
 import { createPwaAdapterFromBrowser } from "./pwa.mjs";
@@ -107,23 +107,142 @@ async function dispatch(method, params) {
   return result;
 }
 
-// Browser operations are serialized; protocol replies and events stay responsive
-// while a long audit runs. This also protects Chrome's global trace engine state.
-let queue = Promise.resolve();
+// Stateless/read-only operations bypass lane queues. Global trace operations
+// acquire "global:trace" before any per-tab lane (fixed lock order prevents deadlocks).
+// All other stateful operations serialize only within their tab/context/agent lane.
+const STATELESS_METHODS = new Set([
+  "devtools.runtime",
+  "memory.analyzeSnapshot",
+  "lighthouse.analyze",
+  "performance.analyzeInsight",
+  "contexts.list"
+]);
+const GLOBAL_TRACE_METHODS = new Set([
+  "lighthouse.audit",
+  "performance.trace"
+]);
+
+const lanes = new Map();
+const activeCommands = new Map();
+
+function withLane(laneKey, fn) {
+  const prev = lanes.get(laneKey) || Promise.resolve();
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const next = prev.catch(() => {}).then(() => gate);
+  lanes.set(laneKey, next);
+  return prev.catch(() => {}).then(fn).finally(() => {
+    if (lanes.get(laneKey) === next) lanes.delete(laneKey);
+    release();
+  });
+}
+
+function resolveLaneKey(params) {
+  if (params.tabId !== undefined && params.tabId !== null && params.tabId !== "") {
+    return `tab:${params.tabId}`;
+  }
+  if (params.contextId) {
+    return `ctx:${params.contextId}`;
+  }
+  if (params.isolatedContext) {
+    return `iso:${browsers.owner(params)}:${params.isolatedContext}`;
+  }
+  return `agent:${browsers.owner(params)}`;
+}
+
+function runInLanes(method, params, fn) {
+  if (STATELESS_METHODS.has(method)) return fn();
+  if (GLOBAL_TRACE_METHODS.has(method)) {
+    const hasTab = params.tabId !== undefined && params.tabId !== null && params.tabId !== "";
+    return withLane("global:trace", () => (hasTab ? withLane(`tab:${params.tabId}`, fn) : fn()));
+  }
+  return withLane(resolveLaneKey(params), fn);
+}
+
+function cleanupAbortedCommand(method, params) {
+  if (method === "performance.trace") {
+    const key = params.tabId !== undefined && params.tabId !== null && Number(params.tabId) > 0 && params.instanceId
+      ? `${params.instanceId}:${params.tabId}`
+      : (params.tabId !== undefined && params.tabId !== null ? String(params.tabId) : undefined);
+    abortActiveTraceForKey(key);
+  }
+  if (Number(params.tabId) > 0) {
+    browsers.resetRelay(params.instanceId, Number(params.tabId)).catch(() => {});
+  }
+}
+
+function handleCommand(message) {
+  const id = message.id;
+  const method = message.method;
+  const params = message.params || {};
+  const timeoutMs = Number(message.timeoutMs) > 0 ? Number(message.timeoutMs) : 0;
+
+  let settled = false;
+  let aborted = false;
+  let timeoutTimer = null;
+  let cancelReject = null;
+
+  const abortPromise = new Promise((_, reject) => {
+    cancelReject = reject;
+  });
+
+  const settle = (payload) => {
+    if (settled) return;
+    settled = true;
+    if (timeoutTimer) { clearTimeout(timeoutTimer); timeoutTimer = null; }
+    activeCommands.delete(id);
+    send(payload);
+  };
+
+  const cancelFn = (err) => {
+    if (aborted || settled) return;
+    aborted = true;
+    cleanupAbortedCommand(method, params);
+    const abortErr = err instanceof Error ? err : new Error(String(err || "DevTools command canceled"));
+    cancelReject(abortErr);
+    settle({ id, error: abortErr.message });
+  };
+
+  activeCommands.set(id, { cancelFn });
+
+  if (timeoutMs > 0) {
+    timeoutTimer = setTimeout(() => {
+      cancelFn(new Error(`DevTools command timed out: ${method}`));
+    }, timeoutMs);
+  }
+
+  runInLanes(method, params, () => {
+    if (aborted) return;
+    const dispatchPromise = dispatch(method, params);
+    // Prevent unhandledRejection if the losing dispatch rejects after abort/cancel.
+    dispatchPromise.catch(() => {});
+    return Promise.race([dispatchPromise, abortPromise]);
+  }).then(
+    result => settle({ id, result }),
+    error => settle({ id, error: error?.message || String(error) })
+  );
+}
+
 const input = readline.createInterface({ input: process.stdin });
 input.on("line", line => {
   let message;
   try { message = JSON.parse(line); } catch { return; }
+  if (message.kind === "ping") {
+    send({ kind: "pong", id: message.id });
+    return;
+  }
+  if (message.kind === "cancel") {
+    const active = activeCommands.get(message.id);
+    if (active) active.cancelFn(new Error("DevTools command canceled"));
+    return;
+  }
   if (message.kind === "extensionResponse") {
     const pending = extensionPending.get(message.id);
     if (pending) { clearTimeout(pending.timer); extensionPending.delete(message.id); if (message.error) pending.reject(new Error(message.error)); else pending.resolve(message.result); }
     return;
   }
   if (message.kind === "extensionEvent") { browsers.event(message.event); return; }
-  queue = queue.then(async () => {
-    try { send({ id: message.id, result: await dispatch(message.method, message.params || {}) }); }
-    catch (error) { send({ id: message.id, error: error.message }); }
-  });
+  handleCommand(message);
 });
 let shuttingDown = false;
 async function shutdown() {
