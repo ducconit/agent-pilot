@@ -65,6 +65,11 @@ var (
 	secretFilterOn int32 = 1 // default true
 )
 
+// IsSecretFilterEnabled reports whether secret redaction is currently active.
+func IsSecretFilterEnabled() bool {
+	return atomic.LoadInt32(&secretFilterOn) == 1
+}
+
 var provenanceKeys = [...]string{"extensionId", "extensionVersion", "extensionBuildId", "capabilities"}
 
 const remoteMetadataCacheTTL = 5 * time.Second

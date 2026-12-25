@@ -1,0 +1,470 @@
+// codemode_exec.go executes agent-supplied JavaScript inside a fresh Pure-Go
+// Sobek sandbox wired directly to the in-process Agent Pilot MCP dispatcher.
+
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/ducconit/agent-pilot/cli/bridge"
+	"github.com/ducconit/agent-pilot/cli/config"
+	"github.com/grafana/sobek"
+)
+
+const codeModeMaxCallStackSize = 128
+
+var errCodeModeTimeout = errors.New("code mode execution timed out")
+
+type codeModeToolRunner func(name string, args map[string]interface{}) (string, bool)
+
+type codeModeFailedCall struct {
+	Method string `json:"method"`
+	Tool   string `json:"tool"`
+	Error  string `json:"error"`
+}
+
+func executePilotCode(args map[string]interface{}) (string, bool) {
+	return runCodeModeScript(context.Background(), args, executeToolCall)
+}
+
+func parseOptionalBoundedInt(args map[string]interface{}, key string, def, minVal, maxVal int) (int, error) {
+	raw, exists := args[key]
+	if !exists || raw == nil {
+		return def, nil
+	}
+	var val int
+	switch v := raw.(type) {
+	case int:
+		val = v
+	case int64:
+		val = int(v)
+	case float64:
+		if math.IsNaN(v) || math.IsInf(v, 0) || math.Trunc(v) != v {
+			return 0, fmt.Errorf("parameter %q must be an integer", key)
+		}
+		val = int(v)
+	default:
+		return 0, fmt.Errorf("parameter %q must be an integer", key)
+	}
+	if val < minVal {
+		return 0, fmt.Errorf("parameter %q must be >= %d (got %d)", key, minVal, val)
+	}
+	if val > maxVal {
+		val = maxVal
+	}
+	return val, nil
+}
+
+func runCodeModeScript(parentCtx context.Context, args map[string]interface{}, runner codeModeToolRunner) (string, bool) {
+	start := time.Now()
+	code, ok := args["code"].(string)
+	if !ok || strings.TrimSpace(code) == "" {
+		return `Error: missing required parameter "code" for tool "pilot_execute"`, true
+	}
+	if len(code) > config.MaxCodeModeScriptBytes {
+		return fmt.Sprintf("Error: script exceeds maximum size (%d bytes > %d bytes)", len(code), config.MaxCodeModeScriptBytes), true
+	}
+
+	timeoutMs, err := parseOptionalBoundedInt(args, "timeoutMs", config.CodeModeDefaultTimeoutMs, config.CodeModeMinTimeoutMs, config.CodeModeMaxTimeoutMs)
+	if err != nil {
+		return fmt.Sprintf("Error: %v", err), true
+	}
+	maxCalls, err := parseOptionalBoundedInt(args, "maxCalls", config.CodeModeDefaultMaxCalls, 1, config.CodeModeMaxCalls)
+	if err != nil {
+		return fmt.Sprintf("Error: %v", err), true
+	}
+
+	ctx, cancel := context.WithTimeout(parentCtx, time.Duration(timeoutMs)*time.Millisecond)
+	defer cancel()
+
+	vm := sobek.New()
+	vm.SetMaxCallStackSize(codeModeMaxCallStackSize)
+
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		select {
+		case <-ctx.Done():
+			vm.Interrupt(errCodeModeTimeout)
+		case <-done:
+		}
+	}()
+
+	var (
+		logs           []string
+		logBytes       int
+		logsTruncated  bool
+		callsUsed      int
+		lastTabID      int
+		openedTabs     = make(map[int]struct{})
+		lastFailedCall *codeModeFailedCall
+	)
+
+	appendLog := func(level string, values []sobek.Value) {
+		if logsTruncated {
+			return
+		}
+		parts := make([]string, 0, len(values))
+		for _, val := range values {
+			parts = append(parts, formatJSLogValue(val))
+		}
+		line := strings.Join(parts, " ")
+		if level != "log" {
+			line = "[" + level + "] " + line
+		}
+		if len(logs) >= config.CodeModeMaxLogEntries || logBytes+len(line) > config.CodeModeMaxLogBytes {
+			logs = append(logs, "... [logs truncated]")
+			logsTruncated = true
+			return
+		}
+		logs = append(logs, line)
+		logBytes += len(line)
+	}
+
+	consoleObj := vm.NewObject()
+	_ = consoleObj.Set("log", func(call sobek.FunctionCall) sobek.Value {
+		appendLog("log", call.Arguments)
+		return sobek.Undefined()
+	})
+	_ = consoleObj.Set("warn", func(call sobek.FunctionCall) sobek.Value {
+		appendLog("warn", call.Arguments)
+		return sobek.Undefined()
+	})
+	_ = consoleObj.Set("error", func(call sobek.FunctionCall) sobek.Value {
+		appendLog("error", call.Arguments)
+		return sobek.Undefined()
+	})
+	_ = vm.Set("console", consoleObj)
+
+	invokeTool := func(entry *codeModeEntry, rawArg sobek.Value) sobek.Value {
+		if ctx.Err() != nil {
+			panic(vm.NewGoError(errCodeModeTimeout))
+		}
+		if callsUsed >= maxCalls {
+			panic(vm.NewGoError(fmt.Errorf("maxCalls limit exceeded (%d calls)", maxCalls)))
+		}
+		argMap, convErr := jsValueToArgMap(rawArg)
+		if convErr != nil {
+			panic(vm.NewTypeError("%s(%s): %v", entry.MethodName, entry.ToolName, convErr))
+		}
+		if valErr := validateUnderlyingToolArguments(entry.ToolName, argMap); valErr != nil {
+			lastFailedCall = &codeModeFailedCall{
+				Method: entry.MethodName,
+				Tool:   entry.ToolName,
+				Error:  valErr.Error(),
+			}
+			panic(vm.NewGoError(valErr))
+		}
+
+		callsUsed++
+		resText, isErr := runner(entry.ToolName, argMap)
+		if ctx.Err() != nil {
+			panic(vm.NewGoError(errCodeModeTimeout))
+		}
+		if isErr {
+			lastFailedCall = &codeModeFailedCall{
+				Method: entry.MethodName,
+				Tool:   entry.ToolName,
+				Error:  resText,
+			}
+			panic(vm.NewGoError(errors.New(resText)))
+		}
+
+		var parsed interface{}
+		if json.Unmarshal([]byte(resText), &parsed) == nil {
+			trackCodeModeTabs(entry.ToolName, argMap, parsed, openedTabs, &lastTabID)
+			return vm.ToValue(parsed)
+		}
+		trackCodeModeTabs(entry.ToolName, argMap, nil, openedTabs, &lastTabID)
+		return vm.ToValue(resText)
+	}
+
+	cat := codeModeCatalog()
+	pilotObj := vm.NewObject()
+	allMethods := make([]string, 0, len(cat.entries))
+	for i := range cat.entries {
+		entry := &cat.entries[i]
+		allMethods = append(allMethods, entry.MethodName)
+		_ = pilotObj.Set(entry.MethodName, func(call sobek.FunctionCall) sobek.Value {
+			var firstArg sobek.Value
+			if len(call.Arguments) > 0 {
+				firstArg = call.Arguments[0]
+			}
+			return invokeTool(entry, firstArg)
+		})
+	}
+	sort.Strings(allMethods)
+
+	_ = pilotObj.Set("call", func(call sobek.FunctionCall) sobek.Value {
+		if len(call.Arguments) == 0 || sobek.IsUndefined(call.Arguments[0]) || sobek.IsNull(call.Arguments[0]) {
+			panic(vm.NewTypeError("pilot.call(name, params?) requires a method or tool name"))
+		}
+		targetName := strings.TrimSpace(call.Arguments[0].String())
+		entry := cat.resolveEntry(targetName)
+		if entry == nil {
+			panic(vm.NewGoError(fmt.Errorf("unknown pilot method or tool: %s", targetName)))
+		}
+		var secondArg sobek.Value
+		if len(call.Arguments) > 1 {
+			secondArg = call.Arguments[1]
+		}
+		return invokeTool(entry, secondArg)
+	})
+
+	_ = pilotObj.Set("methods", func(call sobek.FunctionCall) sobek.Value {
+		return vm.ToValue(allMethods)
+	})
+
+	_ = pilotObj.Set("sleep", func(call sobek.FunctionCall) sobek.Value {
+		if len(call.Arguments) == 0 || sobek.IsUndefined(call.Arguments[0]) || sobek.IsNull(call.Arguments[0]) {
+			panic(vm.NewTypeError("pilot.sleep(ms) requires a non-negative number"))
+		}
+		ms := call.Arguments[0].ToFloat()
+		if math.IsNaN(ms) || math.IsInf(ms, 0) || ms < 0 {
+			panic(vm.NewTypeError("pilot.sleep(ms) requires a non-negative finite number"))
+		}
+		timer := time.NewTimer(time.Duration(ms) * time.Millisecond)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			panic(vm.NewGoError(errCodeModeTimeout))
+		case <-timer.C:
+		}
+		return sobek.Undefined()
+	})
+	_ = vm.Set("pilot", pilotObj)
+
+	wrapped := "(async () => {\n" + code + "\n})()"
+	val, runErr := vm.RunScript("pilot_execute.js", wrapped)
+
+	var (
+		okResult bool
+		result   interface{}
+		errMsg   string
+	)
+	if runErr != nil {
+		errMsg = formatSobekError(runErr, ctx.Err())
+	} else if promise, isPromise := exportPromise(val); isPromise {
+		switch promise.State() {
+		case sobek.PromiseStateFulfilled:
+			okResult = true
+			result = normalizeJSONValue(promise.Result().Export())
+		case sobek.PromiseStateRejected:
+			errMsg = formatRejectedPromiseReason(promise.Result(), ctx.Err())
+		case sobek.PromiseStatePending:
+			errMsg = "script returned a pending Promise; external async timers and unresolved Promises are not supported in Code Mode"
+		}
+	} else {
+		okResult = true
+		result = normalizeJSONValue(val.Export())
+	}
+
+	unclosed := make([]int, 0, len(openedTabs))
+	for id := range openedTabs {
+		unclosed = append(unclosed, id)
+	}
+	sort.Ints(unclosed)
+
+	envelope := map[string]interface{}{
+		"ok":             okResult,
+		"callsUsed":      callsUsed,
+		"durationMs":     time.Since(start).Milliseconds(),
+		"unclosedTabIds": unclosed,
+		"lastTabId":      lastTabID,
+	}
+	if okResult {
+		envelope["result"] = result
+	} else {
+		envelope["error"] = errMsg
+		if lastFailedCall != nil {
+			envelope["failedCall"] = map[string]interface{}{
+				"method": lastFailedCall.Method,
+				"tool":   lastFailedCall.Tool,
+				"error":  lastFailedCall.Error,
+			}
+		}
+	}
+	if len(logs) > 0 {
+		logItems := make([]interface{}, len(logs))
+		for i, line := range logs {
+			logItems[i] = line
+		}
+		envelope["logs"] = logItems
+	}
+
+	sanitized := bridge.SanitizeData(envelope, bridge.IsSecretFilterEnabled())
+	encoded, mErr := json.MarshalIndent(sanitized, "", "  ")
+	if mErr != nil {
+		return fmt.Sprintf("Error: failed to encode code mode result: %v", mErr), true
+	}
+	if len(encoded) > config.CodeModeMaxOutputBytes {
+		overflow := map[string]interface{}{
+			"ok":             false,
+			"error":          fmt.Sprintf("code mode output exceeded max size (%d bytes > %d bytes); filter or summarize results inside JavaScript before returning", len(encoded), config.CodeModeMaxOutputBytes),
+			"callsUsed":      callsUsed,
+			"durationMs":     time.Since(start).Milliseconds(),
+			"unclosedTabIds": unclosed,
+			"lastTabId":      lastTabID,
+		}
+		ovBytes, _ := json.MarshalIndent(overflow, "", "  ")
+		return string(ovBytes), true
+	}
+	return string(encoded), !okResult
+}
+
+func jsValueToArgMap(val sobek.Value) (map[string]interface{}, error) {
+	if val == nil || sobek.IsUndefined(val) || sobek.IsNull(val) {
+		return map[string]interface{}{}, nil
+	}
+	exported := val.Export()
+	if exported == nil {
+		return map[string]interface{}{}, nil
+	}
+	m, ok := exported.(map[string]interface{})
+	if !ok {
+		return nil, fmt.Errorf("expected params object, got %T", exported)
+	}
+	return m, nil
+}
+
+func exportPromise(val sobek.Value) (*sobek.Promise, bool) {
+	if val == nil || sobek.IsUndefined(val) || sobek.IsNull(val) {
+		return nil, false
+	}
+	p, ok := val.Export().(*sobek.Promise)
+	return p, ok
+}
+
+func formatJSLogValue(val sobek.Value) string {
+	if val == nil || sobek.IsUndefined(val) {
+		return "undefined"
+	}
+	if sobek.IsNull(val) {
+		return "null"
+	}
+	exported := val.Export()
+	if s, ok := exported.(string); ok {
+		return s
+	}
+	if b, err := json.Marshal(exported); err == nil {
+		return string(b)
+	}
+	return val.String()
+}
+
+func formatSobekError(err error, ctxErr error) string {
+	if ctxErr != nil || errors.Is(err, errCodeModeTimeout) {
+		return errCodeModeTimeout.Error()
+	}
+	var interrupted *sobek.InterruptedError
+	if errors.As(err, &interrupted) {
+		return fmt.Sprintf("execution interrupted: %v", interrupted.Value())
+	}
+	return err.Error()
+}
+
+func formatRejectedPromiseReason(reason sobek.Value, ctxErr error) string {
+	if ctxErr != nil {
+		return errCodeModeTimeout.Error()
+	}
+	if reason == nil || sobek.IsUndefined(reason) || sobek.IsNull(reason) {
+		return "script rejected with empty error"
+	}
+	if obj, ok := reason.(*sobek.Object); ok {
+		if msgVal := obj.Get("message"); msgVal != nil && !sobek.IsUndefined(msgVal) {
+			msg := msgVal.String()
+			if stackVal := obj.Get("stack"); stackVal != nil && !sobek.IsUndefined(stackVal) {
+				if stack := strings.TrimSpace(stackVal.String()); stack != "" && !strings.Contains(stack, msg) {
+					return msg + "\n" + stack
+				}
+			}
+			return msg
+		}
+	}
+	return formatJSLogValue(reason)
+}
+
+func normalizeJSONValue(val interface{}) interface{} {
+	if val == nil {
+		return nil
+	}
+	b, err := json.Marshal(val)
+	if err != nil {
+		return fmt.Sprintf("%v", val)
+	}
+	var normalized interface{}
+	if err := json.Unmarshal(b, &normalized); err != nil {
+		return fmt.Sprintf("%v", val)
+	}
+	return normalized
+}
+
+func trackCodeModeTabs(toolName string, args map[string]interface{}, parsed interface{}, opened map[int]struct{}, lastTabID *int) {
+	switch toolName {
+	case "browser_open_tab":
+		if resMap, ok := parsed.(map[string]interface{}); ok {
+			tid := extractPositiveInt(resMap["id"])
+			if tid == 0 {
+				tid = extractPositiveInt(resMap["tabId"])
+			}
+			if tid > 0 {
+				opened[tid] = struct{}{}
+				*lastTabID = tid
+			}
+		}
+	case "browser_close_tab":
+		cid := extractPositiveInt(args["tabId"])
+		if resMap, ok := parsed.(map[string]interface{}); ok {
+			if rc := extractPositiveInt(resMap["closedTabId"]); rc > 0 {
+				cid = rc
+			} else if rt := extractPositiveInt(resMap["tabId"]); rt > 0 {
+				cid = rt
+			}
+		}
+		if cid > 0 {
+			delete(opened, cid)
+			if *lastTabID == cid {
+				*lastTabID = 0
+			}
+		}
+	case "browser_run_actions":
+		resMap, ok := parsed.(map[string]interface{})
+		if !ok {
+			return
+		}
+		steps, ok := resMap["results"].([]interface{})
+		if !ok {
+			return
+		}
+		for _, rawStep := range steps {
+			stepMap, ok := rawStep.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			stepAction, _ := stepMap["action"].(string)
+			if stepAction == "" {
+				stepAction, _ = stepMap["type"].(string)
+			}
+			stepAction = strings.ToLower(strings.TrimSpace(stepAction))
+			if tid := extractPositiveInt(stepMap["tabId"]); tid > 0 {
+				*lastTabID = tid
+				if stepAction == "open" || stepAction == "open_tab" {
+					opened[tid] = struct{}{}
+				}
+			}
+			if cid := extractPositiveInt(stepMap["closedTabId"]); cid > 0 {
+				delete(opened, cid)
+				if *lastTabID == cid {
+					*lastTabID = 0
+				}
+			}
+		}
+	}
+}

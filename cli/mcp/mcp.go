@@ -35,6 +35,57 @@ import (
 // partial JSON-RPC lines.
 var mcpWriteMu sync.Mutex
 var mcpBridgePort atomic.Int64
+var mcpMode atomic.Int32 // 0 = classic, 1 = code
+
+// Mode selects the tool surface exposed by the MCP stdio server.
+type Mode string
+
+const (
+	ModeClassic Mode = "classic"
+	ModeCode    Mode = "code"
+)
+
+// ServerOptions configures the MCP stdio server process.
+type ServerOptions struct {
+	Port int
+	Mode Mode
+}
+
+// ParseMode parses an MCP server mode string ("" defaults to ModeClassic).
+func ParseMode(raw string) (Mode, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", string(ModeClassic):
+		return ModeClassic, nil
+	case string(ModeCode):
+		return ModeCode, nil
+	default:
+		return "", fmt.Errorf("invalid MCP mode %q (supported: classic, code)", raw)
+	}
+}
+
+// SetMode switches the active MCP tool surface for this process.
+func SetMode(mode Mode) {
+	if mode == ModeCode {
+		mcpMode.Store(1)
+		return
+	}
+	mcpMode.Store(0)
+}
+
+// CurrentMode returns the active MCP tool surface for this process.
+func CurrentMode() Mode {
+	if mcpMode.Load() == 1 {
+		return ModeCode
+	}
+	return ModeClassic
+}
+
+func activeTools() []ToolInfo {
+	if CurrentMode() == ModeCode {
+		return codeModeTools
+	}
+	return mcpTools
+}
 
 type JSONRPCRequest struct {
 	JSONRPC string                 `json:"jsonrpc"`
@@ -72,7 +123,25 @@ func RunMCPServer(ports ...int) {
 	if len(ports) > 0 && ports[0] > 0 {
 		port = ports[0]
 	}
+	RunMCPServerWithOptions(ServerOptions{Port: port})
+}
+
+func RunMCPServerWithOptions(opts ServerOptions) {
+	port := opts.Port
+	if port <= 0 {
+		port = config.DefaultBridgePort()
+	}
+	mode := opts.Mode
+	if mode == "" {
+		parsed, err := ParseMode(config.DefaultMCPMode())
+		if err != nil {
+			log.Printf("[MCP] %v; falling back to %q", err, ModeClassic)
+			parsed = ModeClassic
+		}
+		mode = parsed
+	}
 	SetBridgePort(port)
+	SetMode(mode)
 	// Automatically ensure bridge server is listening only when no master bridge
 	// already owns the selected port. MCP commonly runs beside a long-lived
 	// bridge; probing first avoids a misleading EADDRINUSE log on every startup.
@@ -167,17 +236,24 @@ func readMCPLine(reader *bufio.Reader) ([]byte, bool, error) {
 	}
 }
 
-func findTool(name string) *ToolInfo {
-	for i := range mcpTools {
-		if mcpTools[i].Name == name {
-			return &mcpTools[i]
+func findToolIn(list []ToolInfo, name string) *ToolInfo {
+	for i := range list {
+		if list[i].Name == name {
+			return &list[i]
 		}
 	}
 	return nil
 }
 
-func validateToolArguments(name string, args map[string]interface{}) error {
-	tool := findTool(name)
+func findTool(name string) *ToolInfo {
+	return findToolIn(activeTools(), name)
+}
+
+func findUnderlyingTool(name string) *ToolInfo {
+	return findToolIn(mcpTools, name)
+}
+
+func validateArgsAgainstTool(tool *ToolInfo, name string, args map[string]interface{}) error {
 	if tool == nil {
 		return fmt.Errorf("unknown tool: %s", name)
 	}
@@ -198,6 +274,14 @@ func validateToolArguments(name string, args map[string]interface{}) error {
 		}
 	}
 	return nil
+}
+
+func validateToolArguments(name string, args map[string]interface{}) error {
+	return validateArgsAgainstTool(findTool(name), name, args)
+}
+
+func validateUnderlyingToolArguments(name string, args map[string]interface{}) error {
+	return validateArgsAgainstTool(findUnderlyingTool(name), name, args)
 }
 
 func handleMCPRequest(req *JSONRPCRequest) {
@@ -230,7 +314,7 @@ func handleMCPRequest(req *JSONRPCRequest) {
 
 	case "tools/list":
 		sendMCPResponse(req.ID, map[string]interface{}{
-			"tools": mcpTools,
+			"tools": activeTools(),
 			"_meta": bridge.BridgeMetadata(mcpSessionInstance(), BridgePort()),
 		}, nil)
 
@@ -255,7 +339,21 @@ func handleMCPRequest(req *JSONRPCRequest) {
 			return
 		}
 
-		resText, isErr := executeToolCall(toolName, args)
+		var resText string
+		var isErr bool
+		if CurrentMode() == ModeCode {
+			switch toolName {
+			case "pilot_search":
+				resText, isErr = executePilotSearch(args)
+			case "pilot_execute":
+				resText, isErr = executePilotCode(args)
+			default:
+				resText = fmt.Sprintf("Error: unknown tool: %s", toolName)
+				isErr = true
+			}
+		} else {
+			resText, isErr = executeToolCall(toolName, args)
+		}
 		sendMCPResponse(req.ID, map[string]interface{}{
 			"content": []map[string]interface{}{
 				{

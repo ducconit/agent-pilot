@@ -35,6 +35,7 @@ const (
 	InstanceIDEnvVar = "AGENT_PILOT_INSTANCE_ID"
 	AgentIDEnvVar    = "AGENT_PILOT_AGENT_ID"
 	AgentNameEnvVar  = "AGENT_PILOT_AGENT_NAME"
+	MCPModeEnvVar    = "AGENT_PILOT_MCP_MODE"
 	APIKeyHeader     = "X-Agent-Pilot-Key"
 	APITokenScheme   = "Bearer"
 	WSAuthTimeout    = 5 * time.Second
@@ -58,6 +59,17 @@ const (
 	MaxFeedbackBodyBytes = 50 * 1024 * 1024 // feedback.save accepts inline base64 screenshots
 	MaxForwardBody       = 50 * 1024 * 1024 // response forwarded from a master bridge (matches WSReadLimitBytes)
 	MaxMCPLineBytes      = 8 * 1024 * 1024  // single stdio JSON-RPC message
+
+	// --- MCP Code Mode limits -----------------------------------------------
+	MaxCodeModeScriptBytes   = 256 * 1024
+	CodeModeDefaultTimeoutMs = 60000
+	CodeModeMinTimeoutMs     = 100
+	CodeModeMaxTimeoutMs     = 300000
+	CodeModeDefaultMaxCalls  = 50
+	CodeModeMaxCalls         = 200
+	CodeModeMaxLogEntries    = 200
+	CodeModeMaxLogBytes      = 64 * 1024
+	CodeModeMaxOutputBytes   = 512 * 1024
 
 	// --- Command dispatch timing --------------------------------------------
 	// DefaultCommandTimeoutMs applies when a command has no explicit timeout.
@@ -229,4 +241,13 @@ func SetAgentNameOverride(name string) {
 	agentNameOverride.Lock()
 	agentNameOverride.value = strings.TrimSpace(name)
 	agentNameOverride.Unlock()
+}
+
+// DefaultMCPMode resolves the default MCP server mode from AGENT_PILOT_MCP_MODE,
+// falling back to "classic" when unset.
+func DefaultMCPMode() string {
+	if mode := strings.ToLower(strings.TrimSpace(os.Getenv(MCPModeEnvVar))); mode != "" {
+		return mode
+	}
+	return "classic"
 }

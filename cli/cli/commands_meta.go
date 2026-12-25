@@ -27,13 +27,43 @@ import (
 	"github.com/ducconit/agent-pilot/cli/version"
 )
 
+// resolveMCPMode parses --mode (falling back to AGENT_PILOT_MCP_MODE / classic)
+// and rejects unexpected positional arguments.
+func resolveMCPMode(args []string) (mcp.Mode, error) {
+	cmdArgs, parseErr := parseCmdArgs(args, []FlagDef{{Name: "mode"}})
+	if parseErr != nil {
+		return "", fmt.Errorf("❌ Tham số mcp không hợp lệ: %v", parseErr)
+	}
+	if len(cmdArgs.Positional) > 0 {
+		return "", fmt.Errorf("❌ Tham số không hợp lệ cho lệnh mcp: %s (sử dụng: agent-pilot mcp [--mode classic|code])", cmdArgs.Positional[0])
+	}
+	rawMode := strings.TrimSpace(cmdArgs.String("mode", ""))
+	if rawMode == "" {
+		rawMode = config.DefaultMCPMode()
+	}
+	mode, err := mcp.ParseMode(rawMode)
+	if err != nil {
+		return "", fmt.Errorf("❌ Chế độ MCP không hợp lệ %q (hỗ trợ: classic, code)", rawMode)
+	}
+	return mode, nil
+}
+
 // newMCPCommand launches the stdio MCP server. The root command also defaults to
 // this when the CLI is invoked with no subcommand over a pipe.
 func newMCPCommand() *cobra.Command {
-	return newLeafCommand("mcp", nil, func(args []string) error {
-		mcp.RunMCPServer(config.DefaultBridgePort())
+	cmd := newLeafCommand("mcp", nil, func(args []string) error {
+		mode, err := resolveMCPMode(args)
+		if err != nil {
+			return err
+		}
+		mcp.RunMCPServerWithOptions(mcp.ServerOptions{
+			Port: config.DefaultBridgePort(),
+			Mode: mode,
+		})
 		return nil
 	})
+	cmd.Flags().String("mode", "classic", "MCP server mode: classic (68 tools) or code (2 sandboxed tools: pilot_search, pilot_execute)")
+	return cmd
 }
 
 func newServerCommand() *cobra.Command {

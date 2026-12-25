@@ -20,7 +20,7 @@ SỬ DỤNG:
   agent-pilot [lệnh] [tùy chọn]
 
 CÁC LỆNH HỖ TRỢ:
-  mcp                           Khởi chạy MCP Server (stdio JSON-RPC) cho AI Agent (Mặc định)
+  mcp [--mode classic|code]     Khởi chạy MCP Server (stdio JSON-RPC) cho AI Agent (Mặc định: classic)
   server [--port 58765]         Khởi chạy Bridge Server nền lắng nghe kết nối từ Extension
   service <action>              Quản lý service chạy ngầm (install, uninstall, start, stop, restart, status)
   skill install [tùy chọn]      Cài skill agent-pilot vào thư mục skills (~/.agents/skills)

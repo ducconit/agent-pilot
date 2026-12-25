@@ -1,0 +1,55 @@
+// codemode_tools.go defines the compact 2-tool surface advertised when the
+// MCP server runs in Code Mode (`agent-pilot mcp --mode code`).
+
+package mcp
+
+var codeModeTools = []ToolInfo{
+	{
+		Name:        "pilot_search",
+		Description: "Discover Agent Pilot JavaScript SDK methods available on `pilot.*` inside `pilot_execute`. Call with no arguments for a compact index grouped by category, or filter by `query`, `category`, or exact `names` to inspect TypeScript-style signatures and parameters.",
+		InputSchema: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"query": map[string]interface{}{
+					"type":        "string",
+					"description": "Case-insensitive keyword matched against method name, MCP tool name, category, description, and parameter names.",
+				},
+				"category": map[string]interface{}{
+					"type":        "string",
+					"description": "Optional category filter (tabs, interaction, observation, devtools, network, performance, memory, emulation, recorder, extensions, session, feedback, protocols).",
+				},
+				"names": map[string]interface{}{
+					"type":        "array",
+					"items":       map[string]interface{}{"type": "string"},
+					"description": "Exact SDK method names (e.g. 'openTab') or MCP tool names (e.g. 'browser_open_tab') to return detailed parameter docs for.",
+				},
+				"limit": map[string]interface{}{
+					"type":        "integer",
+					"description": "Maximum number of matching entries to return (default: 20, max: 68).",
+				},
+			},
+		},
+	},
+	{
+		Name:        "pilot_execute",
+		Description: "Run sandboxed JavaScript (Pure Go, no Node.js) with the `pilot` SDK and `console.log`/`warn`/`error`. Supports loops, conditionals, filtering, `try/catch`, top-level `return`, and both sync (`pilot.openTab(...)`) and `await` syntax. No `fs`, `net`, `fetch`, `process`, or `require`. Always close tabs you open (prefer `try { ... } finally { pilot.closeTab({ tabId }); }`). Use `pilot_search` first to confirm method signatures.",
+		InputSchema: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"code": map[string]interface{}{
+					"type":        "string",
+					"description": "JavaScript body executed inside `(async () => { <code> })()`. Example: `const tab = pilot.openTab({ url: 'http://127.0.0.1:3000' }); try { return pilot.snapshot({ tabId: tab.id }); } finally { pilot.closeTab({ tabId: tab.id }); }`.",
+				},
+				"timeoutMs": map[string]interface{}{
+					"type":        "integer",
+					"description": "Execution timeout in milliseconds (default: 60000, min: 100, max: 300000).",
+				},
+				"maxCalls": map[string]interface{}{
+					"type":        "integer",
+					"description": "Maximum number of `pilot.*` tool calls allowed in this script (default: 50, max: 200).",
+				},
+			},
+			"required": []string{"code"},
+		},
+	},
+}
