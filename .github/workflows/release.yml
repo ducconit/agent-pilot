@@ -135,7 +135,14 @@ jobs:
 
           ---
 
-          ### 🚀 Hướng Dẫn Cài Đặt Nhanh (từ bundle)
+          ### 🚀 Hướng Dẫn Cài Đặt Nhanh (1 lệnh, tự nhận diện OS)
+
+          ```bash
+          # Tự nhận diện Linux / macOS / Windows, tải release, kiểm tra SHA-256, cài CLI + service + skill:
+          npx -y github:ducconit/agent-pilot install
+          ```
+
+          **Hoặc cài thủ công từ bundle:**
 
           **1. Chrome Extension**
           1. Giải nén gói bundle của hệ điều hành bạn đang dùng.
@@ -160,7 +167,7 @@ jobs:
 
           ---
 
-          ### 🤖 Cấu Hình MCP Server Cho AI Coding Assistant
+          ### 🤖 Cấu Hình MCP Server Cho AI Coding Assistant (Khuyên Dùng: Code Mode)
 
           Thêm vào file cấu hình MCP của agent (Antigravity `~/.gemini/config/mcp_config.json`,
           Claude Desktop, Cursor, Codex, OpenCode…):
@@ -168,10 +175,15 @@ jobs:
           ```json
           {
             "mcpServers": {
-              "agent-pilot": { "command": "agent-pilot", "args": ["mcp"] }
+              "agent-pilot": {
+                "command": "agent-pilot",
+                "args": ["mcp", "--mode", "code"],
+                "env": { "AGENT_PILOT_PORT": "58765" }
+              }
             }
           }
           ```
+          *(Bỏ `"--mode", "code"` nếu cần Classic Mode đầy đủ 68 tool `browser_*`.)*
 
           ---
 
@@ -180,7 +192,7 @@ jobs:
           agent-pilot open "https://github.com" --active
           agent-pilot click "#login-button"
           agent-pilot type "#username" "testuser" --enter
-          agent-pilot screenshot -o page.png --mode visible
+          agent-pilot screenshot -o page.webp --mode visible
           agent-pilot inspect "#target-box"
           agent-pilot tabs
           agent-pilot batch flow.json
@@ -190,14 +202,12 @@ jobs:
           ---
 
           ### ✨ Tính Năng Nổi Bật
-          - **48 công cụ MCP chuẩn hóa**: quản lý tab, click chuột ảo neon, gõ phím human-like, soi DOM,
-            chụp ảnh màn hình, batch actions, đọc DevTools (Console/Network/Performance) qua CDP, tích hợp sẵn Inline Wait (`waitMs`/`waitForSelector`/`waitForText`) ngay trong lệnh.
-          - **Động cơ Batch Engine (`browser_run_actions`)**: gom chuỗi kịch bản đa bước trong 1 tool call,
-            tiết kiệm >80% token.
+          - **Pure-Go MCP Code Mode (`--mode code`)**: sandbox `grafana/sobek` (không cần Node.js) chỉ expose 2 tool (`pilot_search`, `pilot_execute`), **giảm 96.9%** dung lượng `tools/list` schema, `maxCalls` mặc định `150` (trần `500`), hỗ trợ vòng lặp/lọc dữ liệu/`try-catch`/`finally`.
+          - **68 công cụ MCP chuẩn hóa**: quản lý tab, click chuột ảo neon, gõ phím human-like, soi DOM,
+            chụp ảnh chú thích (`png`/`jpeg`/`webp` + Set-of-Marks), batch actions, DevTools (Console/Network/Performance/Lighthouse/Heap/MP4 screencast) qua CDP.
           - **Visual UI Feedback Studio**: khoanh vùng ghim lỗi trực quan, 3 kênh giao tiếp
             (Live Push A, Persistent Inbox B, Clipboard Prompt C).
-          - **Bảo mật Secret Redaction**: tự động che 12 nhóm khóa bí mật (API Key, Private Key, JWT,
-            Bearer token, header Authorization/Cookie…) trước khi gửi cho LLM.
+          - **Bảo mật Secret Redaction**: tự động che 13 mẫu Regex và 23 khóa thuộc tính nhạy cảm trước khi gửi cho LLM.
           - **Bridge cục bộ an toàn**: chỉ lắng nghe `127.0.0.1:58765` (đổi bằng `AGENT_PILOT_PORT`).
           BODY_EOF
           sed -i "s/\$VERSION/$VERSION/g" dist/release_body.md

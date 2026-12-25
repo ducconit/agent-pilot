@@ -13,6 +13,14 @@ Toàn bộ kiến trúc, mã nguồn Go CLI, script Chrome Extension MV3 và MCP
 
 ## 1. Cài Đặt & Thiết Lập Môi Trường
 
+### ⚡ 1 Lệnh Cài Đặt Tự Động (Tự Nhận Diện OS)
+
+```bash
+npx -y github:ducconit/agent-pilot install
+```
+
+Không phụ thuộc npm dependency — tự nhận diện `linux-x64` / `darwin-arm64` / `win32-x64`, kiểm tra SHA-256, cài binary + dịch vụ nền + skill và in đường dẫn `extensions/` kèm cấu hình MCP Code Mode.
+
 ### 🤖 1 Prompt Tự Cài Đặt Bằng AI Agent (MCP Code Mode — Khuyên Dùng)
 
 Copy đúng prompt theo hệ điều hành của bạn gửi cho AI coding agent (**Google Antigravity**, **Claude Code**, **Cursor**, **Windsurf**, **Codex** — hỗ trợ tốt cả tiếng Việt lẫn đa ngôn ngữ):

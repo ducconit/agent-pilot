@@ -66,6 +66,14 @@ It provides **effortless, token-efficient browser control**, empowering AI codin
 
 ## 🚀 Quick Start & Installation
 
+### ⚡ 1-Command Cross-Platform Install (Auto-Detects OS)
+
+```bash
+npx -y github:ducconit/agent-pilot install
+```
+
+Zero npm dependencies. Downloads the matching GitHub Release bundle (`linux-x64`, `darwin-arm64`, `win32-x64`), verifies SHA-256 against `checksums.txt`, strips macOS quarantine, installs the native binary to `PATH`, starts the background service, installs the skill, and prints the `extensions/` path + MCP Code Mode config.
+
 ### 🤖 1-Prompt Auto-Install via AI Agent (MCP Code Mode — Recommended)
 
 Copy the prompt matching your OS into any multilingual AI coding agent (**Google Antigravity**, **Claude Code**, **Cursor**, **Windsurf**, **Codex**). The agent will automatically install Agent Pilot, start the bridge daemon, install the skill, and configure **MCP Code Mode (`--mode code`)**:

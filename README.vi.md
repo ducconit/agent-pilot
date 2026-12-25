@@ -66,6 +66,14 @@ Dự án giúp các AI Coding Agent và kỹ sư QA/QC **điều khiển trình 
 
 ## 🚀 Cài Đặt & Khởi Động Nhanh
 
+### ⚡ 1 Lệnh Cài Đặt Tự Động (Tự Nhận Diện OS)
+
+```bash
+npx -y github:ducconit/agent-pilot install
+```
+
+Không cài thêm bất kỳ npm dependency nào. Tự nhận diện OS (`linux-x64`, `darwin-arm64`, `win32-x64`), tải đúng bản GitHub Release, kiểm tra SHA-256 qua `checksums.txt`, tự gỡ Gatekeeper trên macOS, cài binary vào `PATH`, bật dịch vụ nền, cài skill và in đường dẫn `extensions/` + cấu hình MCP Code Mode.
+
 ### 🤖 1 Prompt Tự Cài Đặt Bằng AI Agent (MCP Code Mode — Khuyên Dùng)
 
 Copy đúng prompt theo hệ điều hành của bạn gửi cho AI coding agent (**Google Antigravity**, **Claude Code**, **Cursor**, **Windsurf**, **Codex** — hỗ trợ tốt cả tiếng Việt lẫn đa ngôn ngữ). Agent sẽ tự tải, cài dịch vụ nền, cài skill và cấu hình sẵn **MCP Code Mode (`--mode code`)**:

@@ -13,6 +13,14 @@ All architecture, Go CLI binaries, Chrome MV3 extension scripts, and MCP tooling
 
 ## 1. Installation & Environment Setup
 
+### ⚡ 1-Command Cross-Platform Install (Auto-Detects OS)
+
+```bash
+npx -y github:ducconit/agent-pilot install
+```
+
+Zero npm dependencies — detects `linux-x64` / `darwin-arm64` / `win32-x64`, verifies SHA-256, installs the native binary + background daemon + skill, and prints the `extensions/` path and MCP Code Mode snippet.
+
 ### 🤖 1-Prompt Auto-Install via AI Agent (MCP Code Mode — Recommended)
 
 Copy the prompt matching your OS into any multilingual AI coding agent (**Google Antigravity**, **Claude Code**, **Cursor**, **Windsurf**, **Codex**):

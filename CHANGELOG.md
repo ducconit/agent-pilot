@@ -7,15 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased]
+## [1.5.0] - 2026-12-25
 
 ### 🌟 Added
+- **Zero-Dependency `npx -y github:ducconit/agent-pilot install` Launcher (`bin/agent-pilot.mjs`)**:
+  - Auto-detects OS/arch (`linux-x64`, `darwin-arm64`, `win32-x64`), downloads the matching GitHub Release bundle + `checksums.txt`, verifies SHA-256, extracts with a pure-Node Zip-Slip-safe extractor, strips macOS quarantine, installs the native binary into `PATH`, starts the background daemon, and installs the skill.
+  - Also supports direct passthrough (`npx -y github:ducconit/agent-pilot mcp --mode code`) while keeping `stdout` strictly clean for JSON-RPC.
 - **Pure-Go MCP Code Mode (`--mode code` / `AGENT_PILOT_MCP_MODE=code`)**:
   - Embedded `github.com/grafana/sobek` Pure-Go JavaScript engine (zero Node.js, zero CGo) exposing just 2 compact MCP tools — `pilot_search` and `pilot_execute` — cutting `tools/list` minified payload from `67,620 B` (~16,905 tokens) to `2,077 B` (~519 tokens, **-96.9%**).
   - Auto-derived SDK catalog (`cli/mcp/codemode_catalog.go`) built directly from the authoritative `mcpTools` registry (68 unique `pilot.<camelCase>` methods, zero schema drift) with category index, keyword search, and exact-name TypeScript-style docs.
   - Hardened per-execution sandbox (`cli/mcp/codemode_exec.go`): fresh VM per run, zero host OS/FS/network globals (`pilot.*` + bounded `console` only), `SetMaxCallStackSize(128)`, hard `vm.Interrupt` timeout (`100ms–300s`, default `60s`), call-quota cap (`maxCalls`, default `150`, max `500`), script/log/output byte caps, `pilot.sleep(ms)` interruptible wait, `pilot.call(name, params?)`, `pilot.methods()`, `unclosedTabIds` + `failedCall` tracking, and `bridge.SanitizeData` redaction on the response envelope.
   - Supports both synchronous (`pilot.openTab(...)`) and `await` syntax inside `(async () => { ... })()`.
-  - Added unit and multi-agent race tests (`cli/mcp/codemode_test.go`, `cli/cli/mcp_mode_test.go`), updated skill references, and added 5 copy-paste patterns in `skills/agent-pilot/examples/codemode-examples.js`.
+  - Added unit and multi-agent race tests (`cli/mcp/codemode_test.go`, `cli/cli/mcp_mode_test.go`), updated skill references, and added 6 copy-paste patterns in `skills/agent-pilot/examples/codemode-examples.js` (including Playwright `.spec.ts` export via Recorder).
+- **Standard `llms.txt` & `llms-full.txt` Generation**:
+  - Added zero-dependency `scripts/generate_llms_txt.mjs` wired into `npm run docs:build` to emit `llms.txt`, `llms-full.txt`, `vi/llms.txt`, `vi/llms-full.txt`, and clean `.md` mirrors on GitHub Pages.
+  - Added 3 OS-specific 1-prompt AI agent auto-install recipes (Linux, macOS, Windows) recommending MCP Code Mode across EN/VI docs.
+
+### 🛠️ Fixed
+- **Screenshot Format Auto-Inference & Isolated Context Support**: `devtools/pages.mjs` and `devtools/artifacts.mjs` now support `png`, `jpeg`, and `webp` (including `.jpg`/`.jpeg` aliases) and auto-infer format from the output file extension in both the DevTools runtime and Chrome extension (`extensions/background/screenshot-service.js`).
+- **CDP Background-Tab Resilience**: Auto-evicts stale `attachedTabs` on `not attached` / `no debugger` errors and retries; adds safe `captureVisibleTab` activate-and-restore fallback when a third-party extension iframe blocks CDP on unfocused windows (plus opt-in `bringToFront: true` / `--bring-to-front`).
+
+### 🔄 Changed
+- Moved build-only packages (`lighthouse`, `puppeteer-core`, `ws`) to `devDependencies` so `npx -y github:ducconit/agent-pilot install` installs with zero runtime npm dependencies.
 
 ---
 

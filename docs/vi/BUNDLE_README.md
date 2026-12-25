@@ -14,6 +14,12 @@ Mỗi gói phát hành (Release Bundle) của **Agent Pilot** được đóng g�
 
 ## 🤖 1 Prompt Tự Cài Đặt Bằng AI Agent (MCP Code Mode — Khuyên Dùng)
 
+Hoặc chạy trực tiếp trình cài đặt tự động đa nền tảng từ GitHub (không cần npm dependency):
+
+```bash
+npx -y github:ducconit/agent-pilot install
+```
+
 Copy đúng prompt theo hệ điều hành của bạn gửi cho AI coding agent (**Google Antigravity**, **Claude Code**, **Cursor**, **Windsurf**, **Codex** — hỗ trợ tốt cả tiếng Việt lẫn đa ngôn ngữ):
 
 **🐧 Linux / Ubuntu (`linux-amd64`):**
