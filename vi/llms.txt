@@ -1,6 +1,6 @@
 # Agent Pilot (Tiếng Việt)
 
-> Cầu nối điều khiển trình duyệt cục bộ (v1.4.0) cho AI Agent trên một cổng chung (58765). Hỗ trợ Skills + Go CLI độc lập và stdio MCP — **khuyến nghị dùng Pure-Go MCP Code Mode (`agent-pilot mcp --mode code`)** (2 tool trong sandbox, giảm 96.9% schema, không cần Node.js).
+> Cầu nối điều khiển trình duyệt cục bộ (v1.5.0) cho AI Agent trên một cổng chung (58765). Hỗ trợ Skills + Go CLI độc lập và stdio MCP — **khuyến nghị dùng Pure-Go MCP Code Mode (`agent-pilot mcp --mode code`)** (2 tool trong sandbox, giảm 96.9% schema, không cần Node.js).
 
 Thông tin quan trọng cho AI Agent:
 - Cấu hình MCP khuyên dùng: `"command": "agent-pilot", "args": ["mcp", "--mode", "code"]` (hoặc `AGENT_PILOT_MCP_MODE=code`).

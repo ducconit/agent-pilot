@@ -1,6 +1,6 @@
-# Agent Pilot — Full Documentation (v1.4.0)
+# Agent Pilot — Full Documentation (v1.5.0)
 
-> Local browser automation bridge (v1.4.0) for AI agents over a single shared port (58765). Supports Skills + standalone Go CLI and stdio MCP — **Pure-Go MCP Code Mode (`agent-pilot mcp --mode code`) is recommended** (2 sandboxed tools, 96.9% smaller schema, zero Node.js required).
+> Local browser automation bridge (v1.5.0) for AI agents over a single shared port (58765). Supports Skills + standalone Go CLI and stdio MCP — **Pure-Go MCP Code Mode (`agent-pilot mcp --mode code`) is recommended** (2 sandboxed tools, 96.9% smaller schema, zero Node.js required).
 
 ---
 
@@ -19,6 +19,14 @@ All architecture, Go CLI binaries, Chrome MV3 extension scripts, and MCP tooling
 ---
 
 ## 1. Installation & Environment Setup
+
+### ⚡ 1-Command Cross-Platform Install (Auto-Detects OS)
+
+```bash
+npx -y github:ducconit/agent-pilot install
+```
+
+Zero npm dependencies — detects `linux-x64` / `darwin-arm64` / `win32-x64`, verifies SHA-256, installs the native binary + background daemon + skill, and prints the `extensions/` path and MCP Code Mode snippet.
 
 ### 🤖 1-Prompt Auto-Install via AI Agent (MCP Code Mode — Recommended)
 
@@ -984,6 +992,12 @@ Each official release of **Agent Pilot** is packaged specifically for target pla
 ---
 
 ## 🤖 1-Prompt Auto-Install via AI Agent (MCP Code Mode — Recommended)
+
+Or run the zero-dependency cross-platform CLI installer directly from GitHub:
+
+```bash
+npx -y github:ducconit/agent-pilot install
+```
 
 Paste the prompt for your OS into any multilingual AI coding agent (**Google Antigravity**, **Claude Code**, **Cursor**, **Windsurf**, **Codex**):
 

@@ -14,6 +14,12 @@ Each official release of **Agent Pilot** is packaged specifically for target pla
 
 ## 🤖 1-Prompt Auto-Install via AI Agent (MCP Code Mode — Recommended)
 
+Or run the zero-dependency cross-platform CLI installer directly from GitHub:
+
+```bash
+npx -y github:ducconit/agent-pilot install
+```
+
 Paste the prompt for your OS into any multilingual AI coding agent (**Google Antigravity**, **Claude Code**, **Cursor**, **Windsurf**, **Codex**):
 
 **🐧 Linux / Ubuntu (`linux-amd64`):**
