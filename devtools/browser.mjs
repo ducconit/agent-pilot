@@ -13,32 +13,49 @@ export class Browsers {
     this.nextTab = -Date.now() * 1000;
   }
   owner(params) { return params.agentId || "cli"; }
-  async browser(options) {
-    if (!this.managedBrowser) {
-      const executablePath = resolveChromiumBin();
-      const baseArgs = process.env.AGENT_PILOT_TEST_NO_SANDBOX === "1" ? ["--no-sandbox", "--disable-setuid-sandbox"] : [];
-      try {
-        this.managedBrowser = await puppeteer.launch({
+  async _launchBrowser(options = {}) {
+    const executablePath = resolveChromiumBin();
+    const baseArgs = process.env.AGENT_PILOT_TEST_NO_SANDBOX === "1" ? ["--no-sandbox", "--disable-setuid-sandbox"] : [];
+    let browser;
+    try {
+      browser = await puppeteer.launch({
+        executablePath, headless: options.headless ?? false,
+        pipe: true, defaultViewport: null,
+        args: baseArgs
+      });
+    } catch (err) {
+      if (process.platform === "linux" && !baseArgs.includes("--no-sandbox")) {
+        browser = await puppeteer.launch({
           executablePath, headless: options.headless ?? false,
           pipe: true, defaultViewport: null,
-          args: baseArgs
+          args: ["--no-sandbox", "--disable-setuid-sandbox"]
         });
-      } catch (err) {
-        if (process.platform === "linux" && !baseArgs.includes("--no-sandbox")) {
-          this.managedBrowser = await puppeteer.launch({
-            executablePath, headless: options.headless ?? false,
-            pipe: true, defaultViewport: null,
-            args: ["--no-sandbox", "--disable-setuid-sandbox"]
-          });
-        } else {
-          throw err;
-        }
+      } else {
+        throw err;
       }
-      this.managedBrowser.on("disconnected", () => {
-        this.managedBrowser = null; this.contexts.clear(); this.tabs.clear();
+    }
+    browser.on("disconnected", () => {
+      if (this.managedBrowser === browser) {
+        this.managedBrowser = null;
+        this.managedBrowserPromise = null;
+        this.contexts.clear();
+        this.tabs.clear();
+      }
+    });
+    this.managedBrowser = browser;
+    return browser;
+  }
+  async browser(options = {}) {
+    if (this.managedBrowser) {
+      return this.managedBrowser;
+    }
+    if (!this.managedBrowserPromise) {
+      this.managedBrowserPromise = this._launchBrowser(options).catch((err) => {
+        this.managedBrowserPromise = null;
+        throw err;
       });
     }
-    return this.managedBrowser;
+    return this.managedBrowserPromise;
   }
   async context(action, params) {
     const owner = this.owner(params);

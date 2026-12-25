@@ -18,13 +18,52 @@ import (
 	"github.com/ducconit/agent-pilot/cli/feedback"
 )
 
+type tabIdentity struct {
+	agentID    string
+	agentName  string
+	agentColor string
+}
+
 var (
-	mcpSessionMu         sync.Mutex
-	mcpSessionAgentID    = fmt.Sprintf("mcp_%d_%d", os.Getpid(), time.Now().UnixNano())
-	mcpSessionAgentName  string
-	mcpSessionLastTabID  int
-	mcpSessionInstanceID string
+	mcpSessionMu              sync.Mutex
+	mcpSessionAgentID         = fmt.Sprintf("mcp_%d_%d", os.Getpid(), time.Now().UnixNano())
+	mcpSessionAgentName       string
+	mcpSessionLastTabID       int
+	mcpSessionLastTabByAgent  = make(map[string]int)
+	mcpSessionTabIdentity     = make(map[int]tabIdentity)
+	mcpSessionContextIdentity = make(map[string]tabIdentity)
+	mcpSessionInstanceID      string
 )
+
+// normalizeAgentScopeKey normalizes a display name into a stable scope key used
+// to derive isolated per-subagent IDs. Empty / "default" / "agent pilot" return "".
+func normalizeAgentScopeKey(name string) string {
+	cleaned := strings.TrimSpace(name)
+	if cleaned == "" {
+		return ""
+	}
+	cleaned = strings.TrimSpace(strings.TrimPrefix(cleaned, "🤖"))
+	cleaned = strings.Join(strings.Fields(cleaned), " ")
+	lower := strings.ToLower(cleaned)
+	if lower == "" || lower == "default" || lower == "agent pilot" {
+		return ""
+	}
+	return lower
+}
+
+// deriveScopedAgentID appends a normalized subagent scope key to baseID when
+// explicitName differs from the session default name, keeping single-agent
+// sessions 100% backward-compatible.
+func deriveScopedAgentID(baseID, explicitName, sessionDefaultName string) string {
+	if baseID == "" {
+		return ""
+	}
+	key := normalizeAgentScopeKey(explicitName)
+	if key == "" || key == normalizeAgentScopeKey(sessionDefaultName) {
+		return baseID
+	}
+	return baseID + ":" + key
+}
 
 // SetSessionAgentName records the logical display name reported by the MCP
 // client (e.g. from initialize clientInfo.name) for Chrome Tab Group naming.
@@ -53,27 +92,92 @@ func mcpSessionInstance() string {
 	return mcpSessionInstanceID
 }
 
+func firstNonEmptyString(m map[string]interface{}, keys ...string) string {
+	for _, k := range keys {
+		if raw, ok := m[k].(string); ok {
+			if trimmed := strings.TrimSpace(raw); trimmed != "" {
+				return trimmed
+			}
+		}
+	}
+	return ""
+}
+
 func prepareSessionArgs(raw map[string]interface{}) map[string]interface{} {
-	cloned := make(map[string]interface{}, len(raw)+3)
+	cloned := make(map[string]interface{}, len(raw)+4)
 	for k, v := range raw {
 		cloned[k] = v
 	}
 
-	mcpSessionMu.Lock()
-	agentID := mcpSessionAgentID
-	lastTabID := mcpSessionLastTabID
-	instanceID := mcpSessionInstanceID
-	mcpSessionMu.Unlock()
+	sessionDefaultName := mcpSessionName()
+	explicitAgentID := firstNonEmptyString(cloned, "agentId")
+	hasAgent := explicitAgentID != ""
+	explicitName := firstNonEmptyString(cloned, "agentName", "groupName")
+	hasName := explicitName != ""
+	explicitColor := firstNonEmptyString(cloned, "agentColor", "groupColor")
+	hasColor := explicitColor != ""
+	_, hasHint := cloned["agentLastTabId"]
 
-	if _, hasAgent := cloned["agentId"]; !hasAgent && agentID != "" {
-		cloned["agentId"] = agentID
-	}
-	if _, hasName := cloned["agentName"]; !hasName {
-		if name := mcpSessionName(); name != "" {
-			cloned["agentName"] = name
+	explicitTabID := extractAnyInt(cloned["tabId"])
+	explicitContextID := firstNonEmptyString(cloned, "contextId")
+
+	mcpSessionMu.Lock()
+	baseAgentID := mcpSessionAgentID
+	instanceID := mcpSessionInstanceID
+
+	// Preserve tab/context affinity when callers pass only tabId or contextId
+	// after creating it under a distinct subagent identity.
+	if explicitTabID != 0 {
+		if id, ok := mcpSessionTabIdentity[explicitTabID]; ok {
+			if !hasAgent && id.agentID != "" {
+				cloned["agentId"] = id.agentID
+				hasAgent = true
+			}
+			if !hasName && id.agentName != "" {
+				cloned["agentName"] = id.agentName
+				hasName = true
+			}
+			if !hasColor && id.agentColor != "" {
+				cloned["agentColor"] = id.agentColor
+				hasColor = true
+			}
+		}
+	} else if explicitContextID != "" {
+		if id, ok := mcpSessionContextIdentity[explicitContextID]; ok {
+			if !hasAgent && id.agentID != "" {
+				cloned["agentId"] = id.agentID
+				hasAgent = true
+			}
+			if !hasName && id.agentName != "" {
+				cloned["agentName"] = id.agentName
+				hasName = true
+			}
+			if !hasColor && id.agentColor != "" {
+				cloned["agentColor"] = id.agentColor
+				hasColor = true
+			}
 		}
 	}
-	if _, hasHint := cloned["agentLastTabId"]; !hasHint && lastTabID != 0 {
+
+	if !hasAgent && baseAgentID != "" {
+		if hasName {
+			cloned["agentId"] = deriveScopedAgentID(baseAgentID, explicitName, sessionDefaultName)
+		} else {
+			cloned["agentId"] = baseAgentID
+		}
+	}
+	if !hasName && sessionDefaultName != "" {
+		cloned["agentName"] = sessionDefaultName
+	}
+
+	effectiveAgentID, _ := cloned["agentId"].(string)
+	lastTabID := mcpSessionLastTabByAgent[effectiveAgentID]
+	if lastTabID == 0 && effectiveAgentID == baseAgentID {
+		lastTabID = mcpSessionLastTabID
+	}
+	mcpSessionMu.Unlock()
+
+	if !hasHint && lastTabID != 0 {
 		cloned["agentLastTabId"] = lastTabID
 	}
 	if _, hasInst := cloned["instanceId"]; !hasInst && instanceID != "" {
@@ -82,7 +186,7 @@ func prepareSessionArgs(raw map[string]interface{}) map[string]interface{} {
 	return cloned
 }
 
-func extractPositiveInt(val interface{}) int {
+func extractAnyInt(val interface{}) int {
 	switch v := val.(type) {
 	case int:
 		return v
@@ -98,39 +202,137 @@ func extractPositiveInt(val interface{}) int {
 	return 0
 }
 
+func extractPositiveInt(val interface{}) int {
+	if v := extractAnyInt(val); v > 0 {
+		return v
+	}
+	return 0
+}
+
+func identityFromArgs(args map[string]interface{}) tabIdentity {
+	if args == nil {
+		return tabIdentity{}
+	}
+	return tabIdentity{
+		agentID:    firstNonEmptyString(args, "agentId"),
+		agentName:  firstNonEmptyString(args, "agentName", "groupName"),
+		agentColor: firstNonEmptyString(args, "agentColor", "groupColor"),
+	}
+}
+
 func recordSessionOpenedTab(res interface{}) {
+	recordSessionOpenedTabWithArgs(res, nil)
+}
+
+func recordSessionOpenedTabWithArgs(res interface{}, args map[string]interface{}) {
 	resMap, ok := res.(map[string]interface{})
 	if !ok {
 		return
 	}
-	tabID := extractPositiveInt(resMap["id"])
+	tabID := extractAnyInt(resMap["id"])
 	if tabID == 0 {
-		tabID = extractPositiveInt(resMap["tabId"])
+		tabID = extractAnyInt(resMap["tabId"])
 	}
-	if tabID != 0 {
-		mcpSessionMu.Lock()
-		mcpSessionLastTabID = tabID
-		mcpSessionMu.Unlock()
+	if tabID == 0 {
+		return
 	}
-}
-
-func recordSessionClosedTab(res interface{}, requestedTab interface{}) {
-	closedID := extractPositiveInt(requestedTab)
-	if resMap, ok := res.(map[string]interface{}); ok {
-		if cid := extractPositiveInt(resMap["closedTabId"]); cid != 0 {
-			closedID = cid
-		} else if tid := extractPositiveInt(resMap["tabId"]); tid != 0 {
-			closedID = tid
-		}
+	id := identityFromArgs(args)
+	ctxID := firstNonEmptyString(resMap, "contextId")
+	if ctxID == "" && args != nil {
+		ctxID = firstNonEmptyString(args, "contextId")
 	}
 	mcpSessionMu.Lock()
-	if closedID == 0 || mcpSessionLastTabID == closedID {
-		mcpSessionLastTabID = 0
+	if id.agentID != "" {
+		mcpSessionLastTabByAgent[id.agentID] = tabID
+	}
+	if id.agentID == "" || id.agentID == mcpSessionAgentID {
+		mcpSessionLastTabID = tabID
+	}
+	if id.agentID != "" || id.agentName != "" || id.agentColor != "" {
+		mcpSessionTabIdentity[tabID] = id
+		if ctxID != "" {
+			if _, exists := mcpSessionContextIdentity[ctxID]; !exists {
+				mcpSessionContextIdentity[ctxID] = id
+			}
+		}
 	}
 	mcpSessionMu.Unlock()
 }
 
+func recordSessionClosedTab(res interface{}, requestedTab interface{}) {
+	recordSessionClosedTabWithArgs(res, requestedTab, nil)
+}
+
+func recordSessionClosedTabWithArgs(res interface{}, requestedTab interface{}, args map[string]interface{}) {
+	closedID := extractAnyInt(requestedTab)
+	if resMap, ok := res.(map[string]interface{}); ok {
+		if cid := extractAnyInt(resMap["closedTabId"]); cid != 0 {
+			closedID = cid
+		} else if tid := extractAnyInt(resMap["tabId"]); tid != 0 {
+			closedID = tid
+		}
+	}
+	mcpSessionMu.Lock()
+	if closedID != 0 {
+		delete(mcpSessionTabIdentity, closedID)
+		for aid, tid := range mcpSessionLastTabByAgent {
+			if tid == closedID {
+				delete(mcpSessionLastTabByAgent, aid)
+			}
+		}
+		if mcpSessionLastTabID == closedID {
+			mcpSessionLastTabID = 0
+		}
+	} else {
+		agentID := firstNonEmptyString(args, "agentId")
+		if agentID != "" {
+			delete(mcpSessionLastTabByAgent, agentID)
+		}
+		if agentID == "" || agentID == mcpSessionAgentID {
+			mcpSessionLastTabID = 0
+		}
+	}
+	mcpSessionMu.Unlock()
+}
+
+func recordSessionCreatedContext(res interface{}, args map[string]interface{}) {
+	resMap, ok := res.(map[string]interface{})
+	if !ok {
+		return
+	}
+	ctxID := firstNonEmptyString(resMap, "contextId")
+	if ctxID == "" {
+		return
+	}
+	id := identityFromArgs(args)
+	if id.agentID == "" && id.agentName == "" && id.agentColor == "" {
+		return
+	}
+	mcpSessionMu.Lock()
+	mcpSessionContextIdentity[ctxID] = id
+	mcpSessionMu.Unlock()
+}
+
+func recordSessionClosedContext(res interface{}, args map[string]interface{}) {
+	ctxID := firstNonEmptyString(args, "contextId")
+	if ctxID == "" {
+		if resMap, ok := res.(map[string]interface{}); ok {
+			ctxID = firstNonEmptyString(resMap, "contextId")
+		}
+	}
+	if ctxID == "" {
+		return
+	}
+	mcpSessionMu.Lock()
+	delete(mcpSessionContextIdentity, ctxID)
+	mcpSessionMu.Unlock()
+}
+
 func recordSessionBatchOutcome(res interface{}) {
+	recordSessionBatchOutcomeWithArgs(res, nil)
+}
+
+func recordSessionBatchOutcomeWithArgs(res interface{}, args map[string]interface{}) {
 	resMap, ok := res.(map[string]interface{})
 	if !ok {
 		return
@@ -139,6 +341,7 @@ func recordSessionBatchOutcome(res interface{}) {
 	if !ok {
 		return
 	}
+	id := identityFromArgs(args)
 	mcpSessionMu.Lock()
 	defer mcpSessionMu.Unlock()
 	for _, rawStep := range steps {
@@ -146,11 +349,27 @@ func recordSessionBatchOutcome(res interface{}) {
 		if !ok {
 			continue
 		}
-		if tid := extractPositiveInt(stepMap["tabId"]); tid != 0 {
-			mcpSessionLastTabID = tid
+		if tid := extractAnyInt(stepMap["tabId"]); tid != 0 {
+			if id.agentID != "" {
+				mcpSessionLastTabByAgent[id.agentID] = tid
+			}
+			if id.agentID == "" || id.agentID == mcpSessionAgentID {
+				mcpSessionLastTabID = tid
+			}
+			if id.agentID != "" || id.agentName != "" || id.agentColor != "" {
+				mcpSessionTabIdentity[tid] = id
+			}
 		}
-		if closedID := extractPositiveInt(stepMap["closedTabId"]); closedID != 0 && mcpSessionLastTabID == closedID {
-			mcpSessionLastTabID = 0
+		if closedID := extractAnyInt(stepMap["closedTabId"]); closedID != 0 {
+			delete(mcpSessionTabIdentity, closedID)
+			for aid, tid := range mcpSessionLastTabByAgent {
+				if tid == closedID {
+					delete(mcpSessionLastTabByAgent, aid)
+				}
+			}
+			if mcpSessionLastTabID == closedID {
+				mcpSessionLastTabID = 0
+			}
 		}
 	}
 }
@@ -254,6 +473,14 @@ func executeToolCall(name string, rawArgs map[string]interface{}) (string, bool)
 		if name == "browser_evaluate" && err == nil {
 			res, err = bridge.ProcessEvaluateResult(res, args)
 		}
+		if err == nil {
+			switch name {
+			case "browser_create_context":
+				recordSessionCreatedContext(res, args)
+			case "browser_close_context":
+				recordSessionClosedContext(res, args)
+			}
+		}
 		if strings.HasPrefix(name, "browser_recorder_") {
 			return formatRecorderToolResult(res, err)
 		}
@@ -267,7 +494,7 @@ func executeToolCall(name string, rawArgs map[string]interface{}) (string, bool)
 		}
 		res, err := bridge.DispatchCommand("batch.run", args, port)
 		if err == nil {
-			recordSessionBatchOutcome(res)
+			recordSessionBatchOutcomeWithArgs(res, args)
 			res, err = bridge.ProcessBatchScreenshots(res)
 		}
 		return formatToolResult(res, err)
@@ -275,14 +502,14 @@ func executeToolCall(name string, rawArgs map[string]interface{}) (string, bool)
 	case "browser_open_tab":
 		res, err := bridge.DispatchCommand("tabs.create", args, port)
 		if err == nil {
-			recordSessionOpenedTab(res)
+			recordSessionOpenedTabWithArgs(res, args)
 		}
 		return formatToolResult(res, err)
 
 	case "browser_close_tab":
 		res, err := bridge.DispatchCommand("tabs.remove", args, port)
 		if err == nil {
-			recordSessionClosedTab(res, args["tabId"])
+			recordSessionClosedTabWithArgs(res, args["tabId"], args)
 		}
 		return formatToolResult(res, err)
 
@@ -295,7 +522,7 @@ func executeToolCall(name string, rawArgs map[string]interface{}) (string, bool)
 		}
 		res, err := bridge.DispatchCommand("tabs.update", args, port)
 		if err == nil {
-			recordSessionOpenedTab(res)
+			recordSessionOpenedTabWithArgs(res, args)
 		}
 		return formatToolResult(res, err)
 
@@ -314,7 +541,7 @@ func executeToolCall(name string, rawArgs map[string]interface{}) (string, bool)
 		res, err := bridge.DispatchCommand("session.end", args, port)
 		if err == nil {
 			if closeTab, _ := args["closeTab"].(bool); closeTab {
-				recordSessionClosedTab(res, args["tabId"])
+				recordSessionClosedTabWithArgs(res, args["tabId"], args)
 			}
 		}
 		return formatToolResult(res, err)

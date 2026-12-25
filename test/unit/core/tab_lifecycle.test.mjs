@@ -140,7 +140,7 @@ const { safelyRemoveTab, getActiveTabId, getTargetTabId, assignTabToAgentGroup }
   await import("../../../extensions/background/tab-manager.js");
 const { tabsHandlers } = await import("../../../extensions/background/agent-handlers/tabs.js");
 const { navigationHandlers } = await import("../../../extensions/background/batch-navigation.js");
-const { agentControlledTabs } = await import("../../../extensions/background/constants.js");
+const { agentControlledTabs, tabLockStates } = await import("../../../extensions/background/constants.js");
 
 function makeClient(tabOwners = new Map()) {
   const client = {
@@ -301,4 +301,59 @@ await test("6. tabs.create restores the exact previous active tab in that window
   assert.equal(tabMap.get(res.id).active, false);
 });
 
-console.log(`\n🎉 ALL ${passed}/6 TAB LIFECYCLE TESTS PASSED!`);
+await test("7. tabs.create skips busy tab (autoCount > 0) and opens a new background tab", async () => {
+  const { events } = setupChromeMock({
+    tabs: [
+      { id: 1, url: "https://user.test", groupId: -1, windowId: 1, active: true },
+      { id: 30, url: "https://busy.test", groupId: 8, windowId: 1, active: false }
+    ],
+    groups: [{ id: 8, title: "🤖 Agent A", windowId: 1 }]
+  });
+  agentControlledTabs.add(30);
+  tabLockStates.set(30, { manualLock: false, autoCount: 1, unlockTimer: null, currentAction: "click", sessionActive: false, sessionName: "" });
+  try {
+    const client = makeClient(new Map([[30, "agent-a"]]));
+    client.lastAgentTabId = 30;
+    const res = await invokeHandler(tabsHandlers["tabs.create"], client, {
+      url: "https://parallel-busy.test",
+      agentId: "agent-a",
+      waitUntil: false
+    });
+    assert.notEqual(res.id, 30);
+    assert.equal(res.reused, undefined);
+    assert.equal(events.filter((e) => e.op === "create").length, 1);
+  } finally {
+    tabLockStates.delete(30);
+  }
+});
+
+await test("8. concurrent assignTabToAgentGroup in same window creates a single group", async () => {
+  const { groupMap, tabMap } = setupChromeMock({
+    tabs: [
+      { id: 41, url: "https://one.test", groupId: -1, windowId: 1 },
+      { id: 42, url: "https://two.test", groupId: -1, windowId: 1 },
+      { id: 43, url: "https://three.test", groupId: -1, windowId: 1 }
+    ]
+  });
+  await Promise.all([
+    assignTabToAgentGroup(41, { agentName: "QA-Parallel", agentColor: "blue" }),
+    assignTabToAgentGroup(42, { agentName: "QA-Parallel", agentColor: "blue" }),
+    assignTabToAgentGroup(43, { agentName: "QA-Parallel", agentColor: "blue" })
+  ]);
+  const qaGroups = Array.from(groupMap.values()).filter((g) => g.title === "🤖 QA-Parallel");
+  assert.equal(qaGroups.length, 1, `expected 1 group, got ${qaGroups.length}`);
+  assert.equal(tabMap.get(41).groupId, qaGroups[0].id);
+  assert.equal(tabMap.get(42).groupId, qaGroups[0].id);
+  assert.equal(tabMap.get(43).groupId, qaGroups[0].id);
+});
+
+await test("9. assignTabToAgentGroup skips redundant chrome.tabs.group when already in target group", async () => {
+  const { events } = setupChromeMock({
+    tabs: [{ id: 50, url: "https://already.test", groupId: 77, windowId: 1 }],
+    groups: [{ id: 77, title: "🤖 QA-Same", color: "green", windowId: 1 }]
+  });
+  await assignTabToAgentGroup(50, { agentName: "QA-Same", agentColor: "green" });
+  assert.equal(events.filter((e) => e.op === "group").length, 0);
+});
+
+console.log(`\n🎉 ALL ${passed}/9 TAB LIFECYCLE TESTS PASSED!`);

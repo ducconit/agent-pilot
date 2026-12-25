@@ -44,9 +44,30 @@ export async function outputPath(requested, extension, prefix) {
   await fs.mkdir(path.dirname(destination), { recursive: true });
   return destination;
 }
-export async function writeArtifact(filePath, data) {
-  // Never silently overwrite a user's file.
-  await fs.writeFile(filePath, data, { flag: "wx", mode: 0o600 });
+export async function writeArtifact(filePath, data, { overwrite = false } = {}) {
+  if (!overwrite) {
+    // Never silently overwrite a user's file when overwrite is not enabled.
+    await fs.writeFile(filePath, data, { flag: "wx", mode: 0o600 });
+    return { path: filePath, bytes: (await fs.stat(filePath)).size };
+  }
+  const normalized = path.resolve(filePath);
+  if (normalized.includes(path.sep + ".git" + path.sep) || normalized.endsWith(path.sep + ".git")) {
+    throw new Error(`Access denied: refusing to overwrite file inside .git "${normalized}"`);
+  }
+  try {
+    const stat = await fs.lstat(filePath);
+    if (stat.isSymbolicLink()) {
+      throw new Error(`Refusing to overwrite symbolic link: ${filePath}`);
+    }
+    if (!stat.isFile()) {
+      throw new Error(`Refusing to overwrite non-regular file: ${filePath}`);
+    }
+  } catch (err) {
+    if (err?.code !== "ENOENT") {
+      throw err;
+    }
+  }
+  await fs.writeFile(filePath, data, { flag: "w", mode: 0o600 });
   return { path: filePath, bytes: (await fs.stat(filePath)).size };
 }
 export function boundedJSON(value, { maxItems = 50, maxDepth = 7 } = {}) {

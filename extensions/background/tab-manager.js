@@ -97,9 +97,10 @@ export async function findReusableAgentTab(options = {}) {
   }
 
   const getOwner = (tid) => (tabOwners instanceof Map ? tabOwners.get(tid) : null);
+  const isTabBusy = (tid) => Boolean(tabLockStates.get(tid)?.autoCount > 0);
 
   if (agentId) {
-    if (lastAgentTabId) {
+    if (lastAgentTabId && !isTabBusy(lastAgentTabId)) {
       try {
         const lastTab = await chrome.tabs.get(lastAgentTabId);
         if (lastTab && lastTab.id && (await isTabInAgentGroup(lastTab)) && getOwner(lastTab.id) === agentId) {
@@ -108,7 +109,7 @@ export async function findReusableAgentTab(options = {}) {
       } catch (_) {}
     }
     const groupTabs = await getAgentGroupTabs();
-    const owned = (groupTabs || []).filter((t) => t && t.id && getOwner(t.id) === agentId);
+    const owned = (groupTabs || []).filter((t) => t && t.id && getOwner(t.id) === agentId && !isTabBusy(t.id));
     if (owned.length > 0) {
       return owned[owned.length - 1];
     }
@@ -117,7 +118,7 @@ export async function findReusableAgentTab(options = {}) {
 
   if (allowAnonymousReuse) {
     const groupTabs = await getAgentGroupTabs();
-    const unowned = (groupTabs || []).filter((t) => t && t.id && !getOwner(t.id));
+    const unowned = (groupTabs || []).filter((t) => t && t.id && !getOwner(t.id) && !isTabBusy(t.id));
     if (unowned.length > 0) {
       return unowned[unowned.length - 1];
     }
@@ -354,10 +355,37 @@ export async function getTargetTabId(requestedTabId, lastAgentTabId = null, opti
   return await findAnyAgentGroupTab(options);
 }
 
+const windowGroupQueues = new Map();
+
+function runInWindowGroupQueue(windowId, task) {
+  const key = windowId !== undefined && windowId !== null ? String(windowId) : "default";
+  const prev = windowGroupQueues.get(key) || Promise.resolve();
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const next = prev.catch(() => {}).then(() => gate);
+  windowGroupQueues.set(key, next);
+  return prev.catch(() => {}).then(task).finally(() => {
+    if (windowGroupQueues.get(key) === next) {
+      windowGroupQueues.delete(key);
+    }
+    release();
+  });
+}
+
+function updateAgentActionBadge(tabId, groupTitle) {
+  if (chrome.action && chrome.action.setBadgeText) {
+    chrome.action.setBadgeText({ text: "AI", tabId }).catch((err) => logDebug("setBadgeText error", err));
+    chrome.action.setBadgeBackgroundColor({ color: "#10b981", tabId }).catch((err) => logDebug("setBadgeBackgroundColor error", err));
+    chrome.action.setTitle({ title: `${groupTitle} đang điều khiển tab này`, tabId }).catch((err) => logDebug("action.setTitle error", err));
+  }
+}
+
 /**
  * Automatically assign tab to its named Chrome Tab Group ('🤖 <AgentName>')
  * or to the default '🤖 Agent Pilot' group when unnamed.
  * Preserves an existing named agent group when called without an explicit name.
+ * Serialized per windowId so concurrent calls for the same new agentName create
+ * a single Tab Group instead of racing into duplicates.
  */
 export async function assignTabToAgentGroup(tabOrId, options = {}) {
   if (!chrome.tabs || !chrome.tabs.group || !tabOrId) return;
@@ -376,62 +404,75 @@ export async function assignTabToAgentGroup(tabOrId, options = {}) {
       return;
     }
 
-    const { title: targetTitle, color: targetColor, isDefault, hasExplicitName } = resolveAgentGroupSpec(options);
-    const windowId = tab.windowId;
-    let groups = [];
-
-    if (chrome.tabGroups && chrome.tabGroups.query) {
-      try {
-        groups = (await chrome.tabGroups.query({ windowId })) || [];
-      } catch (err) {
-        logDebug("assignTabToAgentGroup tabGroups.query error", err);
-      }
-    }
-
-    // Preserve an existing named agent group when caller did not specify a name.
-    if (tab.groupId && tab.groupId > 0 && !hasExplicitName) {
-      const currentGroup = groups.find((g) => g && g.id === tab.groupId);
-      if (currentGroup && isAgentGroupTitle(currentGroup.title)) {
-        if (chrome.action && chrome.action.setBadgeText) {
-          chrome.action.setBadgeText({ text: "AI", tabId: tab.id }).catch((err) => logDebug("setBadgeText error", err));
-          chrome.action.setBadgeBackgroundColor({ color: "#10b981", tabId: tab.id }).catch((err) => logDebug("setBadgeBackgroundColor error", err));
-          chrome.action.setTitle({ title: `${currentGroup.title} đang điều khiển tab này`, tabId: tab.id }).catch((err) => logDebug("action.setTitle error", err));
-        }
-        return;
-      }
-    }
-
-    const existing = groups.find((g) =>
-      g && (g.title === targetTitle || (isDefault && g.title === "Agent Pilot"))
-    );
-    const targetGroupId = existing ? existing.id : null;
-
-    pendingGroupingTabIds.add(tab.id);
-    try {
-      const groupId = await chrome.tabs.group({
-        tabIds: [tab.id],
-        groupId: targetGroupId || undefined
-      });
-
-      if (chrome.tabGroups && chrome.tabGroups.update && (!targetGroupId || groupId !== targetGroupId)) {
-        await chrome.tabGroups.update(groupId, {
-          title: targetTitle,
-          color: targetColor
-        }).catch((err) => logDebug("tabGroups.update error", err));
-      }
-    } finally {
-      pendingGroupingTabIds.delete(tab.id);
-    }
-
-    // Display AI badge on extension toolbar icon for this tab
-    if (chrome.action && chrome.action.setBadgeText) {
-      chrome.action.setBadgeText({ text: "AI", tabId: tab.id }).catch((err) => logDebug("setBadgeText error", err));
-      chrome.action.setBadgeBackgroundColor({ color: "#10b981", tabId: tab.id }).catch((err) => logDebug("setBadgeBackgroundColor error", err));
-      chrome.action.setTitle({ title: `${targetTitle} đang điều khiển tab này`, tabId: tab.id }).catch((err) => logDebug("action.setTitle error", err));
-    }
+    await runInWindowGroupQueue(tab.windowId, async () => {
+      await assignTabToAgentGroupInner(tab, options);
+    });
   } catch (err) {
     console.warn("[AgentPilot] Tab grouping note:", err?.message || err);
   }
+}
+
+async function assignTabToAgentGroupInner(initialTab, options = {}) {
+  let tab = initialTab;
+  if (chrome.tabs?.get) {
+    const refreshed = await chrome.tabs.get(initialTab.id).catch(() => null);
+    if (!refreshed || !refreshed.id) return;
+    tab = refreshed;
+  }
+  if (tab.url && (tab.url.startsWith("chrome://") || tab.url.startsWith("chrome-extension://") || tab.url.startsWith("about:"))) {
+    return;
+  }
+
+  const { title: targetTitle, color: targetColor, isDefault, hasExplicitName } = resolveAgentGroupSpec(options);
+  const windowId = tab.windowId;
+  let groups = [];
+
+  if (chrome.tabGroups && chrome.tabGroups.query) {
+    try {
+      groups = (await chrome.tabGroups.query({ windowId })) || [];
+    } catch (err) {
+      logDebug("assignTabToAgentGroup tabGroups.query error", err);
+    }
+  }
+
+  // Preserve an existing named agent group when caller did not specify a name.
+  if (tab.groupId && tab.groupId > 0 && !hasExplicitName) {
+    const currentGroup = groups.find((g) => g && g.id === tab.groupId);
+    if (currentGroup && isAgentGroupTitle(currentGroup.title)) {
+      updateAgentActionBadge(tab.id, currentGroup.title);
+      return;
+    }
+  }
+
+  const existing = groups.find((g) =>
+    g && (g.title === targetTitle || (isDefault && g.title === "Agent Pilot"))
+  );
+  const targetGroupId = existing ? existing.id : null;
+
+  // Skip redundant chrome.tabs.group when tab is already in the exact target group.
+  if (tab.groupId && tab.groupId > 0 && targetGroupId && tab.groupId === targetGroupId) {
+    updateAgentActionBadge(tab.id, targetTitle);
+    return;
+  }
+
+  pendingGroupingTabIds.add(tab.id);
+  try {
+    const groupId = await chrome.tabs.group({
+      tabIds: [tab.id],
+      groupId: targetGroupId || undefined
+    });
+
+    if (chrome.tabGroups && chrome.tabGroups.update && (!targetGroupId || groupId !== targetGroupId)) {
+      await chrome.tabGroups.update(groupId, {
+        title: targetTitle,
+        color: targetColor
+      }).catch((err) => logDebug("tabGroups.update error", err));
+    }
+  } finally {
+    pendingGroupingTabIds.delete(tab.id);
+  }
+
+  updateAgentActionBadge(tab.id, targetTitle);
 }
 
 /**

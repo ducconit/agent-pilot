@@ -24,8 +24,8 @@ import (
 
 var defaultHTTPTransport = &http.Transport{
 	MaxIdleConns:        100,
-	MaxIdleConnsPerHost: 20,
-	IdleConnTimeout:     90 * time.Second,
+	MaxIdleConnsPerHost: 64,
+	IdleConnTimeout:     30 * time.Second,
 	DisableCompression:  true,
 }
 

@@ -205,7 +205,9 @@ export async function pageCommand(tab, method, p) {
         data = await page.screenshot({ ...shotOpts, fullPage: p.mode === "full", ...(p.clip ? { clip: p.clip } : {}) });
       }
       if (p.base64 && !outFile) return { dataUrl: `data:${fmt.mimeType};base64,${Buffer.from(data).toString("base64")}` };
-      return writeArtifact(await outputPath(outFile, fmt.allowedExts, "screenshot"), data);
+      return writeArtifact(await outputPath(outFile, fmt.allowedExts, "screenshot"), data, {
+        overwrite: Boolean(outFile) && p.overwrite !== false
+      });
     }
     case "page.getElement": {
       const handle = await element(tab, p.selector);

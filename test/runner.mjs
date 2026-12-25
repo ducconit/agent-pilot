@@ -50,7 +50,8 @@ const TEST_GROUPS = Object.freeze({
     "test/unit/core/som_annotation.test.mjs",
     "test/unit/core/screenshot_resilience.test.mjs",
     "test/unit/core/npx_installer.test.mjs",
-    "test/unit/core/tab_lifecycle.test.mjs"
+    "test/unit/core/tab_lifecycle.test.mjs",
+    "test/unit/core/devtools_concurrency.test.mjs"
   ],
   "unit:harness": [
     "test/unit/harness/launch_chrome.test.mjs",

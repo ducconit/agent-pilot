@@ -32,13 +32,22 @@ var codeModeTools = []ToolInfo{
 	},
 	{
 		Name:        "pilot_execute",
-		Description: "Run sandboxed JavaScript (Pure Go, no Node.js) with the `pilot` SDK and `console.log`/`warn`/`error`. Supports loops, conditionals, filtering, `try/catch`, top-level `return`, and both sync (`pilot.openTab(...)`) and `await` syntax. No `fs`, `net`, `fetch`, `process`, or `require`. Keep tabs in background (DO NOT pass `active: true` unless the user asks or when measuring Web Vitals). Reuse one tab across turns (`pilot.openTab({ url })` auto-reuses your session's open tab, or use `pilot.navigate({ tabId, url })`; pass `newTab: true` only for parallel tabs). Close tabs with `pilot.closeTab({ tabId })` only when the entire task is done — not between every turn. Use `pilot_search` first to confirm method signatures.",
+		Description: "Run sandboxed JavaScript (Pure Go, no Node.js) with the `pilot` SDK and `console.log`/`warn`/`error`. Supports loops, conditionals, filtering, `try/catch`, top-level `return`, and both sync (`pilot.openTab(...)`) and `await` syntax (`pilot.*` methods are synchronous and return plain values, not Promises — use `try/catch`, not `.catch()`/`.then()`). No `fs`, `net`, `fetch`, `process`, or `require`. For parallel subagents/workers, pass a distinct `agentName` (and optional `agentColor`) on `pilot_execute` or `pilot.openTab` for isolated Chrome Tab Groups and tab reuse, or use `pilot.createContext({ headless: true })`. Keep tabs in background (DO NOT pass `active: true` unless asked or measuring Web Vitals). Reuse one tab across turns (`pilot.openTab({ url })` auto-reuses your session's open tab; pass `newTab: true` only for parallel tabs). Close tabs with `pilot.closeTab({ tabId })` only when the entire task is done. Use `pilot_search` first to confirm method signatures.",
 		InputSchema: map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
 				"code": map[string]interface{}{
 					"type":        "string",
 					"description": "JavaScript body executed inside `(async () => { <code> })()`. Example: `const tab = pilot.openTab({ url: 'http://127.0.0.1:3000' }); const snap = pilot.snapshot({ tabId: tab.id }); return { tabId: tab.id, snap };` (reuses the session's tab in background; close when the full task finishes).",
+				},
+				"agentName": map[string]interface{}{
+					"type":        "string",
+					"description": "Optional subagent/worker display name scoped to this script run (creates/reuses an isolated '🤖 <agentName>' Chrome Tab Group and separate tab affinity for concurrent workers).",
+				},
+				"agentColor": map[string]interface{}{
+					"type":        "string",
+					"enum":        []string{"grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange"},
+					"description": "Optional Chrome Tab Group color paired with `agentName`.",
 				},
 				"timeoutMs": map[string]interface{}{
 					"type":        "integer",

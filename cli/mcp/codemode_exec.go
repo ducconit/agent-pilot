@@ -11,6 +11,8 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ducconit/agent-pilot/cli/bridge"
@@ -20,7 +22,12 @@ import (
 
 const codeModeMaxCallStackSize = 128
 
-var errCodeModeTimeout = errors.New("code mode execution timed out")
+var (
+	errCodeModeTimeout = errors.New("code mode execution timed out")
+	codeModeRunsMu     sync.Mutex
+	activeCodeModeRuns = make(map[string]int)
+	codeModeRunSeq     atomic.Uint64
+)
 
 type codeModeToolRunner func(name string, args map[string]interface{}) (string, bool)
 
@@ -84,6 +91,34 @@ func runCodeModeScript(parentCtx context.Context, args map[string]interface{}, r
 	ctx, cancel := context.WithTimeout(parentCtx, time.Duration(timeoutMs)*time.Millisecond)
 	defer cancel()
 
+	scopeAgentName := firstNonEmptyString(args, "agentName", "groupName")
+	scopeAgentColor := firstNonEmptyString(args, "agentColor", "groupColor")
+	sessionDefaultName := mcpSessionName()
+	mcpSessionMu.Lock()
+	baseSessionID := mcpSessionAgentID
+	mcpSessionMu.Unlock()
+
+	scopeKey := baseSessionID
+	if scopeAgentName != "" {
+		scopeKey = deriveScopedAgentID(baseSessionID, scopeAgentName, sessionDefaultName)
+	}
+	var ephemeralRunAgentID string
+	codeModeRunsMu.Lock()
+	activeCodeModeRuns[scopeKey]++
+	if activeCodeModeRuns[scopeKey] > 1 && scopeAgentName == "" && baseSessionID != "" {
+		ephemeralRunAgentID = fmt.Sprintf("%s:run_%d", baseSessionID, codeModeRunSeq.Add(1))
+	}
+	codeModeRunsMu.Unlock()
+	defer func() {
+		codeModeRunsMu.Lock()
+		if activeCodeModeRuns[scopeKey] <= 1 {
+			delete(activeCodeModeRuns, scopeKey)
+		} else {
+			activeCodeModeRuns[scopeKey]--
+		}
+		codeModeRunsMu.Unlock()
+	}()
+
 	vm := sobek.New()
 	vm.SetMaxCallStackSize(codeModeMaxCallStackSize)
 
@@ -104,6 +139,7 @@ func runCodeModeScript(parentCtx context.Context, args map[string]interface{}, r
 		callsUsed      int
 		lastTabID      int
 		openedTabs     = make(map[int]struct{})
+		openedContexts = make(map[string]struct{})
 		lastFailedCall *codeModeFailedCall
 	)
 
@@ -154,6 +190,30 @@ func runCodeModeScript(parentCtx context.Context, args map[string]interface{}, r
 		if convErr != nil {
 			panic(vm.NewTypeError("%s(%s): %v", entry.MethodName, entry.ToolName, convErr))
 		}
+		// Latch agentName/agentColor from opening/navigation calls so subsequent
+		// calls in the same script inherit the worker's identity automatically.
+		switch entry.ToolName {
+		case "browser_open_tab", "browser_create_context", "browser_navigate", "browser_run_actions":
+			if scopeAgentName == "" {
+				if n := firstNonEmptyString(argMap, "agentName", "groupName"); n != "" {
+					scopeAgentName = n
+				}
+			}
+			if scopeAgentColor == "" {
+				if c := firstNonEmptyString(argMap, "agentColor", "groupColor"); c != "" {
+					scopeAgentColor = c
+				}
+			}
+		}
+		if scopeAgentName != "" && firstNonEmptyString(argMap, "agentName", "groupName") == "" {
+			argMap["agentName"] = scopeAgentName
+		}
+		if scopeAgentColor != "" && firstNonEmptyString(argMap, "agentColor", "groupColor") == "" {
+			argMap["agentColor"] = scopeAgentColor
+		}
+		if ephemeralRunAgentID != "" && scopeAgentName == "" && firstNonEmptyString(argMap, "agentId") == "" {
+			argMap["agentId"] = ephemeralRunAgentID
+		}
 		if valErr := validateUnderlyingToolArguments(entry.ToolName, argMap); valErr != nil {
 			lastFailedCall = &codeModeFailedCall{
 				Method: entry.MethodName,
@@ -179,10 +239,10 @@ func runCodeModeScript(parentCtx context.Context, args map[string]interface{}, r
 
 		var parsed interface{}
 		if json.Unmarshal([]byte(resText), &parsed) == nil {
-			trackCodeModeTabs(entry.ToolName, argMap, parsed, openedTabs, &lastTabID)
+			trackCodeModeResources(entry.ToolName, argMap, parsed, openedTabs, openedContexts, &lastTabID)
 			return vm.ToValue(parsed)
 		}
-		trackCodeModeTabs(entry.ToolName, argMap, nil, openedTabs, &lastTabID)
+		trackCodeModeResources(entry.ToolName, argMap, nil, openedTabs, openedContexts, &lastTabID)
 		return vm.ToValue(resText)
 	}
 
@@ -272,12 +332,21 @@ func runCodeModeScript(parentCtx context.Context, args map[string]interface{}, r
 	}
 	sort.Ints(unclosed)
 
+	unclosedCtx := make([]string, 0, len(openedContexts))
+	for id := range openedContexts {
+		unclosedCtx = append(unclosedCtx, id)
+	}
+	sort.Strings(unclosedCtx)
+
 	envelope := map[string]interface{}{
 		"ok":             okResult,
 		"callsUsed":      callsUsed,
 		"durationMs":     time.Since(start).Milliseconds(),
 		"unclosedTabIds": unclosed,
 		"lastTabId":      lastTabID,
+	}
+	if len(unclosedCtx) > 0 {
+		envelope["unclosedContextIds"] = unclosedCtx
 	}
 	if okResult {
 		envelope["result"] = result
@@ -305,13 +374,32 @@ func runCodeModeScript(parentCtx context.Context, args map[string]interface{}, r
 		return fmt.Sprintf("Error: failed to encode code mode result: %v", mErr), true
 	}
 	if len(encoded) > config.CodeModeMaxOutputBytes {
+		largest := summarizeLargestJSONFields(result, 5)
+		hint := ""
+		if len(largest) > 0 {
+			top := largest
+			if len(top) > 3 {
+				top = top[:3]
+			}
+			parts := make([]string, 0, len(top))
+			for _, item := range top {
+				parts = append(parts, fmt.Sprintf("%s (%dB)", item["field"], item["bytes"]))
+			}
+			hint = "; largest fields: " + strings.Join(parts, ", ")
+		}
 		overflow := map[string]interface{}{
 			"ok":             false,
-			"error":          fmt.Sprintf("code mode output exceeded max size (%d bytes > %d bytes); filter or summarize results inside JavaScript before returning", len(encoded), config.CodeModeMaxOutputBytes),
+			"error":          fmt.Sprintf("code mode output exceeded max size (%d bytes > %d bytes); filter or summarize results inside JavaScript before returning%s", len(encoded), config.CodeModeMaxOutputBytes, hint),
 			"callsUsed":      callsUsed,
 			"durationMs":     time.Since(start).Milliseconds(),
 			"unclosedTabIds": unclosed,
 			"lastTabId":      lastTabID,
+		}
+		if len(largest) > 0 {
+			overflow["largestFields"] = largest
+		}
+		if len(unclosedCtx) > 0 {
+			overflow["unclosedContextIds"] = unclosedCtx
 		}
 		ovBytes, _ := json.MarshalIndent(overflow, "", "  ")
 		return string(ovBytes), true
@@ -359,15 +447,76 @@ func formatJSLogValue(val sobek.Value) string {
 	return val.String()
 }
 
+func appendSyncPilotHint(msg string) string {
+	if strings.Contains(msg, "has no member 'catch'") ||
+		strings.Contains(msg, "has no member 'then'") ||
+		strings.Contains(msg, "has no member 'finally'") {
+		return msg + " (Hint: pilot.* methods are synchronous and return plain values, not Promises — use try/catch instead of .catch()/.then())"
+	}
+	return msg
+}
+
+func summarizeLargestJSONFields(val interface{}, topN int) []map[string]interface{} {
+	if topN <= 0 || val == nil {
+		return nil
+	}
+	switch v := val.(type) {
+	case map[string]interface{}:
+		type fieldSize struct {
+			name  string
+			bytes int
+		}
+		sizes := make([]fieldSize, 0, len(v))
+		for k, fv := range v {
+			b, err := json.Marshal(fv)
+			if err != nil {
+				continue
+			}
+			sizes = append(sizes, fieldSize{name: k, bytes: len(b)})
+		}
+		sort.Slice(sizes, func(i, j int) bool {
+			if sizes[i].bytes != sizes[j].bytes {
+				return sizes[i].bytes > sizes[j].bytes
+			}
+			return sizes[i].name < sizes[j].name
+		})
+		if len(sizes) > topN {
+			sizes = sizes[:topN]
+		}
+		out := make([]map[string]interface{}, 0, len(sizes))
+		for _, s := range sizes {
+			out = append(out, map[string]interface{}{
+				"field": s.name,
+				"bytes": s.bytes,
+			})
+		}
+		return out
+	case []interface{}:
+		b, err := json.Marshal(v)
+		if err != nil {
+			return nil
+		}
+		return []map[string]interface{}{
+			{
+				"field": "(root array)",
+				"items": len(v),
+				"bytes": len(b),
+			},
+		}
+	default:
+		return nil
+	}
+}
+
 func formatSobekError(err error, ctxErr error) string {
 	if ctxErr != nil || errors.Is(err, errCodeModeTimeout) {
 		return errCodeModeTimeout.Error()
 	}
 	var interrupted *sobek.InterruptedError
 	if errors.As(err, &interrupted) {
-		return fmt.Sprintf("execution interrupted: %v", interrupted.Value())
+		return appendSyncPilotHint(fmt.Sprintf("execution interrupted: %v", interrupted.Value()))
 	}
-	return err.Error()
+	return appendSyncPilotHint(err.Error())
 }
 
 func formatRejectedPromiseReason(reason sobek.Value, ctxErr error) string {
@@ -382,13 +531,13 @@ func formatRejectedPromiseReason(reason sobek.Value, ctxErr error) string {
 			msg := msgVal.String()
 			if stackVal := obj.Get("stack"); stackVal != nil && !sobek.IsUndefined(stackVal) {
 				if stack := strings.TrimSpace(stackVal.String()); stack != "" && !strings.Contains(stack, msg) {
-					return msg + "\n" + stack
+					return appendSyncPilotHint(msg + "\n" + stack)
 				}
 			}
-			return msg
+			return appendSyncPilotHint(msg)
 		}
 	}
-	return formatJSLogValue(reason)
+	return appendSyncPilotHint(formatJSLogValue(reason))
 }
 
 func normalizeJSONValue(val interface{}) interface{} {
@@ -406,29 +555,45 @@ func normalizeJSONValue(val interface{}) interface{} {
 	return normalized
 }
 
-func trackCodeModeTabs(toolName string, args map[string]interface{}, parsed interface{}, opened map[int]struct{}, lastTabID *int) {
+func trackCodeModeResources(toolName string, args map[string]interface{}, parsed interface{}, opened map[int]struct{}, openedContexts map[string]struct{}, lastTabID *int) {
 	switch toolName {
+	case "browser_create_context":
+		if resMap, ok := parsed.(map[string]interface{}); ok {
+			if ctxID := firstNonEmptyString(resMap, "contextId"); ctxID != "" {
+				openedContexts[ctxID] = struct{}{}
+			}
+		}
+	case "browser_close_context":
+		ctxID := firstNonEmptyString(args, "contextId")
+		if ctxID == "" {
+			if resMap, ok := parsed.(map[string]interface{}); ok {
+				ctxID = firstNonEmptyString(resMap, "contextId")
+			}
+		}
+		if ctxID != "" {
+			delete(openedContexts, ctxID)
+		}
 	case "browser_open_tab":
 		if resMap, ok := parsed.(map[string]interface{}); ok {
-			tid := extractPositiveInt(resMap["id"])
+			tid := extractAnyInt(resMap["id"])
 			if tid == 0 {
-				tid = extractPositiveInt(resMap["tabId"])
+				tid = extractAnyInt(resMap["tabId"])
 			}
-			if tid > 0 {
+			if tid != 0 {
 				opened[tid] = struct{}{}
 				*lastTabID = tid
 			}
 		}
 	case "browser_close_tab":
-		cid := extractPositiveInt(args["tabId"])
+		cid := extractAnyInt(args["tabId"])
 		if resMap, ok := parsed.(map[string]interface{}); ok {
-			if rc := extractPositiveInt(resMap["closedTabId"]); rc > 0 {
+			if rc := extractAnyInt(resMap["closedTabId"]); rc != 0 {
 				cid = rc
-			} else if rt := extractPositiveInt(resMap["tabId"]); rt > 0 {
+			} else if rt := extractAnyInt(resMap["tabId"]); rt != 0 {
 				cid = rt
 			}
 		}
-		if cid > 0 {
+		if cid != 0 {
 			delete(opened, cid)
 			if *lastTabID == cid {
 				*lastTabID = 0
@@ -453,13 +618,13 @@ func trackCodeModeTabs(toolName string, args map[string]interface{}, parsed inte
 				stepAction, _ = stepMap["type"].(string)
 			}
 			stepAction = strings.ToLower(strings.TrimSpace(stepAction))
-			if tid := extractPositiveInt(stepMap["tabId"]); tid > 0 {
+			if tid := extractAnyInt(stepMap["tabId"]); tid != 0 {
 				*lastTabID = tid
 				if stepAction == "open" || stepAction == "open_tab" {
 					opened[tid] = struct{}{}
 				}
 			}
-			if cid := extractPositiveInt(stepMap["closedTabId"]); cid > 0 {
+			if cid := extractAnyInt(stepMap["closedTabId"]); cid != 0 {
 				delete(opened, cid)
 				if *lastTabID == cid {
 					*lastTabID = 0

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ducconit/agent-pilot/cli/config"
 	"github.com/ducconit/agent-pilot/cli/feedback"
 	"github.com/gorilla/websocket"
 )
@@ -402,5 +403,14 @@ func TestHTTPAPIBodyLimitsReturn413AndAcceptLargePayload(t *testing.T) {
 	handleHTTPAPI(recLarge, reqLarge)
 	if recLarge.Code != http.StatusOK {
 		t.Fatalf("expected 200 OK for 6 MiB payload, got %d: %s", recLarge.Code, recLarge.Body.String())
+	}
+}
+
+func TestDefaultHTTPTransportKeepAliveSettings(t *testing.T) {
+	if defaultHTTPTransport.IdleConnTimeout >= config.HTTPIdleTimeout {
+		t.Fatalf("expected client IdleConnTimeout (%v) < server HTTPIdleTimeout (%v) to avoid stale keep-alive EOF", defaultHTTPTransport.IdleConnTimeout, config.HTTPIdleTimeout)
+	}
+	if defaultHTTPTransport.MaxIdleConnsPerHost < 64 {
+		t.Fatalf("expected MaxIdleConnsPerHost >= 64 for concurrent subagents, got %d", defaultHTTPTransport.MaxIdleConnsPerHost)
 	}
 }
