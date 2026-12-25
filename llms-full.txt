@@ -1,6 +1,6 @@
-# Agent Pilot — Full Documentation (v1.6.3)
+# Agent Pilot — Full Documentation (v1.7.0)
 
-> Local browser automation bridge (v1.6.3) for AI agents over a single shared port (58765). Supports Skills + standalone Go CLI and stdio MCP — **Pure-Go MCP Code Mode (`agent-pilot mcp`) is the default** (2 sandboxed tools, 96.9% smaller schema, zero Node.js required; use `--mode classic` for 68 discrete tools).
+> Local browser automation bridge (v1.7.0) for AI agents over a single shared port (58765). Supports Skills + standalone Go CLI and stdio MCP — **Pure-Go MCP Code Mode (`agent-pilot mcp`) is the default** (2 sandboxed tools, 96.9% smaller schema, zero Node.js required; use `--mode classic` for 68 discrete tools).
 
 ---
 
@@ -307,12 +307,12 @@ Engineers and AI agents can automate Chrome directly from the terminal using the
 | `hover` | `agent-pilot hover <selector>` | Hover virtual cursor over DOM element to trigger `:hover` CSS and dynamic JS tooltips | ❌ No |
 | `drag` | `agent-pilot drag <from> <to>` | Drag element or coordinates (`--from-x`, `--from-y`, `--to-x`, `--to-y`); supports `--hold` and `--via cdp` | ⚙️ Optional (`--via cdp`) |
 | `key` | `agent-pilot key <key1> [key2...]` | Send single keys, shortcuts (`Ctrl+A`, `Ctrl+V`), or sequences (`--delay`, `--repeat`) | ❌ No |
-| `wait` | `agent-pilot wait [selector\|text\|ms]` | Wait for selector, text, state (`visible`, `attached`), or fixed sleep milliseconds | ❌ No |
+| `wait` | `agent-pilot wait [selector\|text\|ms]` | Wait for selector/text (`MutationObserver`-accelerated), DOM settle (`--settle`, `--quiet-ms`, `--settle-timeout`), `--network-idle`, or fixed sleep | ❌ No |
 | `upload` | `agent-pilot upload <selector> <files...>` | Upload local files to `<input type="file">` via CDP or synthetic `DataTransfer` fallback | ⚙️ Optional (`--via auto`) |
 | `dialog` | `agent-pilot dialog <accept\|dismiss>` | Automatically handle JavaScript dialogs (`alert`, `confirm`, `prompt`) with prompt text | ✅ Yes |
 | `inspect` | `agent-pilot inspect <selector>` | Inspect element bounds, selector, XPath, text, and computed CSS (`--styles`) | ❌ No |
-| `snapshot` | `agent-pilot snapshot` | Extract ultra-compact interactive element map (`@1`, `@2`...) for LLM context (supports `-s` for SoM screenshot) | ❌ No |
-| `screenshot` | `agent-pilot screenshot` | Capture high-res screenshot with annotations (`-i`/`--annotate-interactive`, `--som-color`, `--highlight`, `--step`) | ✅ Yes (bg tabs) |
+| `snapshot` | `agent-pilot snapshot` | Extract compact interactive element map (`@1`, `@2`...) or sticky-ref delta (`--diff`, `--reset-baseline`, `--diff-threshold`, `--settle`, `-s` SoM screenshot) | ❌ No |
+| `screenshot` | `agent-pilot screenshot` | Capture borderless high-res screenshot with annotations (`-i`/`--annotate-interactive`, `--som-color`, `--highlight`, `--step`, opt-in `--show-cursor`/`--cursor-target`) | ✅ Yes (bg tabs) |
 | `close` | `agent-pilot close [ids...\|--all]` | Close current tab, specified tab ID(s), or all tabs in the `🤖 Agent Pilot` group | ❌ No |
 | `tabs` | `agent-pilot tabs` | List all open tabs in the `🤖 Agent Pilot` group (Aliases: `list`, `ls`) | ❌ No |
 
@@ -355,8 +355,13 @@ agent-pilot open "https://example.com" --active
 # Reload tab bypassing cache
 agent-pilot navigate reload --ignore-cache --tab 12345
 
-# Capture interactive element snapshot (@1, @2...)
-agent-pilot snapshot --tab 12345
+# Capture full baseline interactive snapshot (@1, @2...)
+agent-pilot snapshot --tab 12345 --settle
+
+# Incremental sticky-ref delta snapshot & inline settle + diff (v1.7.0)
+agent-pilot snapshot --diff --settle --tab 12345
+agent-pilot click ".btn-search" --settle --quiet-ms 120 --snapshot-diff --tab 12345
+agent-pilot wait --settle --quiet-ms 150 --settle-timeout 2500 --tab 12345
 
 # Type text into search box and press Enter
 agent-pilot type "#search-box" "mechanical keyboard" --clear --enter
@@ -627,6 +632,17 @@ For MCP-enabled IDEs and desktop clients, Agent Pilot includes a built-in stdio 
 }
 ```
 *(Code Mode is the default since `v1.6.0`; pass `"args": ["mcp", "--mode", "classic"]` for Classic Mode with all 68 tools. Sandbox guardrails enforce `256 KiB` script cap, `timeoutMs` default `60000` (max `300000`), `maxCalls` default `150` (max `500`), bounded logs/output, `unclosedTabIds` + `failedCall` error context, and `bridge.SanitizeData` redaction.)*
+
+**v1.7.0 Fast Interactive Pattern (`settle` + sticky-ref `diff` + colored Tab Groups):**
+```js
+// pilot_execute({ agentName: "QA-App", agentColor: "blue", code: ... })
+const tab = pilot.openTab({ url: "http://127.0.0.1:3000", settle: true, quietMs: 80 });
+const base = pilot.snapshot({ tabId: tab.id, format: "json", resetBaseline: true });
+const btn = base.elements.find((e) => (e.label || "").includes("Save"));
+// Sticky @ref survives DOM insertions; only +added/-removed/~changed items are returned
+const after = pilot.click({ tabId: tab.id, selector: btn.ref, settle: true, snapshotDiff: true });
+return { tabId: tab.id, settledInMs: after.settleResult?.waitedMs, delta: after.snapshot };
+```
 
 | AI Agent / Tool | Supported Modes | Configuration File / Command |
 | :--- | :--- | :--- |
@@ -1049,7 +1065,7 @@ Install Agent Pilot on Windows (PowerShell) and configure MCP (Code Mode is defa
 Running `npm run pack:bundle` produces standalone release `.zip` archives under `dist/bundles/`:
 
 ```text
-agent-pilot-v1.6.0-<os>/
+agent-pilot-v1.7.0-<os>/
 ├── extensions/            Chrome Extension (Manifest V3) — loaded unpacked in Chrome
 ├── install.sh / .ps1      1-step platform installer script
 ├── skills/agent-pilot/    Agent Skill + scripts/agent-pilot(.exe) native CLI/MCP
@@ -1078,7 +1094,7 @@ Apache-2.0 License · Maintained by **DNT** ([@ducconit](https://github.com/ducc
 Source: https://ducconit.github.io/agent-pilot/ARCHITECTURE.md
 
 # 🏛️ Agent Pilot System Architecture
-**Version**: v1.6.0<br/>
+**Version**: v1.7.0<br/>
 **Mission**: Provide a comprehensive, ultra-low latency, focus-preserving browser control interface for AI Coding Agents (Antigravity-First), featuring dual-engine DOM/CDP execution and rich visual feedback.<br/>
 **Maintainer**: DNT ([github.com/ducconit](https://github.com/ducconit))
 
@@ -1097,6 +1113,8 @@ flowchart TB
     subgraph BridgeLayer["🌉 2. BRIDGE & CLI TIER (GOLANG STANDALONE ENGINE)"]
         direction TB
         ServerEntry["<b>Agent Pilot Engine (cli/agent-pilot)</b><br/>Port 58765 (Local Loopback 127.0.0.1)"]
+        CodeMode["<b>Pure-Go MCP Code Mode (sobek)</b><br/>pilot_search &amp; pilot_execute (default)"]
+        DevToolsRT["<b>Embedded DevTools Runtime</b><br/>(devtools/ — isolated contexts, Lighthouse, MP4)"]
         DualMode{"<b>Dual Mode Engine</b><br/>Port Busy?"}
         Master["<b>Master Mode</b><br/>Binds WebSocket ws://127.0.0.1:58765"]
         Forwarder["<b>Forwarder Mode</b><br/>Forwards Stdio to HTTP POST /api"]
@@ -1109,10 +1127,10 @@ flowchart TB
         direction TB
         SW["<b>Background Service Worker (background.js)</b>"]
         WSClient["<b>Bridge Client</b><br/>(bridge-client.js)"]
-        TabMgr["<b>Tab & Lock Manager</b><br/>(tab-manager.js)<br/>• Tab Groups '🤖 Agent Pilot'<br/>• runWithTabLock"]
+        TabMgr["<b>Tab &amp; Lock Manager</b><br/>(tab-manager.js)<br/>• Per-agent Tab Groups '🤖 &lt;AgentName&gt;'<br/>• runWithTabLock"]
         CDPMgr["<b>CDP Manager</b><br/>(cdp-manager.js)<br/>• chrome.debugger (v1.3)<br/>• Console, Network, Perf"]
         BatchExec["<b>Batch Executor</b><br/>(batch-executor.js)<br/>• Single Tool Call<br/>• omitDataUrls RAM Guard"]
-        ShotSvc["<b>Screenshot Service</b><br/>(screenshot-service.js)<br/>• CDP Screen Capture<br/>• OffscreenCanvas Crop"]
+        ShotSvc["<b>Screenshot &amp; Overlay Service</b><br/>(screenshot-service.js)<br/>• Borderless capture (setCaptureOverlay)<br/>• OffscreenCanvas annotations &amp; opt-in cursor"]
         ClientRedactor["<b>Secret Sanitizer Layer</b><br/>(secret-sanitizer.js)<br/>• WeakSet Anti-Recursion"]
         SidePanel["<b>Side Panel UI</b><br/>(sidepanel.html/js)<br/>• Agent Monitor & Inspector<br/>• Screenshot Studio & Loupe"]
     end
@@ -1121,9 +1139,10 @@ flowchart TB
         direction TB
         MainWorld["<b>Main World Bridge</b><br/>(main-world-bridge.js)<br/>Exposes window.__AGENT_PILOT__"]
         ContentScripts["<b>Isolated World Content Scripts</b>"]
-        CursorSim["<b>Virtual Mouse Cursor</b><br/>(cursor-simulator.js)<br/>Cubic Ease-Out & Ripple"]
+        CursorSim["<b>Virtual Mouse Cursor</b><br/>(cursor-simulator.js)<br/>Cubic Ease-Out &amp; Ripple"]
+        CursorWait["<b>Event-Driven Auto-Settle</b><br/>(cursor-wait.js)<br/>MutationObserver quiet window &amp; fast waitFor"]
         LockShield["<b>Human Lock Shield</b><br/>(lock-shield.js)<br/>Prevents Human Interference"]
-        DOMInspector["<b>DOM Inspector & Loupe</b><br/>(dom-inspector.js, eyedropper.js)"]
+        DOMInspector["<b>DOM Inspector &amp; Sticky-Ref Diff</b><br/>(dom-inspector.js, eyedropper.js)<br/>WeakMap @refs &amp; per-scope LRU baselines"]
         FeedbackHUD["<b>Feedback Studio HUD & Pinned Layer</b><br/>(feedback-studio/*)<br/>Pins, Rect Boxes, Source Detection"]
         TargetDOM["<b>Target Web Page DOM</b><br/>(React / Vue / Astro / HTML)"]
     end
@@ -1131,6 +1150,8 @@ flowchart TB
     %% Communication Links
     Agent -->|Stdio MCP JSON-RPC| ServerEntry
     Agent -.->|Direct HTTP POST /api| ServerEntry
+    ServerEntry --> CodeMode
+    ServerEntry --> DevToolsRT
     ServerEntry --> DualMode
     DualMode -->|No: First Process| Master
     DualMode -->|Yes: Port In Use| Forwarder
@@ -1152,6 +1173,7 @@ flowchart TB
     TabMgr -->|chrome.tabs.sendMessage| ContentScripts
 
     ContentScripts --> CursorSim
+    ContentScripts --> CursorWait
     ContentScripts --> LockShield
     ContentScripts --> DOMInspector
     ContentScripts --> FeedbackHUD
@@ -1210,6 +1232,36 @@ sequenceDiagram
     Ext-->>Server: WebSocket Response: { id: 42, result: { ... }, secretFilterEnabled: true }
     Server->>Server: sanitizeServerData(result) (Second security defense layer)
     Server-->>Agent: MCP Tool Response: { success: true, clicked: true }
+```
+
+---
+
+## 2b. ⚡ Low-Latency Loop (v1.7.0): Code Mode + Auto-Settle + Sticky-Ref Snapshot Diff
+
+When an AI agent runs exploratory or dynamic SPA workflows with `pilot_execute`, **v1.7.0** collapses action, waiting, and delta observation into a single round-trip while keeping `@ref` handles stable and baselines isolated per agent scope:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Agent as "🤖 AI Agent (pilot_execute)"
+    participant Sandbox as "Go Sobek Sandbox (cli/mcp)"
+    participant Bridge as "🌉 Bridge Server (58765)"
+    participant Bg as "🧩 Extension Background"
+    participant Wait as "⏱️ cursor-wait.js"
+    participant Snap as "🔍 dom-inspector.js"
+
+    Agent->>Sandbox: "pilot_execute({ agentName, agentColor, code })"
+    Sandbox->>Bridge: "page.click({ selector: '@4', settle: true, quietMs: 80, snapshotDiff: true })"
+    Bridge->>Bg: "Dispatch inside scoped Tab Group '🤖 <agentName>'"
+    Bg->>Wait: "action: wait_for_settle (MutationObserver quiet window)"
+    Note over Wait: "Ignores #agent-pilot-* overlays;<br/>caps gracefully at settleTimeoutMs"
+    Wait-->>Bg: "{ state: 'settled', settled: true, waitedMs }"
+    Bg->>Snap: "action: get_snapshot (diff: true, inherits maxElements, agentId scope)"
+    Note over Snap: "WeakMap keeps sticky @refs;<br/>falls back to compact full on modal backdrop / URL change"
+    Snap-->>Bg: "Compact delta (+added / -removed / ~changed or 'No changes')"
+    Bg-->>Bridge: "Sanitized click + settleResult + delta snapshot"
+    Bridge-->>Sandbox: "Plain sync value inside JS script"
+    Sandbox-->>Agent: "Filtered JSON summary (up to 71.9% fewer bytes)"
 ```
 
 ---
@@ -1639,6 +1691,9 @@ Dispatched via `chrome.tabs.sendMessage(tabId, { action: "...", ... })`:
 | `start_region_crop`| None | `{ success: true }` | Starts drag-to-select rectangular crop overlay |
 | `pick_color` | None | `{ success: boolean, color: {hex, rgb, rgba, hsl, oklch} }` | Activates 11x11 magnifying eyedropper loupe |
 | `set_agent_busy` | `busy: boolean, currentAction?: string` | `{ success: boolean, isAgentBusy: boolean, isSessionActive: boolean }` | Toggles glowing neon border and agent status indicator |
+| `get_snapshot` | `maxElements?: number, format?: "text"\|"json", diff?: boolean, snapshotDiff?: boolean, resetBaseline?: boolean, diffThreshold?: number, agentId?: string, baselineScope?: string` | `string \| SnapshotObject \| DeltaObject` | Captures full or sticky-ref delta interactive snapshot with per-scope LRU baselines and smart fallback |
+| `wait_for_settle` | `quietMs?: number, settleTimeoutMs?: number, timeoutMs?: number` | `{ success: true, state: "settled", settled: boolean, timedOut: boolean, waitedMs: number, quietMs: number, mutationsObserved: number }` | Waits for non-internal DOM mutations to stay quiet for `quietMs`, capping gracefully at timeout |
+| `set_capture_overlay` | `scope?: string, active: boolean, hideBorder?: boolean, hideCursor?: boolean, hideCursorCoords?: boolean, forceShowCursor?: boolean` | `{ success: true, tabId: number, scope: string, active: boolean }` | Hides the viewport lock border (and optionally cursor) during screenshots or MP4 recordings |
 
 ---
 
@@ -1676,7 +1731,8 @@ interface AgentPilotBridge {
   drag(from: string | { x: number, y: number }, to: string | { x: number, y: number }, steps?: number): Promise<any>;
   pressKey(key: string, selector?: string): Promise<any>;
   waitFor(options: any): Promise<any>;
-  snapshot(maxElements?: number, format?: string): Promise<any>;
+  waitForSettle(options?: { quietMs?: number, settleTimeoutMs?: number, timeoutMs?: number }): Promise<any>;
+  snapshot(maxElements?: number, format?: string, options?: { diff?: boolean, snapshotDiff?: boolean, resetBaseline?: boolean, diffThreshold?: number, agentId?: string, baselineScope?: string }): Promise<any>;
   fillForm(fields: any, submitSelector?: string, pressEnter?: boolean): Promise<any>;
   toggleInspector(enabled: boolean): Promise<{ success: boolean, active: boolean }>;
   isInspectorActive(): Promise<{ active: boolean }>;
@@ -1717,14 +1773,14 @@ Agent Pilot supports two MCP stdio server modes backed by the same 68-tool regis
 | **Navigation & Tabs** | `browser_open_tab`, `browser_close_tab`, `browser_list_tabs`, `browser_navigate` (4) | Lifecycle management of Chrome tabs inside the `🤖 Agent Pilot` tab group. |
 | **Instance & Session** | `browser_list_instances`, `browser_select_instance`, `browser_start_session`, `browser_end_session`, `browser_set_busy` (5) | Multi-browser discovery, instance routing, persistent neon cursor session, and user lock shield. |
 | **Page Interaction** | `browser_click`, `browser_type`, `browser_scroll`, `browser_hover`, `browser_drag`, `browser_press_key`, `browser_fill_form`, `browser_upload_file`, `browser_handle_dialog` (9) | Mouse and keyboard automation (synthetic DOM or trusted CDP via `via: "cdp"`), file uploads, and JavaScript dialogs. |
-| **Observation & Inspection**| `browser_snapshot`, `browser_screenshot`, `browser_get_element`, `browser_evaluate`, `browser_wait_for`, `browser_pick_color` (6) | DOM/accessibility snapshots, hardware-accelerated screenshots with annotations/spotlight, element geometry, JS execution, and color eyedropper. |
+| **Observation & Inspection**| `browser_snapshot`, `browser_screenshot`, `browser_get_element`, `browser_evaluate`, `browser_wait_for`, `browser_pick_color` (6) | Sticky-ref DOM/AX snapshots & delta diffs (`diff`/`snapshotDiff`/`resetBaseline`/`diffThreshold`), event-driven `settle`/`quietMs` waits, borderless annotated screenshots with opt-in `showCursor`/`cursorTarget`, element geometry, JS execution, and color eyedropper. |
 | **Batch Automation** | `browser_run_actions` (1) | Atomic multi-step action pipeline executing multiple actions in one round-trip (saving 80%+ tokens and latency). |
 | **Feedback Studio** | `browser_get_pending_feedback`, `browser_wait_for_feedback` (2) | 3-Channel visual UI feedback: retrieve inbox feedback sessions or reactive long-polling. |
 | **Emulation & Contexts**| `browser_emulate`, `browser_resize_page`, `browser_create_context`, `browser_list_contexts`, `browser_close_context` (5) | Device/viewport emulation and isolated multi-tenant browser contexts (negative tab IDs). |
 | **DevTools & Network** | `browser_devtools_status`, `browser_get_devtools_data`, `browser_list_network_requests`, `browser_get_network_request`, `browser_get_css_styles` (5) | CDP connection health, console/network stream buffers, HTTP response bodies, and computed/cascade CSS inspection. |
 | **Performance & Audit** | `browser_performance_metrics`, `browser_performance_trace`, `browser_performance_analyze_insight`, `browser_lighthouse_audit`, `browser_lighthouse_analyze_audit`, `browser_accessibility_snapshot` (6) | Core Web Vitals, timeline traces, trace insight analysis, Lighthouse performance/SEO audits, and full accessibility tree. |
 | **Memory & Heap** | `browser_heap_capability`, `browser_take_heapsnapshot`, `browser_analyze_heapsnapshot` (3) | HeapProfiler capability probing, V8 heap snapshots, retainer queries, and constructor diffing. |
-| **Screencast & Workers**| `browser_screencast_start`, `browser_screencast_stop`, `browser_service_workers` (3) | Native MP4 screen recording and Service Worker inspection/debugging. |
+| **Screencast & Workers**| `browser_screencast_start`, `browser_screencast_stop`, `browser_service_workers` (3) | Native borderless MP4 screen recording (opt-in `showCursor`, default `false`) and Service Worker inspection/debugging. |
 | **Chrome Recorder** | `browser_recorder_start`, `browser_recorder_stop`, `browser_recorder_state`, `browser_recorder_replay`, `browser_recorder_measure`, `browser_recorder_export`, `browser_recorder_import`, `browser_recorder_edit`, `browser_recorder_clear` (9) | Chrome DevTools Recorder flow capture, replay, performance measurement, export/import, and editing. |
 | **Extensions & WebAuthn**| `browser_manage_extensions`, `browser_webauthn` (2) | Chrome extension lifecycle management (install/toggle/reload) and virtual WebAuthn/Passkey credential emulation. |
 | **PWA & WebMCP Tools** | `browser_install_pwa`, `browser_launch_pwa`, `browser_uninstall_pwa`, `browser_get_os_app_state`, `browser_list_webmcp_tools`, `browser_execute_webmcp_tool`, `browser_list_3p_developer_tools`, `browser_execute_3p_developer_tool` (8) | Progressive Web App management, in-page WebMCP tool execution, and third-party developer tool integration. |
@@ -1818,11 +1874,31 @@ Measured across the same long-running multi-route QA session (CLI targeted local
 
 ---
 
+## ⚡ v1.7.0 A/B Benchmark: Pure Code Mode vs. Code Mode + DOM Diff + Auto-Settle
+
+Measured live on **native headful Google Chrome** (no Puppeteer, no `--enable-automation`, `navigator.webdriver === false`, `active: false` zero focus theft) with two concurrent colored Chrome Tab Groups (`🤖 Arm-PureCodeMode` blue vs. `🤖 Arm-CodeModeDiff` green) against a dynamic interactive SPA:
+
+### 1. 5-Case Multi-Turn SPA Comparison
+
+| Scenario | Pure Code Mode | Code Mode + Diff + Settle | Bytes / Tokens Saved | Time Saved |
+| :--- | :---: | :---: | :---: | :---: |
+| **Case 1:** Banner + sticky `@ref` + async modal (80 ms) + form + no-op (6 turns) | 19,156 B (≈ 4,789 tok) / 3,369 ms | **9,686 B** (≈ 2,422 tok) / **2,640 ms** | **-49.4%** | **-21.6%** |
+| **Case 2:** Live search filter (`24 → 1 → 0 empty → clear`, 4 turns) | 10,573 B (≈ 2,644 tok) / 2,960 ms | **9,565 B** (≈ 2,392 tok) / **2,581 ms** | **-9.5%** | **-12.8%** |
+| **Case 3:** Same-URL SPA view switch (`Tasks ↔ Settings`, 6 turns) | 12,640 B (≈ 3,160 tok) / 2,665 ms | **10,077 B** (≈ 2,520 tok) / **2,193 ms** | **-20.3%** | **-17.7%** |
+| **Case 4:** Incremental editing (5 small toggles, 6 turns) | 21,181 B (≈ 5,296 tok) / 2,815 ms | **5,959 B** (≈ 1,490 tok) / **2,353 ms** | **-71.9%** | **-16.4%** |
+| **Case 5:** Scroll + Load More (+6 rows) + verify (4 turns) | 15,088 B (≈ 3,772 tok) / 1,020 ms | **5,120 B** (≈ 1,280 tok) / **733 ms** | **-66.1%** | **-28.1%** |
+
+- **1-turn known workflow (single `pilot_execute`, avg of 2 rounds):** `11 → 9` internal calls, `3,540 ms → 2,483 ms` (**-29.9% faster**), and sticky `@ref` survives top-of-DOM banner insertion (`data-hits=1`) with no re-snapshot.
+- **Modal-backdrop & empty-state guard:** When a modal covers the page or a filter yields 0 matches (`denom > 5` and `removed > current`), delta mode falls back to a compact full snapshot instead of emitting dozens of `- removed` lines (e.g. `filter_empty`: `556 B` vs `1,698 B`).
+- **4 concurrent headful Extension Tab-Group subagents (`TabGrp-Alpha` blue/CLI, `TabGrp-Beta` green/Code Mode, `TabGrp-Gamma` purple/Code Mode, `TabGrp-Delta` red/Code Mode):** all 4 passed with `webdriver: false`, `hasHeadlessUA: false`, `active: false` (zero focus theft), and `errors: []`.
+
+---
+
 ## 💡 Recommendations for AI Agents
 
-1. **Use MCP Code Mode (`agent-pilot mcp`) — Default for MCP & multi-step QA**:
-   - Best when scanning multiple routes, paginating, filtering noisy DevTools/DOM payloads inside JS, running in MCP-only hosts without shell access, or reducing turn count on long context sessions.
-   - Keep script return values compact (< 2 KB) and always close tabs in `finally`.
+1. **Use MCP Code Mode (`agent-pilot mcp`) + `settle: true` + `diff: true` / `snapshotDiff: true` (v1.7.0)**:
+   - Best default for multi-turn dynamic SPAs, scanning multiple routes, filtering noisy DevTools/DOM payloads inside JS, and reducing both token volume (**up to 71.9% smaller**) and latency (**12.8–29.9% faster**).
+   - Keep script return values compact (< 2 KB), leave your group's primary tab open for reuse, and close only extra `newTab: true` tabs or isolated `contextId`s in `finally`.
 2. **Use Standalone CLI (`agent-pilot`) when combining with shell workflows**:
    - Ideal for CI, DB/file seeding, pipes (`jq`), authenticated binary downloads (`agent-pilot download`), and quick 1–2 command checks.
 3. **Use Classic MCP (`agent-pilot mcp --mode classic`) only for step-by-step exploration & granular approvals**:
@@ -1839,7 +1915,7 @@ Source: https://ducconit.github.io/agent-pilot/bundles/README.ubuntu.md
 Dedicated installation bundle for **Ubuntu / Debian / Linux (x86_64 / amd64)**, packaging the Chrome Extension, static MCP Server binary, and Agent Skill:
 
 ```text
-agent-pilot-v1.6.0-linux/
+agent-pilot-v1.7.0-linux/
 ├── extensions/            Chrome Extension (Manifest V3) — loaded unpacked in Chrome/Chromium
 ├── install.sh             1-step automated installation script for Ubuntu/Linux
 ├── skills/agent-pilot/    Agent Skill + scripts/agent-pilot native binary
@@ -1937,7 +2013,7 @@ Source: https://ducconit.github.io/agent-pilot/bundles/README.macos.md
 Dedicated installation bundle for **macOS (darwin-arm64 — Apple Silicon M1-M4)**, packaging the Chrome Extension, static MCP Server binary, and Agent Skill:
 
 ```text
-agent-pilot-v1.6.0-macos/
+agent-pilot-v1.7.0-macos/
 ├── extensions/            Chrome Extension (Manifest V3) — loaded unpacked in Chrome/Brave/Arc
 ├── install.sh             1-step automated installation script for macOS (clears Gatekeeper quarantine)
 ├── skills/agent-pilot/    Agent Skill + scripts/agent-pilot native binary
@@ -2042,7 +2118,7 @@ Source: https://ducconit.github.io/agent-pilot/bundles/README.windows.md
 Dedicated installation bundle for **Windows 10 / Windows 11 (x86_64 / amd64)**, packaging the Chrome/Edge Extension, static MCP Server binary, and Agent Skill:
 
 ```text
-agent-pilot-v1.6.0-windows\
+agent-pilot-v1.7.0-windows\
 ├── extensions\            Chrome Extension (Manifest V3) — loaded unpacked in Chrome/Edge/Brave
 ├── install.ps1            1-step automated PowerShell installer for Windows
 ├── skills\agent-pilot\    Agent Skill + scripts\agent-pilot.exe native binary
@@ -2164,14 +2240,14 @@ sequenceDiagram
     participant Worker as ⚙️ Extension Service Worker<br/>(Manifest V3)
     participant Page as 🌐 Target Browser Tab<br/>(DOM / CDP Engine)
 
-    Agent->>Bridge: 1. Dispatch intent (Navigate, Click, Type, Audit)
-    Bridge->>Bridge: 2. Validate session & authenticate local request
+    Agent->>Bridge: 1. Dispatch intent (CLI / Code Mode pilot_execute / Classic MCP)
+    Bridge->>Bridge: 2. Validate session, scope agent Tab Group & authenticate
     Bridge->>Worker: 3. Forward command over persistent WebSocket
-    Worker->>Page: 4. Execute via Synthetic DOM or Trusted CDP
-    Page-->>Worker: 5. Return DOM snapshot, visual state, or telemetry
+    Worker->>Page: 4. Execute via Synthetic DOM or Trusted CDP + MutationObserver settle
+    Page-->>Worker: 5. Return sticky-ref snapshot/delta, visual state, or telemetry
     Worker->>Worker: 6. Sanitize & redact sensitive tokens/secrets
     Worker-->>Bridge: 7. Stream sanitized response payload
-    Bridge-->>Agent: 8. Deliver structured result to AI context
+    Bridge-->>Agent: 8. Deliver compact result to AI context
 ```
 
 ### The Four Operational Stages
@@ -2192,20 +2268,20 @@ The project is strictly divided into decoupled functional modules to ensure main
 ```mermaid
 flowchart TB
     subgraph AI["AI Ecosystem Layer"]
-        A1["Agent Skills Interface"]
-        A2["MCP Protocol Server"]
+        A1["Agent Skills & Standalone CLI"]
+        A2["Pure-Go MCP Code Mode (default) & Classic MCP"]
     end
 
     subgraph Daemon["Local Host Daemon"]
         D1["IPC WebSocket & REST Bridge"]
-        D2["Embedded DevTools & Lighthouse Runtime"]
+        D2["Embedded DevTools, AX Diff & MP4 Video Runtime"]
         D3["OS Service Manager"]
     end
 
     subgraph Extension["Chrome Extension (Manifest V3)"]
-        E1["Background Coordinator & Tab Isolation"]
-        E2["CDP Session & Debugger Manager"]
-        E3["In-Page Neon Cursor & DOM Inspector"]
+        E1["Background Coordinator & Per-Agent Tab Groups"]
+        E2["CDP Session & Borderless Capture Overlay"]
+        E3["Neon Cursor, Auto-Settle & Sticky-Ref Snapshot Diff"]
         E4["Side Panel Feedback Studio"]
     end
 

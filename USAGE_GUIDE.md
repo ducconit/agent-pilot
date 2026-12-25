@@ -299,12 +299,12 @@ Engineers and AI agents can automate Chrome directly from the terminal using the
 | `hover` | `agent-pilot hover <selector>` | Hover virtual cursor over DOM element to trigger `:hover` CSS and dynamic JS tooltips | ❌ No |
 | `drag` | `agent-pilot drag <from> <to>` | Drag element or coordinates (`--from-x`, `--from-y`, `--to-x`, `--to-y`); supports `--hold` and `--via cdp` | ⚙️ Optional (`--via cdp`) |
 | `key` | `agent-pilot key <key1> [key2...]` | Send single keys, shortcuts (`Ctrl+A`, `Ctrl+V`), or sequences (`--delay`, `--repeat`) | ❌ No |
-| `wait` | `agent-pilot wait [selector\|text\|ms]` | Wait for selector, text, state (`visible`, `attached`), or fixed sleep milliseconds | ❌ No |
+| `wait` | `agent-pilot wait [selector\|text\|ms]` | Wait for selector/text (`MutationObserver`-accelerated), DOM settle (`--settle`, `--quiet-ms`, `--settle-timeout`), `--network-idle`, or fixed sleep | ❌ No |
 | `upload` | `agent-pilot upload <selector> <files...>` | Upload local files to `<input type="file">` via CDP or synthetic `DataTransfer` fallback | ⚙️ Optional (`--via auto`) |
 | `dialog` | `agent-pilot dialog <accept\|dismiss>` | Automatically handle JavaScript dialogs (`alert`, `confirm`, `prompt`) with prompt text | ✅ Yes |
 | `inspect` | `agent-pilot inspect <selector>` | Inspect element bounds, selector, XPath, text, and computed CSS (`--styles`) | ❌ No |
-| `snapshot` | `agent-pilot snapshot` | Extract ultra-compact interactive element map (`@1`, `@2`...) for LLM context (supports `-s` for SoM screenshot) | ❌ No |
-| `screenshot` | `agent-pilot screenshot` | Capture high-res screenshot with annotations (`-i`/`--annotate-interactive`, `--som-color`, `--highlight`, `--step`) | ✅ Yes (bg tabs) |
+| `snapshot` | `agent-pilot snapshot` | Extract compact interactive element map (`@1`, `@2`...) or sticky-ref delta (`--diff`, `--reset-baseline`, `--diff-threshold`, `--settle`, `-s` SoM screenshot) | ❌ No |
+| `screenshot` | `agent-pilot screenshot` | Capture borderless high-res screenshot with annotations (`-i`/`--annotate-interactive`, `--som-color`, `--highlight`, `--step`, opt-in `--show-cursor`/`--cursor-target`) | ✅ Yes (bg tabs) |
 | `close` | `agent-pilot close [ids...\|--all]` | Close current tab, specified tab ID(s), or all tabs in the `🤖 Agent Pilot` group | ❌ No |
 | `tabs` | `agent-pilot tabs` | List all open tabs in the `🤖 Agent Pilot` group (Aliases: `list`, `ls`) | ❌ No |
 
@@ -347,8 +347,13 @@ agent-pilot open "https://example.com" --active
 # Reload tab bypassing cache
 agent-pilot navigate reload --ignore-cache --tab 12345
 
-# Capture interactive element snapshot (@1, @2...)
-agent-pilot snapshot --tab 12345
+# Capture full baseline interactive snapshot (@1, @2...)
+agent-pilot snapshot --tab 12345 --settle
+
+# Incremental sticky-ref delta snapshot & inline settle + diff (v1.7.0)
+agent-pilot snapshot --diff --settle --tab 12345
+agent-pilot click ".btn-search" --settle --quiet-ms 120 --snapshot-diff --tab 12345
+agent-pilot wait --settle --quiet-ms 150 --settle-timeout 2500 --tab 12345
 
 # Type text into search box and press Enter
 agent-pilot type "#search-box" "mechanical keyboard" --clear --enter

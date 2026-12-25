@@ -42,6 +42,17 @@ Dành cho các IDE và ứng dụng hỗ trợ chuẩn MCP, Agent Pilot tích h�
 ```
 *(Code Mode là mặc định từ `v1.6.0`; thêm `"--mode", "classic"` nếu cần Classic Mode đầy đủ 68 tool. Sandbox tự động giới hạn script `256 KiB`, timeout `timeoutMs` mặc định `60000` (tối đa `300000`), `maxCalls` mặc định `150` (tối đa `500`), giới hạn log/output, báo `unclosedTabIds` + `failedCall` khi lỗi, và che giấu secret qua `bridge.SanitizeData`.)*
 
+**Mẫu tương tác nhanh v1.7.0 (`settle` + sticky-ref `diff` + Tab Group màu riêng):**
+```js
+// pilot_execute({ agentName: "QA-App", agentColor: "blue", code: ... })
+const tab = pilot.openTab({ url: "http://127.0.0.1:3000", settle: true, quietMs: 80 });
+const base = pilot.snapshot({ tabId: tab.id, format: "json", resetBaseline: true });
+const btn = base.elements.find((e) => (e.label || "").includes("Save"));
+// Sticky @ref giữ nguyên kể cả khi DOM chèn thêm banner; chỉ trả +added/-removed/~changed
+const after = pilot.click({ tabId: tab.id, selector: btn.ref, settle: true, snapshotDiff: true });
+return { tabId: tab.id, settledInMs: after.settleResult?.waitedMs, delta: after.snapshot };
+```
+
 | AI Agent / Công cụ | Chế độ hỗ trợ | File cấu hình / Lệnh cài đặt |
 | :--- | :--- | :--- |
 | **Claude Code** | Skills + CLI, MCP | `npx skills add ...` hoặc `claude mcp add agent-pilot -- agent-pilot mcp` |

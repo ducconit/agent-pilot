@@ -1,6 +1,6 @@
-# Agent Pilot (Tiếng Việt) — Full Documentation (v1.6.3)
+# Agent Pilot (Tiếng Việt) — Full Documentation (v1.7.0)
 
-> Cầu nối điều khiển trình duyệt cục bộ (v1.6.3) cho AI Agent trên một cổng chung (58765). Hỗ trợ Skills + Go CLI độc lập và stdio MCP — **Pure-Go MCP Code Mode (`agent-pilot mcp`) là mặc định** (2 tool trong sandbox, giảm 96.9% schema, không cần Node.js; dùng `--mode classic` nếu cần 68 tool rời).
+> Cầu nối điều khiển trình duyệt cục bộ (v1.7.0) cho AI Agent trên một cổng chung (58765). Hỗ trợ Skills + Go CLI độc lập và stdio MCP — **Pure-Go MCP Code Mode (`agent-pilot mcp`) là mặc định** (2 tool trong sandbox, giảm 96.9% schema, không cần Node.js; dùng `--mode classic` nếu cần 68 tool rời).
 
 ---
 
@@ -308,12 +308,12 @@ Kỹ sư kiểm thử tự động và AI Agent có thể điều khiển Chrome
 | `hover` | `agent-pilot hover <selector>` | Di chuột ảo vào phần tử DOM để kích hoạt hiệu ứng CSS `:hover` và popup tooltip | ❌ Không |
 | `drag` | `agent-pilot drag <from> <to>` | Kéo thả phần tử hoặc tọa độ (`--from-x`, `--from-y`, `--to-x`, `--to-y`); hỗ trợ `--hold` và `--via cdp` | ⚙️ Tùy chọn (`--via cdp`) |
 | `key` | `agent-pilot key <key1> [key2...]` | Gửi phím đơn, tổ hợp phím tắt (`Ctrl+A`, `Ctrl+V`), hoặc chuỗi phím (`--delay`, `--repeat`) | ❌ Không |
-| `wait` | `agent-pilot wait [selector\|text\|ms]` | Chờ selector, đoạn text, trạng thái (`visible`, `attached`), hoặc sleep số mili-giây cố định | ❌ Không |
+| `wait` | `agent-pilot wait [selector\|text\|ms]` | Chờ selector/text (tăng tốc bằng `MutationObserver`), ổn định DOM (`--settle`, `--quiet-ms`, `--settle-timeout`), `--network-idle`, hoặc sleep cố định | ❌ Không |
 | `upload` | `agent-pilot upload <selector> <files...>` | Tải file từ máy lên ô input file qua CDP hoặc cơ chế fallback synthetic `DataTransfer` | ⚙️ Tùy chọn (`--via auto`) |
 | `dialog` | `agent-pilot dialog <accept\|dismiss>` | Tự động xử lý các hộp thoại JavaScript (`alert`, `confirm`, `prompt`) kèm nội dung phản hồi | ✅ Có |
 | `inspect` | `agent-pilot inspect <selector>` | Soi tọa độ khung bao (rect), CSS selector, XPath, text và thuộc tính CSS tính toán (`--styles`) | ❌ Không |
-| `snapshot` | `agent-pilot snapshot` | Trích xuất bản đồ tương tác siêu nhẹ (`@1`, `@2`...) tối ưu cho context window của LLM (hỗ trợ `-s` chụp ảnh SoM) | ❌ Không |
-| `screenshot` | `agent-pilot screenshot` | Chụp ảnh màn hình độ nét cao kèm chú thích (`-i`/`--annotate-interactive`, `--som-color`, `--highlight`, `--step`) | ✅ Có (tab ngầm) |
+| `snapshot` | `agent-pilot snapshot` | Trích xuất bản đồ tương tác siêu nhẹ (`@1`, `@2`...) hoặc delta giữ sticky `@ref` (`--diff`, `--reset-baseline`, `--diff-threshold`, `--settle`, `-s` SoM) | ❌ Không |
+| `screenshot` | `agent-pilot screenshot` | Chụp ảnh không viền độ nét cao kèm chú thích (`-i`/`--annotate-interactive`, `--som-color`, `--highlight`, `--step`, tùy chọn `--show-cursor`/`--cursor-target`) | ✅ Có (tab ngầm) |
 | `close` | `agent-pilot close [ids...\|--all]` | Đóng tab hiện tại, danh sách tab ID chỉ định hoặc toàn bộ tab trong nhóm `🤖 Agent Pilot` | ❌ Không |
 | `tabs` | `agent-pilot tabs` | Liệt kê danh sách tất cả các tab đang mở trong nhóm `🤖 Agent Pilot` (Alias: `list`, `ls`) | ❌ Không |
 
@@ -356,8 +356,13 @@ agent-pilot open "https://example.com" --active
 # Tải lại trang bỏ qua bộ nhớ đệm
 agent-pilot navigate reload --ignore-cache --tab 12345
 
-# Chụp cây DOM tương tác siêu nhẹ (@1, @2...)
-agent-pilot snapshot --tab 12345
+# Chụp baseline DOM tương tác siêu nhẹ (@1, @2...)
+agent-pilot snapshot --tab 12345 --settle
+
+# Chụp delta giữ nguyên sticky @ref & kết hợp settle + snapshot-diff (v1.7.0)
+agent-pilot snapshot --diff --settle --tab 12345
+agent-pilot click ".btn-search" --settle --quiet-ms 120 --snapshot-diff --tab 12345
+agent-pilot wait --settle --quiet-ms 150 --settle-timeout 2500 --tab 12345
 
 # Gõ văn bản vào ô tìm kiếm và nhấn Enter
 agent-pilot type "#search-box" "laptop gaming" --clear --enter
@@ -629,6 +634,17 @@ Dành cho các IDE và ứng dụng hỗ trợ chuẩn MCP, Agent Pilot tích h�
 }
 ```
 *(Code Mode là mặc định từ `v1.6.0`; thêm `"--mode", "classic"` nếu cần Classic Mode đầy đủ 68 tool. Sandbox tự động giới hạn script `256 KiB`, timeout `timeoutMs` mặc định `60000` (tối đa `300000`), `maxCalls` mặc định `150` (tối đa `500`), giới hạn log/output, báo `unclosedTabIds` + `failedCall` khi lỗi, và che giấu secret qua `bridge.SanitizeData`.)*
+
+**Mẫu tương tác nhanh v1.7.0 (`settle` + sticky-ref `diff` + Tab Group màu riêng):**
+```js
+// pilot_execute({ agentName: "QA-App", agentColor: "blue", code: ... })
+const tab = pilot.openTab({ url: "http://127.0.0.1:3000", settle: true, quietMs: 80 });
+const base = pilot.snapshot({ tabId: tab.id, format: "json", resetBaseline: true });
+const btn = base.elements.find((e) => (e.label || "").includes("Save"));
+// Sticky @ref giữ nguyên kể cả khi DOM chèn thêm banner; chỉ trả +added/-removed/~changed
+const after = pilot.click({ tabId: tab.id, selector: btn.ref, settle: true, snapshotDiff: true });
+return { tabId: tab.id, settledInMs: after.settleResult?.waitedMs, delta: after.snapshot };
+```
 
 | AI Agent / Công cụ | Chế độ hỗ trợ | File cấu hình / Lệnh cài đặt |
 | :--- | :--- | :--- |
@@ -1053,7 +1069,7 @@ Hãy tự cài đặt Agent Pilot trên Windows (PowerShell) và cấu hình s�
 Khi chạy `npm run pack:bundle` (hoặc `npm run pack:bundle:ubuntu`, `npm run pack:bundle:macos`, `npm run pack:bundle:windows`), hệ thống tạo ra 3 gói `.zip` tại `dist/bundles/` với cấu trúc:
 
 ```text
-agent-pilot-v1.6.0-<os>/
+agent-pilot-v1.7.0-<os>/
 ├── extensions/            Chrome Extension (Manifest V3) — nạp trực tiếp vào Chrome (Load unpacked)
 ├── install.sh / .ps1      Script cài đặt 1 lệnh theo đúng hệ điều hành
 ├── skills/agent-pilot/    Agent Skill + scripts/agent-pilot(.exe) native CLI/MCP
@@ -1082,7 +1098,7 @@ Apache-2.0 License · Tác giả **DNT** ([@ducconit](https://github.com/ducconi
 Source: https://ducconit.github.io/agent-pilot/vi/ARCHITECTURE.md
 
 # 🏛️ Tài Liệu Kiến Trúc Hệ Thống Agent Pilot
-**Phiên bản**: v1.6.0
+**Phiên bản**: v1.7.0
 **Mục tiêu**: Cung cấp giao diện kiểm soát trình duyệt hoàn chỉnh cho AI Coding Agent (Antigravity First), độ trễ thấp, không chiếm quyền focus, hỗ trợ CDP và phản hồi trực quan (Visual Feedback)
 **Tác giả duy trì**: DNT ([github.com/ducconit](https://github.com/ducconit))
 
@@ -1101,6 +1117,8 @@ flowchart TB
     subgraph BridgeLayer["🌉 2. TẦNG CẦU NỐI & CLI (GOLANG STANDALONE ENGINE)"]
         direction TB
         ServerEntry["<b>Agent Pilot Engine (cli/agent-pilot)</b><br/>Port 58765 (Local Loopback 127.0.0.1)"]
+        CodeMode["<b>Pure-Go MCP Code Mode (sobek)</b><br/>pilot_search &amp; pilot_execute (mặc định)"]
+        DevToolsRT["<b>Embedded DevTools Runtime</b><br/>(devtools/ — isolated contexts, Lighthouse, MP4)"]
         DualMode{"<b>Dual Mode Engine</b><br/>Port Busy?"}
         Master["<b>Master Mode</b><br/>Binds WebSocket ws://127.0.0.1:58765"]
         Forwarder["<b>Forwarder Mode</b><br/>Forwards Stdio to HTTP POST /api"]
@@ -1113,10 +1131,10 @@ flowchart TB
         direction TB
         SW["<b>Background Service Worker (background.js)</b>"]
         WSClient["<b>Bridge Client</b><br/>(bridge-client.js)"]
-        TabMgr["<b>Tab & Lock Manager</b><br/>(tab-manager.js)<br/>• Tab Groups '🤖 Agent Pilot'<br/>• runWithTabLock"]
+        TabMgr["<b>Tab &amp; Lock Manager</b><br/>(tab-manager.js)<br/>• Tab Group riêng '🤖 &lt;AgentName&gt;'<br/>• runWithTabLock"]
         CDPMgr["<b>CDP Manager</b><br/>(cdp-manager.js)<br/>• chrome.debugger (v1.3)<br/>• Console, Network, Perf"]
         BatchExec["<b>Batch Executor</b><br/>(batch-executor.js)<br/>• Single Tool Call<br/>• omitDataUrls RAM Guard"]
-        ShotSvc["<b>Screenshot Service</b><br/>(screenshot-service.js)<br/>• CDP Screen Capture<br/>• OffscreenCanvas Crop"]
+        ShotSvc["<b>Screenshot &amp; Overlay Service</b><br/>(screenshot-service.js)<br/>• Chụp không viền (setCaptureOverlay)<br/>• OffscreenCanvas &amp; con trỏ opt-in"]
         ClientRedactor["<b>Secret Sanitizer Layer</b><br/>(secret-sanitizer.js)<br/>• WeakSet Anti-Recursion"]
         SidePanel["<b>Side Panel UI</b><br/>(sidepanel.html/js)<br/>• Agent Monitor & Inspector<br/>• Screenshot Studio & Loupe"]
     end
@@ -1125,9 +1143,10 @@ flowchart TB
         direction TB
         MainWorld["<b>Main World Bridge</b><br/>(main-world-bridge.js)<br/>Exposes window.__AGENT_PILOT__"]
         ContentScripts["<b>Isolated World Content Scripts</b>"]
-        CursorSim["<b>Virtual Mouse Cursor</b><br/>(cursor-simulator.js)<br/>Cubic Ease-Out & Ripple"]
+        CursorSim["<b>Virtual Mouse Cursor</b><br/>(cursor-simulator.js)<br/>Cubic Ease-Out &amp; Ripple"]
+        CursorWait["<b>Event-Driven Auto-Settle</b><br/>(cursor-wait.js)<br/>MutationObserver quiet window &amp; fast waitFor"]
         LockShield["<b>Human Lock Shield</b><br/>(lock-shield.js)<br/>Prevents Human Interference"]
-        DOMInspector["<b>DOM Inspector & Loupe</b><br/>(dom-inspector.js, eyedropper.js)"]
+        DOMInspector["<b>DOM Inspector &amp; Sticky-Ref Diff</b><br/>(dom-inspector.js, eyedropper.js)<br/>WeakMap @refs &amp; LRU baseline theo scope"]
         FeedbackHUD["<b>Feedback Studio HUD & Pinned Layer</b><br/>(feedback-studio/*)<br/>Pins, Rect Boxes, Source Detection"]
         TargetDOM["<b>Target Web Page DOM</b><br/>(React / Vue / Astro / HTML)"]
     end
@@ -1135,6 +1154,8 @@ flowchart TB
     %% Communication Links
     Agent -->|Stdio MCP JSON-RPC| ServerEntry
     Agent -.->|Direct HTTP POST /api| ServerEntry
+    ServerEntry --> CodeMode
+    ServerEntry --> DevToolsRT
     ServerEntry --> DualMode
     DualMode -->|No: First Process| Master
     DualMode -->|Yes: Port In Use| Forwarder
@@ -1156,6 +1177,7 @@ flowchart TB
     TabMgr -->|chrome.tabs.sendMessage| ContentScripts
 
     ContentScripts --> CursorSim
+    ContentScripts --> CursorWait
     ContentScripts --> LockShield
     ContentScripts --> DOMInspector
     ContentScripts --> FeedbackHUD
@@ -1214,6 +1236,36 @@ sequenceDiagram
     Ext-->>Server: WebSocket Response: { id: 42, result: { ... }, secretFilterEnabled: true }
     Server->>Server: sanitizeServerData(result) (Lớp lọc bảo mật thứ hai)
     Server-->>Agent: MCP Tool Response: { success: true, clicked: true }
+```
+
+---
+
+## 2b. ⚡ Vòng Lặp Độ Trễ Thấp (v1.7.0): Code Mode + Auto-Settle + Sticky-Ref Snapshot Diff
+
+Khi AI Agent thao tác trên SPA động qua `pilot_execute`, **v1.7.0** gộp hành động + chờ ổn định DOM + trả delta vào 1 vòng duy nhất, giữ nguyên `@ref` cũ và cô lập baseline theo từng agent scope:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Agent as "🤖 AI Agent (pilot_execute)"
+    participant Sandbox as "Go Sobek Sandbox (cli/mcp)"
+    participant Bridge as "🌉 Bridge Server (58765)"
+    participant Bg as "🧩 Extension Background"
+    participant Wait as "⏱️ cursor-wait.js"
+    participant Snap as "🔍 dom-inspector.js"
+
+    Agent->>Sandbox: "pilot_execute({ agentName, agentColor, code })"
+    Sandbox->>Bridge: "page.click({ selector: '@4', settle: true, quietMs: 80, snapshotDiff: true })"
+    Bridge->>Bg: "Điều phối trong Tab Group riêng '🤖 <agentName>'"
+    Bg->>Wait: "action: wait_for_settle (MutationObserver quiet window)"
+    Note over Wait: "Bỏ qua overlay #agent-pilot-*;<br/>cap an toàn tại settleTimeoutMs"
+    Wait-->>Bg: "{ state: 'settled', settled: true, waitedMs }"
+    Bg->>Snap: "action: get_snapshot (diff: true, kế thừa maxElements, scope agentId)"
+    Note over Snap: "WeakMap giữ sticky @ref;<br/>fallback full gọn khi modal che nền / đổi URL"
+    Snap-->>Bg: "Delta gọn (+added / -removed / ~changed hoặc 'No changes')"
+    Bg-->>Bridge: "Phản hồi đã lọc secret: click + settleResult + delta"
+    Bridge-->>Sandbox: "Giá trị đồng bộ ngay trong JS"
+    Sandbox-->>Agent: "Tóm tắt JSON gọn (giảm tới 71.9% dung lượng)"
 ```
 
 ---
@@ -1644,6 +1696,9 @@ Các lệnh được gửi qua `chrome.tabs.sendMessage(tabId, { action: "...", 
 | `start_region_crop`| Không | `{ success: true }` | Bật lớp phủ kéo thả chữ nhật để chọn vùng chụp |
 | `pick_color` | Không | `{ success: boolean, color: {hex, rgb, rgba, hsl, oklch} }` | Mở công cụ lấy màu pixel trên màn hình với 5 định dạng |
 | `set_agent_busy` | `busy: boolean, currentAction?: string` | `{ success: boolean, isAgentBusy: boolean, isSessionActive: boolean }` | Bật/tắt viền phát sáng và pill trạng thái hoạt động của Agent |
+| `get_snapshot` | `maxElements?: number, format?: "text"\|"json", diff?: boolean, snapshotDiff?: boolean, resetBaseline?: boolean, diffThreshold?: number, agentId?: string, baselineScope?: string` | `string \| SnapshotObject \| DeltaObject` | Chụp full hoặc delta snapshot giữ nguyên sticky `@ref` theo baseline từng scope (LRU) kèm fallback tự động |
+| `wait_for_settle` | `quietMs?: number, settleTimeoutMs?: number, timeoutMs?: number` | `{ success: true, state: "settled", settled: boolean, timedOut: boolean, waitedMs: number, quietMs: number, mutationsObserved: number }` | Chờ DOM tĩnh trong cửa sổ `quietMs` (bỏ qua overlay `#agent-pilot-*`), cap an toàn khi gặp ticker |
+| `set_capture_overlay` | `scope?: string, active: boolean, hideBorder?: boolean, hideCursor?: boolean, hideCursorCoords?: boolean, forceShowCursor?: boolean` | `{ success: true, tabId: number, scope: string, active: boolean }` | Ẩn viền lock (và tùy chọn con trỏ ảo) khi chụp screenshot hoặc quay MP4 |
 
 ---
 
@@ -1681,7 +1736,8 @@ interface AgentPilotBridge {
   drag(from: string | { x: number, y: number }, to: string | { x: number, y: number }, steps?: number): Promise<any>;
   pressKey(key: string, selector?: string): Promise<any>;
   waitFor(options: any): Promise<any>;
-  snapshot(maxElements?: number, format?: string): Promise<any>;
+  waitForSettle(options?: { quietMs?: number, settleTimeoutMs?: number, timeoutMs?: number }): Promise<any>;
+  snapshot(maxElements?: number, format?: string, options?: { diff?: boolean, snapshotDiff?: boolean, resetBaseline?: boolean, diffThreshold?: number, agentId?: string, baselineScope?: string }): Promise<any>;
   fillForm(fields: any, submitSelector?: string, pressEnter?: boolean): Promise<any>;
   toggleInspector(enabled: boolean): Promise<{ success: boolean, active: boolean }>;
   isInspectorActive(): Promise<{ active: boolean }>;
@@ -1722,14 +1778,14 @@ Agent Pilot hỗ trợ hai chế độ MCP stdio dùng chung bộ 68 tool SSOT (
 | **Quản lý Tab & Điều hướng** | `browser_open_tab`, `browser_close_tab`, `browser_list_tabs`, `browser_navigate` (4) | Vòng đời tab Chrome trong nhóm tab cách ly `🤖 Agent Pilot`. |
 | **Instance & Phiên làm việc** | `browser_list_instances`, `browser_select_instance`, `browser_start_session`, `browser_end_session`, `browser_set_busy` (5) | Khám phá đa trình duyệt, định tuyến instance, duy trì phiên hiển thị chuột neon và khiên khóa tương tác người dùng. |
 | **Tương tác Trang Web** | `browser_click`, `browser_type`, `browser_scroll`, `browser_hover`, `browser_drag`, `browser_press_key`, `browser_fill_form`, `browser_upload_file`, `browser_handle_dialog` (9) | Tự động hóa chuột & bàn phím (synthetic DOM hoặc CDP đáng tin cậy qua `via: "cdp"`), tải lên tệp tin và xử lý hộp thoại JS. |
-| **Quan sát & Thanh tra** | `browser_snapshot`, `browser_screenshot`, `browser_get_element`, `browser_evaluate`, `browser_wait_for`, `browser_pick_color` (6) | Bản chụp DOM/Accessibility, chụp ảnh màn hình tăng tốc phần cứng kèm chú thích/spotlight, hình học phần tử, chạy JS và nhặt mã màu. |
+| **Quan sát & Thanh tra** | `browser_snapshot`, `browser_screenshot`, `browser_get_element`, `browser_evaluate`, `browser_wait_for`, `browser_pick_color` (6) | Sticky-ref DOM/AX snapshot & delta diff (`diff`/`snapshotDiff`/`resetBaseline`/`diffThreshold`), chờ tự động theo `MutationObserver` (`settle`/`quietMs`), chụp ảnh không viền kèm chú thích & `showCursor`/`cursorTarget` opt-in, hình học phần tử, chạy JS và nhặt mã màu. |
 | **Thực thi Hàng loạt** | `browser_run_actions` (1) | Bộ máy thực thi chuỗi hành động nguyên tử trong 1 round-trip (tiết kiệm 80%+ token và độ trễ). |
 | **Feedback Studio** | `browser_get_pending_feedback`, `browser_wait_for_feedback` (2) | Hệ thống phản hồi trực quan 3 kênh: đọc phản hồi từ hộp thư đến hoặc long-polling thời gian thực. |
 | **Giả lập & Bối cảnh Cô lập** | `browser_emulate`, `browser_resize_page`, `browser_create_context`, `browser_list_contexts`, `browser_close_context` (5) | Giả lập thiết bị/khung nhìn và tạo bối cảnh trình duyệt cô lập nhiều người dùng (tab ID âm). |
 | **DevTools & Mạng** | `browser_devtools_status`, `browser_get_devtools_data`, `browser_list_network_requests`, `browser_get_network_request`, `browser_get_css_styles` (5) | Kiểm tra kết nối CDP, bộ đệm console/network, nội dung response HTTP và thanh tra CSS computed/cascade. |
 | **Hiệu năng & Kiểm định** | `browser_performance_metrics`, `browser_performance_trace`, `browser_performance_analyze_insight`, `browser_lighthouse_audit`, `browser_lighthouse_analyze_audit`, `browser_accessibility_snapshot` (6) | Đo lường Core Web Vitals, trace timeline, phân tích insight hiệu năng, kiểm định Lighthouse và cây accessibility. |
 | **Bộ nhớ & JS Heap** | `browser_heap_capability`, `browser_take_heapsnapshot`, `browser_analyze_heapsnapshot` (3) | Kiểm tra năng lực HeapProfiler, chụp snapshot V8 heap, truy vấn retainers và so sánh constructor. |
-| **Ghi hình & Service Workers** | `browser_screencast_start`, `browser_screencast_stop`, `browser_service_workers` (3) | Ghi video màn hình MP4 gốc và kiểm tra/debug Service Workers. |
+| **Ghi hình & Service Workers** | `browser_screencast_start`, `browser_screencast_stop`, `browser_service_workers` (3) | Ghi video màn hình MP4 không viền (`showCursor` opt-in, mặc định `false`) và kiểm tra/debug Service Workers. |
 | **Chrome Recorder** | `browser_recorder_start`, `browser_recorder_stop`, `browser_recorder_state`, `browser_recorder_replay`, `browser_recorder_measure`, `browser_recorder_export`, `browser_recorder_import`, `browser_recorder_edit`, `browser_recorder_clear` (9) | Ghi lại luồng DevTools Recorder, phát lại, đo lường hiệu năng, xuất/nhập JSON và chỉnh sửa bước. |
 | **Extensions & WebAuthn** | `browser_manage_extensions`, `browser_webauthn` (2) | Quản lý vòng đời tiện ích mở rộng Chrome (install/toggle/reload) và giả lập khóa bảo mật WebAuthn/Passkey. |
 | **PWA & Công cụ WebMCP** | `browser_install_pwa`, `browser_launch_pwa`, `browser_uninstall_pwa`, `browser_get_os_app_state`, `browser_list_webmcp_tools`, `browser_execute_webmcp_tool`, `browser_list_3p_developer_tools`, `browser_execute_3p_developer_tool` (8) | Quản lý ứng dụng PWA, thực thi công cụ WebMCP do trang phơi bày và tích hợp công cụ nhà phát triển bên thứ ba. |
@@ -1823,11 +1879,31 @@ Video và ảnh chụp màn hình thực tế trong quá trình benchmark:
 
 ---
 
+## ⚡ Benchmark A/B v1.7.0: Code Mode Thuần vs. Code Mode + DOM Diff + Auto-Settle
+
+Đo trực tiếp trên **Google Chrome thật headful** (không Puppeteer, không `--enable-automation`, `navigator.webdriver === false`, `active: false` không cướp focus) với 2 Chrome Tab Group chạy song song (`🤖 Arm-PureCodeMode` xanh dương vs. `🤖 Arm-CodeModeDiff` xanh lá) trên ứng dụng SPA động:
+
+### 1. So Sánh 5 Kịch Bản Multi-Turn SPA
+
+| Kịch bản | Pure Code Mode | Code Mode + Diff + Settle | Giảm Bytes / Tokens | Giảm Thời Gian |
+| :--- | :---: | :---: | :---: | :---: |
+| **Case 1:** Banner + sticky `@ref` + modal async (80 ms) + form + no-op (6 turns) | 19,156 B (≈ 4,789 tok) / 3,369 ms | **9,686 B** (≈ 2,422 tok) / **2,640 ms** | **-49.4%** | **-21.6%** |
+| **Case 2:** Bộ lọc tìm kiếm trực tiếp (`24 → 1 → 0 rỗng → xóa`, 4 turns) | 10,573 B (≈ 2,644 tok) / 2,960 ms | **9,565 B** (≈ 2,392 tok) / **2,581 ms** | **-9.5%** | **-12.8%** |
+| **Case 3:** Chuyển view tab cùng URL (`Tasks ↔ Settings`, 6 turns) | 12,640 B (≈ 3,160 tok) / 2,665 ms | **10,077 B** (≈ 2,520 tok) / **2,193 ms** | **-20.3%** | **-17.7%** |
+| **Case 4:** Chỉnh sửa tăng dần (5 thao tác nhỏ liên tiếp, 6 turns) | 21,181 B (≈ 5,296 tok) / 2,815 ms | **5,959 B** (≈ 1,490 tok) / **2,353 ms** | **-71.9%** | **-16.4%** |
+| **Case 5:** Cuộn + Load More (+6 dòng) + kiểm chứng (4 turns) | 15,088 B (≈ 3,772 tok) / 1,020 ms | **5,120 B** (≈ 1,280 tok) / **733 ms** | **-66.1%** | **-28.1%** |
+
+- **Flow 1-turn đã biết trước (1 lần `pilot_execute`, TB 2 vòng):** `11 → 9` lời gọi nội bộ, `3,540 ms → 2,483 ms` (**nhanh hơn 29.9%**), sticky `@ref` vẫn bấm trúng nút gốc sau khi chèn banner đầu DOM (`data-hits=1`) mà không cần re-snapshot.
+- **Bảo vệ modal backdrop & trạng thái rỗng:** Khi modal che màn hình hoặc bộ lọc trả về 0 dòng (`denom > 5` và `removed > current`), chế độ diff tự fallback về full snapshot gọn thay vì liệt kê hàng chục dòng `- removed` (ví dụ `filter_empty`: `556 B` so với `1,698 B`).
+- **4 subagent chạy song song 100% headful (`TabGrp-Alpha` blue/CLI, `TabGrp-Beta` green/Code Mode, `TabGrp-Gamma` purple/Code Mode, `TabGrp-Delta` red/Code Mode):** cả 4 đều pass với `webdriver: false`, `hasHeadlessUA: false`, `active: false` (0 lần cướp focus) và `errors: []`.
+
+---
+
 ## 💡 Khuyến Nghị Khi Cấu Hình Cho AI Agent
 
-1. **Dùng MCP Code Mode (`agent-pilot mcp`) — Mặc định cho MCP & QA nhiều bước**:
-   - Phù hợp nhất khi quét nhiều route, phân trang, lọc log/DOM ngay trong JS, chạy trên host không có shell hoặc muốn giảm số turn trên context dài.
-   - Giữ giá trị `return` gọn (< 2 KB) và luôn đóng tab trong `finally`.
+1. **Dùng MCP Code Mode (`agent-pilot mcp`) + `settle: true` + `diff: true` / `snapshotDiff: true` (v1.7.0)**:
+   - Mặc định tối ưu nhất cho SPA động nhiều turn, quét nhiều route, lọc log/DOM ngay trong JS, giúp giảm **tới 71.9% dung lượng/token** và **nhanh hơn 12.8–29.9%**.
+   - Giữ giá trị `return` gọn (< 2 KB), để lại tab chính của group để tái sử dụng và chỉ đóng tab phụ `newTab: true` hoặc `contextId` cô lập trong `finally`.
 2. **Dùng Standalone CLI (`agent-pilot`) khi cần kết hợp chặt với shell**:
    - Lý tưởng cho CI, script seed DB/file, pipe qua `jq`, tải file nhị phân có cookie (`agent-pilot download`) và kiểm tra nhanh 1–2 lệnh rời.
 3. **Dùng MCP Classic (`agent-pilot mcp --mode classic`) chỉ khi cần khám phá từng bước & duyệt quyền theo từng tool**:
@@ -1844,7 +1920,7 @@ Source: https://ducconit.github.io/agent-pilot/vi/bundles/README.ubuntu.md
 Gói cài đặt chuyên biệt dành cho **Ubuntu / Debian / Linux (x86_64 / amd64)**, tích hợp sẵn Chrome Extension, MCP Server tĩnh và Agent Skill:
 
 ```text
-agent-pilot-v1.6.0-linux/
+agent-pilot-v1.7.0-linux/
 ├── extensions/            Chrome Extension (Manifest V3) — nạp trực tiếp vào Chrome/Chromium
 ├── install.sh             Script cài đặt tự động 1 lệnh cho Ubuntu/Linux
 ├── skills/agent-pilot/    Agent Skill + scripts/agent-pilot native binary
@@ -1995,7 +2071,7 @@ Source: https://ducconit.github.io/agent-pilot/vi/bundles/README.macos.md
 Gói cài đặt chuyên biệt dành cho **macOS (darwin-arm64 — Apple Silicon M1-M4)**, tích hợp sẵn Chrome Extension, MCP Server tĩnh và Agent Skill:
 
 ```text
-agent-pilot-v1.6.0-macos/
+agent-pilot-v1.7.0-macos/
 ├── extensions/            Chrome Extension (Manifest V3) — nạp trực tiếp vào Chrome/Brave/Arc
 ├── install.sh             Script cài đặt tự động 1 lệnh cho macOS (tự gỡ Gatekeeper quarantine)
 ├── skills/agent-pilot/    Agent Skill + scripts/agent-pilot native binary
@@ -2141,7 +2217,7 @@ Source: https://ducconit.github.io/agent-pilot/vi/bundles/README.windows.md
 Gói cài đặt chuyên biệt dành cho **Windows 10 / Windows 11 (x86_64 / amd64)**, tích hợp sẵn Chrome Extension, MCP Server tĩnh và Agent Skill:
 
 ```text
-agent-pilot-v1.6.0-windows\
+agent-pilot-v1.7.0-windows\
 ├── extensions\            Chrome Extension (Manifest V3) — nạp trực tiếp vào Chrome/Edge/Brave
 ├── install.ps1            Script PowerShell cài đặt tự động 1 lệnh cho Windows
 ├── skills\agent-pilot\    Agent Skill + scripts\agent-pilot.exe native binary
@@ -2311,14 +2387,14 @@ sequenceDiagram
     participant Worker as ⚙️ Extension Service Worker<br/>(Manifest V3)
     participant Page as 🌐 Tab Trình Duyệt Đích<br/>(DOM / CDP Engine)
 
-    Agent->>Bridge: 1. Gửi ý định thao tác (Mở trang, Click, Gõ phím, Kiểm định)
-    Bridge->>Bridge: 2. Xác thực phiên kết nối & điều phối luồng cục bộ
+    Agent->>Bridge: 1. Gửi ý định thao tác (CLI / Code Mode pilot_execute / Classic MCP)
+    Bridge->>Bridge: 2. Xác thực phiên, định tuyến Tab Group riêng & điều phối đồng thời
     Bridge->>Worker: 3. Chuyển tiếp lệnh qua kết nối WebSocket thường trực
-    Worker->>Page: 4. Thực thi qua Synthetic DOM hoặc Trusted CDP
-    Page-->>Worker: 5. Trả về cây DOM, trạng thái giao diện hoặc dữ liệu đo lường
+    Worker->>Page: 4. Thực thi qua Synthetic DOM hoặc Trusted CDP + MutationObserver settle
+    Page-->>Worker: 5. Trả về sticky-ref snapshot/delta, trạng thái giao diện hoặc dữ liệu đo lường
     Worker->>Worker: 6. Quét & che giấu dữ liệu nhạy cảm (Secret Sanitizer)
     Worker-->>Bridge: 7. Truyền tải dữ liệu phản hồi đã làm sạch
-    Bridge-->>Agent: 8. Trả kết quả có cấu trúc về ngữ cảnh của AI
+    Bridge-->>Agent: 8. Trả kết quả gọn về ngữ cảnh của AI
 ```
 
 ### Chi Tiết 4 Giai Đoạn Xử Lý
@@ -2339,20 +2415,20 @@ Hệ thống được thiết kế theo kiến trúc phân tầng độc lập n
 ```mermaid
 flowchart TB
     subgraph AI["Tầng Giao Tiếp AI"]
-        A1["Giao Diện Agent Skills"]
-        A2["Máy Chủ Giao Thức MCP"]
+        A1["Agent Skills & Standalone CLI"]
+        A2["Pure-Go MCP Code Mode (mặc định) & Classic MCP"]
     end
 
     subgraph Daemon["Tầng Dịch Vụ Máy Trạm (Host Daemon)"]
         D1["Cầu Nối IPC WebSocket & REST"]
-        D2["Bộ Phân Tích DevTools & Lighthouse"]
+        D2["Embedded DevTools, AX Diff & Video MP4 Runtime"]
         D3["Trình Quản Lý Dịch Vụ Hệ Điều Hành"]
     end
 
     subgraph Extension["Tầng Tiện Ích Chrome (Manifest V3)"]
-        E1["Bộ Điều Phối Nền & Cách Ly Tab Group"]
-        E2["Trình Quản Lý Phiên CDP & Debugger"]
-        E3["Chuột Ảo Neon & Công Cụ Soi DOM"]
+        E1["Điều Phối Nền & Tab Group Riêng Theo Agent"]
+        E2["Phiên CDP & Lớp Che Viền Chụp/Quay (setCaptureOverlay)"]
+        E3["Chuột Ảo, Auto-Settle & Sticky-Ref Snapshot Diff"]
         E4["Giao Diện Tương Tác Feedback Studio"]
     end
 

@@ -95,6 +95,9 @@ Dispatched via `chrome.tabs.sendMessage(tabId, { action: "...", ... })`:
 | `start_region_crop`| None | `{ success: true }` | Starts drag-to-select rectangular crop overlay |
 | `pick_color` | None | `{ success: boolean, color: {hex, rgb, rgba, hsl, oklch} }` | Activates 11x11 magnifying eyedropper loupe |
 | `set_agent_busy` | `busy: boolean, currentAction?: string` | `{ success: boolean, isAgentBusy: boolean, isSessionActive: boolean }` | Toggles glowing neon border and agent status indicator |
+| `get_snapshot` | `maxElements?: number, format?: "text"\|"json", diff?: boolean, snapshotDiff?: boolean, resetBaseline?: boolean, diffThreshold?: number, agentId?: string, baselineScope?: string` | `string \| SnapshotObject \| DeltaObject` | Captures full or sticky-ref delta interactive snapshot with per-scope LRU baselines and smart fallback |
+| `wait_for_settle` | `quietMs?: number, settleTimeoutMs?: number, timeoutMs?: number` | `{ success: true, state: "settled", settled: boolean, timedOut: boolean, waitedMs: number, quietMs: number, mutationsObserved: number }` | Waits for non-internal DOM mutations to stay quiet for `quietMs`, capping gracefully at timeout |
+| `set_capture_overlay` | `scope?: string, active: boolean, hideBorder?: boolean, hideCursor?: boolean, hideCursorCoords?: boolean, forceShowCursor?: boolean` | `{ success: true, tabId: number, scope: string, active: boolean }` | Hides the viewport lock border (and optionally cursor) during screenshots or MP4 recordings |
 
 ---
 
@@ -132,7 +135,8 @@ interface AgentPilotBridge {
   drag(from: string | { x: number, y: number }, to: string | { x: number, y: number }, steps?: number): Promise<any>;
   pressKey(key: string, selector?: string): Promise<any>;
   waitFor(options: any): Promise<any>;
-  snapshot(maxElements?: number, format?: string): Promise<any>;
+  waitForSettle(options?: { quietMs?: number, settleTimeoutMs?: number, timeoutMs?: number }): Promise<any>;
+  snapshot(maxElements?: number, format?: string, options?: { diff?: boolean, snapshotDiff?: boolean, resetBaseline?: boolean, diffThreshold?: number, agentId?: string, baselineScope?: string }): Promise<any>;
   fillForm(fields: any, submitSelector?: string, pressEnter?: boolean): Promise<any>;
   toggleInspector(enabled: boolean): Promise<{ success: boolean, active: boolean }>;
   isInspectorActive(): Promise<{ active: boolean }>;
@@ -173,14 +177,14 @@ Agent Pilot supports two MCP stdio server modes backed by the same 68-tool regis
 | **Navigation & Tabs** | `browser_open_tab`, `browser_close_tab`, `browser_list_tabs`, `browser_navigate` (4) | Lifecycle management of Chrome tabs inside the `🤖 Agent Pilot` tab group. |
 | **Instance & Session** | `browser_list_instances`, `browser_select_instance`, `browser_start_session`, `browser_end_session`, `browser_set_busy` (5) | Multi-browser discovery, instance routing, persistent neon cursor session, and user lock shield. |
 | **Page Interaction** | `browser_click`, `browser_type`, `browser_scroll`, `browser_hover`, `browser_drag`, `browser_press_key`, `browser_fill_form`, `browser_upload_file`, `browser_handle_dialog` (9) | Mouse and keyboard automation (synthetic DOM or trusted CDP via `via: "cdp"`), file uploads, and JavaScript dialogs. |
-| **Observation & Inspection**| `browser_snapshot`, `browser_screenshot`, `browser_get_element`, `browser_evaluate`, `browser_wait_for`, `browser_pick_color` (6) | DOM/accessibility snapshots, hardware-accelerated screenshots with annotations/spotlight, element geometry, JS execution, and color eyedropper. |
+| **Observation & Inspection**| `browser_snapshot`, `browser_screenshot`, `browser_get_element`, `browser_evaluate`, `browser_wait_for`, `browser_pick_color` (6) | Sticky-ref DOM/AX snapshots & delta diffs (`diff`/`snapshotDiff`/`resetBaseline`/`diffThreshold`), event-driven `settle`/`quietMs` waits, borderless annotated screenshots with opt-in `showCursor`/`cursorTarget`, element geometry, JS execution, and color eyedropper. |
 | **Batch Automation** | `browser_run_actions` (1) | Atomic multi-step action pipeline executing multiple actions in one round-trip (saving 80%+ tokens and latency). |
 | **Feedback Studio** | `browser_get_pending_feedback`, `browser_wait_for_feedback` (2) | 3-Channel visual UI feedback: retrieve inbox feedback sessions or reactive long-polling. |
 | **Emulation & Contexts**| `browser_emulate`, `browser_resize_page`, `browser_create_context`, `browser_list_contexts`, `browser_close_context` (5) | Device/viewport emulation and isolated multi-tenant browser contexts (negative tab IDs). |
 | **DevTools & Network** | `browser_devtools_status`, `browser_get_devtools_data`, `browser_list_network_requests`, `browser_get_network_request`, `browser_get_css_styles` (5) | CDP connection health, console/network stream buffers, HTTP response bodies, and computed/cascade CSS inspection. |
 | **Performance & Audit** | `browser_performance_metrics`, `browser_performance_trace`, `browser_performance_analyze_insight`, `browser_lighthouse_audit`, `browser_lighthouse_analyze_audit`, `browser_accessibility_snapshot` (6) | Core Web Vitals, timeline traces, trace insight analysis, Lighthouse performance/SEO audits, and full accessibility tree. |
 | **Memory & Heap** | `browser_heap_capability`, `browser_take_heapsnapshot`, `browser_analyze_heapsnapshot` (3) | HeapProfiler capability probing, V8 heap snapshots, retainer queries, and constructor diffing. |
-| **Screencast & Workers**| `browser_screencast_start`, `browser_screencast_stop`, `browser_service_workers` (3) | Native MP4 screen recording and Service Worker inspection/debugging. |
+| **Screencast & Workers**| `browser_screencast_start`, `browser_screencast_stop`, `browser_service_workers` (3) | Native borderless MP4 screen recording (opt-in `showCursor`, default `false`) and Service Worker inspection/debugging. |
 | **Chrome Recorder** | `browser_recorder_start`, `browser_recorder_stop`, `browser_recorder_state`, `browser_recorder_replay`, `browser_recorder_measure`, `browser_recorder_export`, `browser_recorder_import`, `browser_recorder_edit`, `browser_recorder_clear` (9) | Chrome DevTools Recorder flow capture, replay, performance measurement, export/import, and editing. |
 | **Extensions & WebAuthn**| `browser_manage_extensions`, `browser_webauthn` (2) | Chrome extension lifecycle management (install/toggle/reload) and virtual WebAuthn/Passkey credential emulation. |
 | **PWA & WebMCP Tools** | `browser_install_pwa`, `browser_launch_pwa`, `browser_uninstall_pwa`, `browser_get_os_app_state`, `browser_list_webmcp_tools`, `browser_execute_webmcp_tool`, `browser_list_3p_developer_tools`, `browser_execute_3p_developer_tool` (8) | Progressive Web App management, in-page WebMCP tool execution, and third-party developer tool integration. |

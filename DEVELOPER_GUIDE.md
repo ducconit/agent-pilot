@@ -20,14 +20,14 @@ sequenceDiagram
     participant Worker as ⚙️ Extension Service Worker<br/>(Manifest V3)
     participant Page as 🌐 Target Browser Tab<br/>(DOM / CDP Engine)
 
-    Agent->>Bridge: 1. Dispatch intent (Navigate, Click, Type, Audit)
-    Bridge->>Bridge: 2. Validate session & authenticate local request
+    Agent->>Bridge: 1. Dispatch intent (CLI / Code Mode pilot_execute / Classic MCP)
+    Bridge->>Bridge: 2. Validate session, scope agent Tab Group & authenticate
     Bridge->>Worker: 3. Forward command over persistent WebSocket
-    Worker->>Page: 4. Execute via Synthetic DOM or Trusted CDP
-    Page-->>Worker: 5. Return DOM snapshot, visual state, or telemetry
+    Worker->>Page: 4. Execute via Synthetic DOM or Trusted CDP + MutationObserver settle
+    Page-->>Worker: 5. Return sticky-ref snapshot/delta, visual state, or telemetry
     Worker->>Worker: 6. Sanitize & redact sensitive tokens/secrets
     Worker-->>Bridge: 7. Stream sanitized response payload
-    Bridge-->>Agent: 8. Deliver structured result to AI context
+    Bridge-->>Agent: 8. Deliver compact result to AI context
 ```
 
 ### The Four Operational Stages
@@ -48,20 +48,20 @@ The project is strictly divided into decoupled functional modules to ensure main
 ```mermaid
 flowchart TB
     subgraph AI["AI Ecosystem Layer"]
-        A1["Agent Skills Interface"]
-        A2["MCP Protocol Server"]
+        A1["Agent Skills & Standalone CLI"]
+        A2["Pure-Go MCP Code Mode (default) & Classic MCP"]
     end
 
     subgraph Daemon["Local Host Daemon"]
         D1["IPC WebSocket & REST Bridge"]
-        D2["Embedded DevTools & Lighthouse Runtime"]
+        D2["Embedded DevTools, AX Diff & MP4 Video Runtime"]
         D3["OS Service Manager"]
     end
 
     subgraph Extension["Chrome Extension (Manifest V3)"]
-        E1["Background Coordinator & Tab Isolation"]
-        E2["CDP Session & Debugger Manager"]
-        E3["In-Page Neon Cursor & DOM Inspector"]
+        E1["Background Coordinator & Per-Agent Tab Groups"]
+        E2["CDP Session & Borderless Capture Overlay"]
+        E3["Neon Cursor, Auto-Settle & Sticky-Ref Snapshot Diff"]
         E4["Side Panel Feedback Studio"]
     end
 

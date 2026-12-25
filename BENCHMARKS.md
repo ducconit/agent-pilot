@@ -81,11 +81,31 @@ Measured across the same long-running multi-route QA session (CLI targeted local
 
 ---
 
+## ⚡ v1.7.0 A/B Benchmark: Pure Code Mode vs. Code Mode + DOM Diff + Auto-Settle
+
+Measured live on **native headful Google Chrome** (no Puppeteer, no `--enable-automation`, `navigator.webdriver === false`, `active: false` zero focus theft) with two concurrent colored Chrome Tab Groups (`🤖 Arm-PureCodeMode` blue vs. `🤖 Arm-CodeModeDiff` green) against a dynamic interactive SPA:
+
+### 1. 5-Case Multi-Turn SPA Comparison
+
+| Scenario | Pure Code Mode | Code Mode + Diff + Settle | Bytes / Tokens Saved | Time Saved |
+| :--- | :---: | :---: | :---: | :---: |
+| **Case 1:** Banner + sticky `@ref` + async modal (80 ms) + form + no-op (6 turns) | 19,156 B (≈ 4,789 tok) / 3,369 ms | **9,686 B** (≈ 2,422 tok) / **2,640 ms** | **-49.4%** | **-21.6%** |
+| **Case 2:** Live search filter (`24 → 1 → 0 empty → clear`, 4 turns) | 10,573 B (≈ 2,644 tok) / 2,960 ms | **9,565 B** (≈ 2,392 tok) / **2,581 ms** | **-9.5%** | **-12.8%** |
+| **Case 3:** Same-URL SPA view switch (`Tasks ↔ Settings`, 6 turns) | 12,640 B (≈ 3,160 tok) / 2,665 ms | **10,077 B** (≈ 2,520 tok) / **2,193 ms** | **-20.3%** | **-17.7%** |
+| **Case 4:** Incremental editing (5 small toggles, 6 turns) | 21,181 B (≈ 5,296 tok) / 2,815 ms | **5,959 B** (≈ 1,490 tok) / **2,353 ms** | **-71.9%** | **-16.4%** |
+| **Case 5:** Scroll + Load More (+6 rows) + verify (4 turns) | 15,088 B (≈ 3,772 tok) / 1,020 ms | **5,120 B** (≈ 1,280 tok) / **733 ms** | **-66.1%** | **-28.1%** |
+
+- **1-turn known workflow (single `pilot_execute`, avg of 2 rounds):** `11 → 9` internal calls, `3,540 ms → 2,483 ms` (**-29.9% faster**), and sticky `@ref` survives top-of-DOM banner insertion (`data-hits=1`) with no re-snapshot.
+- **Modal-backdrop & empty-state guard:** When a modal covers the page or a filter yields 0 matches (`denom > 5` and `removed > current`), delta mode falls back to a compact full snapshot instead of emitting dozens of `- removed` lines (e.g. `filter_empty`: `556 B` vs `1,698 B`).
+- **4 concurrent headful Extension Tab-Group subagents (`TabGrp-Alpha` blue/CLI, `TabGrp-Beta` green/Code Mode, `TabGrp-Gamma` purple/Code Mode, `TabGrp-Delta` red/Code Mode):** all 4 passed with `webdriver: false`, `hasHeadlessUA: false`, `active: false` (zero focus theft), and `errors: []`.
+
+---
+
 ## 💡 Recommendations for AI Agents
 
-1. **Use MCP Code Mode (`agent-pilot mcp`) — Default for MCP & multi-step QA**:
-   - Best when scanning multiple routes, paginating, filtering noisy DevTools/DOM payloads inside JS, running in MCP-only hosts without shell access, or reducing turn count on long context sessions.
-   - Keep script return values compact (< 2 KB) and always close tabs in `finally`.
+1. **Use MCP Code Mode (`agent-pilot mcp`) + `settle: true` + `diff: true` / `snapshotDiff: true` (v1.7.0)**:
+   - Best default for multi-turn dynamic SPAs, scanning multiple routes, filtering noisy DevTools/DOM payloads inside JS, and reducing both token volume (**up to 71.9% smaller**) and latency (**12.8–29.9% faster**).
+   - Keep script return values compact (< 2 KB), leave your group's primary tab open for reuse, and close only extra `newTab: true` tabs or isolated `contextId`s in `finally`.
 2. **Use Standalone CLI (`agent-pilot`) when combining with shell workflows**:
    - Ideal for CI, DB/file seeding, pipes (`jq`), authenticated binary downloads (`agent-pilot download`), and quick 1–2 command checks.
 3. **Use Classic MCP (`agent-pilot mcp --mode classic`) only for step-by-step exploration & granular approvals**:
