@@ -72,47 +72,48 @@ It provides **effortless, token-efficient browser control**, empowering AI codin
 npx -y github:ducconit/agent-pilot install
 ```
 
-Zero npm dependencies. Downloads the matching GitHub Release bundle (`linux-x64`, `darwin-arm64`, `win32-x64`), verifies SHA-256 against `checksums.txt`, strips macOS quarantine, installs the native binary to `PATH`, starts the background service, installs the skill, and prints the `extensions/` path + MCP Code Mode config.
+Zero npm dependencies. Downloads the matching GitHub Release bundle (`linux-x64`, `darwin-arm64`, `win32-x64`), verifies SHA-256 against `checksums.txt`, strips macOS quarantine, installs everything under `~/.agent-pilot` (`%USERPROFILE%\.agent-pilot` on Windows), adds `bin/` to `PATH` automatically, starts the background service, installs the skill, and prints the `extensions/` path + MCP Code Mode config.
+
+| OS / Arch | Binary (added to `PATH`) | Chrome Extension (`Load unpacked`) | Background Service | Agent Skill |
+| :--- | :--- | :--- | :--- | :--- |
+| 🐧 **Linux (`linux-x64`)** | `~/.agent-pilot/bin/agent-pilot` | `~/.agent-pilot/extensions` | `systemd --user` (`~/.config/systemd/user/agent-pilot.service`) | `~/.agents/skills/agent-pilot` |
+| 🍎 **macOS (`darwin-arm64`)** | `~/.agent-pilot/bin/agent-pilot` | `~/.agent-pilot/extensions` | `launchd` (`~/Library/LaunchAgents/com.agentpilot.bridge.plist`, logs `~/Library/Logs/agent-pilot.{log,err}`) | `~/.agents/skills/agent-pilot` |
+| 🪟 **Windows (`win32-x64`)** | `%USERPROFILE%\.agent-pilot\bin\agent-pilot.exe` | `%USERPROFILE%\.agent-pilot\extensions` | Task Scheduler (`AgentPilotBridge`) | `%USERPROFILE%\.agents\skills\agent-pilot` |
+
+> **Notes:** User data dirs (`inbox/`, `artifacts/`) inside `~/.agent-pilot` are preserved on upgrade. `PATH` registration is idempotent (`.bashrc`, `.zshrc`, `.profile`, `fish`, and Windows User `PATH`). Supports `--dry-run`, `--dir <path>`, `--bin-dir <path>`, `--no-path`, `--no-service`, and `--no-skill`.
 
 ### 🤖 1-Prompt Auto-Install via AI Agent (MCP Code Mode — Recommended)
 
 Copy the prompt matching your OS into any multilingual AI coding agent (**Google Antigravity**, **Claude Code**, **Cursor**, **Windsurf**, **Codex**). The agent will automatically install Agent Pilot, start the bridge daemon, install the skill, and configure **MCP Code Mode (`--mode code`)**:
 
-**🐧 Linux / Ubuntu (`linux-amd64`):**
+**🐧 Linux / Ubuntu (`linux-x64`):**
 ```text
 Install Agent Pilot on Linux/Ubuntu and configure MCP Code Mode (`--mode code`):
-1. Download the latest `agent-pilot-*-linux.zip` release from https://github.com/ducconit/agent-pilot/releases/latest and extract it to a permanent folder (`~/agent-pilot`).
-2. Run `./install.sh` inside the extracted folder (do not use sudo unless required).
-3. Verify `agent-pilot --version`, `agent-pilot service status`, and `curl -sS http://127.0.0.1:58765/health`.
-4. Run `agent-pilot skill install --force` to install the `agent-pilot` skill.
-5. Configure my MCP client (`mcpServers["agent-pilot"]`, e.g. `~/.gemini/config/mcp_config.json`, Claude Desktop, or Cursor) with `"command": "<full path to agent-pilot>"`, `"args": ["mcp", "--mode", "code"]`, `"env": { "AGENT_PILOT_PORT": "58765" }`.
-6. Verify over stdio that `agent-pilot mcp --mode code` advertises exactly `pilot_search` and `pilot_execute`.
-7. Print the exact extracted `extensions/` folder path so I can load it unpacked in `chrome://extensions`.
+1. Run `npx -y github:ducconit/agent-pilot install` (if `npx` is unavailable, download `agent-pilot-*-linux.zip` from https://github.com/ducconit/agent-pilot/releases/latest, extract to a temp dir, and run `./install.sh` without sudo unless required).
+2. Verify `~/.agent-pilot/bin/agent-pilot --version`, `~/.agent-pilot/bin/agent-pilot service status`, and `curl -sS http://127.0.0.1:58765/health`.
+3. Configure my MCP client (`mcpServers["agent-pilot"]`, e.g. `~/.gemini/config/mcp_config.json`, Claude Desktop, or Cursor) with `"command": "<absolute path to ~/.agent-pilot/bin/agent-pilot>"`, `"args": ["mcp", "--mode", "code"]`, `"env": { "AGENT_PILOT_PORT": "58765" }`.
+4. Verify over stdio that `agent-pilot mcp --mode code` advertises exactly `pilot_search` and `pilot_execute`.
+5. Print the exact unpacked extension path (`~/.agent-pilot/extensions`) so I can load it in `chrome://extensions`.
 ```
 
 **🍎 macOS (Apple Silicon `darwin-arm64`):**
 ```text
 Install Agent Pilot on macOS and configure MCP Code Mode (`--mode code`):
-1. Download the latest `agent-pilot-*-macos.zip` release from https://github.com/ducconit/agent-pilot/releases/latest and extract it to a permanent folder (`~/agent-pilot`).
-2. Strip Gatekeeper quarantine first: `xattr -dr com.apple.quarantine ~/agent-pilot`.
-3. Run `./install.sh` inside the extracted folder to install the binary and register the `launchd` background service.
-4. Verify `agent-pilot --version`, `agent-pilot service status`, and `curl -sS http://127.0.0.1:58765/health`.
-5. Run `agent-pilot skill install --force`.
-6. Configure my MCP client (`mcpServers["agent-pilot"]`) using the absolute binary path (e.g. `~/.local/bin/agent-pilot`), `"args": ["mcp", "--mode", "code"]`, and `"env": { "AGENT_PILOT_PORT": "58765" }`.
-7. Verify over stdio that `agent-pilot mcp --mode code` advertises exactly `pilot_search` and `pilot_execute`.
-8. Print the exact extracted `extensions/` folder path so I can load it unpacked in `chrome://extensions`.
+1. Run `npx -y github:ducconit/agent-pilot install` (it automatically strips Gatekeeper quarantine and adds `~/.agent-pilot/bin` to PATH). If `npx` is unavailable, download `agent-pilot-*-macos.zip` from https://github.com/ducconit/agent-pilot/releases/latest, extract to a temp dir, run `xattr -dr com.apple.quarantine` on it, and run `./install.sh`.
+2. Verify `~/.agent-pilot/bin/agent-pilot --version`, `~/.agent-pilot/bin/agent-pilot service status`, and `curl -sS http://127.0.0.1:58765/health`.
+3. Configure my MCP client (`mcpServers["agent-pilot"]`) with `"command": "<absolute path to ~/.agent-pilot/bin/agent-pilot>"`, `"args": ["mcp", "--mode", "code"]`, and `"env": { "AGENT_PILOT_PORT": "58765" }`.
+4. Verify over stdio that `agent-pilot mcp --mode code` advertises exactly `pilot_search` and `pilot_execute`.
+5. Print the exact unpacked extension path (`~/.agent-pilot/extensions`) so I can load it in `chrome://extensions`.
 ```
 
-**🪟 Windows (`windows-amd64`, PowerShell):**
+**🪟 Windows (`win32-x64`, PowerShell):**
 ```text
 Install Agent Pilot on Windows (PowerShell) and configure MCP Code Mode (`--mode code`):
-1. Download the latest `agent-pilot-*-windows.zip` release from https://github.com/ducconit/agent-pilot/releases/latest and extract it to `%LOCALAPPDATA%\AgentPilot`.
-2. Run `powershell -ExecutionPolicy Bypass -File .\install.ps1` inside the extracted folder to install `agent-pilot.exe` and register the `AgentPilotBridge` background task.
-3. Verify `agent-pilot.exe --version`, `agent-pilot.exe service status`, and `Invoke-RestMethod http://127.0.0.1:58765/health`.
-4. Run `agent-pilot.exe skill install --force`.
-5. Configure my MCP client (`mcpServers["agent-pilot"]`) with the full path to `agent-pilot.exe`, `"args": ["mcp", "--mode", "code"]`, and `"env": { "AGENT_PILOT_PORT": "58765" }`.
-6. Verify over stdio that `agent-pilot.exe mcp --mode code` advertises exactly `pilot_search` and `pilot_execute`.
-7. Print the exact extracted `extensions\` folder path so I can load it unpacked in `chrome://extensions`.
+1. Run `npx -y github:ducconit/agent-pilot install` (if `npx` is unavailable, download `agent-pilot-*-windows.zip` from https://github.com/ducconit/agent-pilot/releases/latest, extract to a temp dir, and run `powershell -ExecutionPolicy Bypass -File .\install.ps1`).
+2. Verify `& "$env:USERPROFILE\.agent-pilot\bin\agent-pilot.exe" --version`, `& "$env:USERPROFILE\.agent-pilot\bin\agent-pilot.exe" service status`, and `Invoke-RestMethod http://127.0.0.1:58765/health`.
+3. Configure my MCP client (`mcpServers["agent-pilot"]`) with `"command": "<escaped absolute path to %USERPROFILE%\\.agent-pilot\\bin\\agent-pilot.exe>"`, `"args": ["mcp", "--mode", "code"]`, and `"env": { "AGENT_PILOT_PORT": "58765" }`.
+4. Verify over stdio that `agent-pilot.exe mcp --mode code` advertises exactly `pilot_search` and `pilot_execute`.
+5. Print the exact unpacked extension path (`%USERPROFILE%\.agent-pilot\extensions`) so I can load it in `chrome://extensions`.
 ```
 
 *(Manual installation methods are listed below.)*
@@ -141,10 +142,10 @@ agent-pilot service status
 ```
 
 ### Step 2: Load the Chrome Extension
-1. Download or extract the `extensions/` directory from your release package.
+1. Use the `extensions/` directory installed at `~/.agent-pilot/extensions` (Linux/macOS) or `%USERPROFILE%\.agent-pilot\extensions` (Windows).
 2. Open Chrome and navigate to `chrome://extensions`.
 3. Enable **Developer mode** toggle in the top-right corner.
-4. Click **Load unpacked**, select the `extensions/` directory, and pin the **Agent Pilot (📌)** icon.
+4. Click **Load unpacked**, select that `extensions/` directory, and pin the **Agent Pilot (📌)** icon.
 
 ### Step 3: Connect to Your AI Agent
 

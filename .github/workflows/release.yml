@@ -138,24 +138,30 @@ jobs:
           ### 🚀 Hướng Dẫn Cài Đặt Nhanh (1 lệnh, tự nhận diện OS)
 
           ```bash
-          # Tự nhận diện Linux / macOS / Windows, tải release, kiểm tra SHA-256, cài CLI + service + skill:
+          # Tự nhận diện Linux / macOS / Windows, tải release, kiểm tra SHA-256,
+          # cài thống nhất vào ~/.agent-pilot/{bin,extensions}, tự thêm bin vào PATH, bật service & cài skill:
           npx -y github:ducconit/agent-pilot install
           ```
+
+          | OS / Arch | Binary (tự thêm vào `PATH`) | Extension (`Load unpacked`) | Dịch vụ nền |
+          | :--- | :--- | :--- | :--- |
+          | Linux (`linux-x64`) | `~/.agent-pilot/bin/agent-pilot` | `~/.agent-pilot/extensions` | `systemd --user` |
+          | macOS (`darwin-arm64`) | `~/.agent-pilot/bin/agent-pilot` | `~/.agent-pilot/extensions` | `launchd` |
+          | Windows (`win32-x64`) | `%USERPROFILE%\.agent-pilot\bin\agent-pilot.exe` | `%USERPROFILE%\.agent-pilot\extensions` | Task Scheduler (`AgentPilotBridge`) |
 
           **Hoặc cài thủ công từ bundle:**
 
           **1. Chrome Extension**
-          1. Giải nén gói bundle của hệ điều hành bạn đang dùng.
-          2. Mở `chrome://extensions` → bật **Developer mode** → **Load unpacked** → chọn thư mục `extensions/`.
-          3. Ghim icon **Agent Pilot (📌)**; mở Side Panel bằng click icon hoặc <kbd>Ctrl+Shift+P</kbd> / <kbd>Cmd+Shift+P</kbd>.
+          1. Mở `chrome://extensions` → bật **Developer mode** → **Load unpacked** → chọn `~/.agent-pilot/extensions` (hoặc `%USERPROFILE%\.agent-pilot\extensions`).
+          2. Ghim icon **Agent Pilot (📌)**; mở Side Panel bằng click icon hoặc <kbd>Ctrl+Shift+P</kbd> / <kbd>Cmd+Shift+P</kbd>.
 
           **2. CLI / MCP Server & Dịch Vụ Chạy Ngầm (1 Lệnh)**
           ```bash
-          # 🐧 Ubuntu / Linux & 🍎 macOS (tự gỡ Gatekeeper xattr, cài vào ~/.local/bin, kích hoạt systemd/launchd):
+          # 🐧 Ubuntu / Linux & 🍎 macOS (tự gỡ Gatekeeper xattr, cài vào ~/.agent-pilot/{bin,extensions}, thêm PATH, kích hoạt systemd/launchd):
           chmod +x ./install.sh && ./install.sh
           ```
           ```powershell
-          # 🪟 Windows PowerShell (tự gỡ SmartScreen, cài vào %LOCALAPPDATA%\Programs\agent-pilot, thêm PATH & Task Scheduler):
+          # 🪟 Windows PowerShell (tự gỡ SmartScreen, cài vào %USERPROFILE%\.agent-pilot\{bin,extensions}, thêm PATH & Task Scheduler):
           powershell -ExecutionPolicy Bypass -File .\install.ps1
           ```
 

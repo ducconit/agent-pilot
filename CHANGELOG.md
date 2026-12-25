@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.5.1] - 2026-12-25
+
+### 🔄 Changed
+- **Unified `~/.agent-pilot` Default Install Root Across All 3 OSes**:
+  - `npx -y github:ducconit/agent-pilot install` and OS bundle installers (`install.sh` / `install.ps1`) now install into `~/.agent-pilot` (`%USERPROFILE%\.agent-pilot` on Windows): native binary at `~/.agent-pilot/bin/agent-pilot(.exe)` and unpacked Chrome extension at `~/.agent-pilot/extensions` (removing the extra `/bundle/` nesting and non-destructively preserving `inbox/` and `artifacts/` on upgrade).
+  - Automatically and idempotently adds `~/.agent-pilot/bin` to `PATH` (`.bashrc`, `.zshrc`, `.profile`, `fish`, and Windows User `PATH`), with opt-out flag `--no-path`.
+- **Service Binary Priority Fix (`cli/service/service.go`)**:
+  - `candidateBinaryPaths` now prioritizes `~/.agent-pilot/bin` ahead of legacy `~/.local/bin`, `%LOCALAPPDATA%\Programs\agent-pilot`, and `~/.agk/bin`, preventing `service install` from binding to an older binary.
+- **Documentation & Skill Sync**:
+  - Updated all EN/VI installation docs, 3 OS auto-install prompts, OS bundle guides, `skills/agent-pilot/references/setup.md`, and `release.yml` to reflect the unified `~/.agent-pilot` layout (and fixed stale `install-skill --all` → `skill install --force` in `ANTIGRAVITY_INTEGRATION.md`).
+
+---
+
 ## [1.5.0] - 2026-12-25
 
 ### 🌟 Added

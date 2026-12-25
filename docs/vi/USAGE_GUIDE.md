@@ -19,47 +19,48 @@ Toàn bộ kiến trúc, mã nguồn Go CLI, script Chrome Extension MV3 và MCP
 npx -y github:ducconit/agent-pilot install
 ```
 
-Không phụ thuộc npm dependency — tự nhận diện `linux-x64` / `darwin-arm64` / `win32-x64`, kiểm tra SHA-256, cài binary + dịch vụ nền + skill và in đường dẫn `extensions/` kèm cấu hình MCP Code Mode.
+Không phụ thuộc npm dependency — tự nhận diện `linux-x64` / `darwin-arm64` / `win32-x64`, kiểm tra SHA-256, cài thống nhất vào `~/.agent-pilot` (`%USERPROFILE%\.agent-pilot` trên Windows), tự thêm `bin/` vào `PATH`, bật dịch vụ nền, cài skill và in đường dẫn `extensions/` kèm cấu hình MCP Code Mode.
+
+| OS / Arch | File Binary (tự thêm `PATH`) | Thư mục Extension (`Load unpacked`) | Dịch vụ nền | Agent Skill |
+| :--- | :--- | :--- | :--- | :--- |
+| 🐧 **Linux (`linux-x64`)** | `~/.agent-pilot/bin/agent-pilot` | `~/.agent-pilot/extensions` | `systemd --user` (`~/.config/systemd/user/agent-pilot.service`) | `~/.agents/skills/agent-pilot` |
+| 🍎 **macOS (`darwin-arm64`)** | `~/.agent-pilot/bin/agent-pilot` | `~/.agent-pilot/extensions` | `launchd` (`~/Library/LaunchAgents/com.agentpilot.bridge.plist`, log `~/Library/Logs/agent-pilot.{log,err}`) | `~/.agents/skills/agent-pilot` |
+| 🪟 **Windows (`win32-x64`)** | `%USERPROFILE%\.agent-pilot\bin\agent-pilot.exe` | `%USERPROFILE%\.agent-pilot\extensions` | Task Scheduler (`AgentPilotBridge`) | `%USERPROFILE%\.agents\skills\agent-pilot` |
+
+> **Lưu ý:** Dữ liệu người dùng (`inbox/`, `artifacts/`) trong `~/.agent-pilot` luôn được giữ nguyên khi nâng cấp. Việc thêm `PATH` là idempotent (`.bashrc`, `.zshrc`, `.profile`, `fish`, và Windows User `PATH`). Hỗ trợ các cờ `--dry-run`, `--dir <path>`, `--bin-dir <path>`, `--no-path`, `--no-service`, `--no-skill`.
 
 ### 🤖 1 Prompt Tự Cài Đặt Bằng AI Agent (MCP Code Mode — Khuyên Dùng)
 
 Copy đúng prompt theo hệ điều hành của bạn gửi cho AI coding agent (**Google Antigravity**, **Claude Code**, **Cursor**, **Windsurf**, **Codex** — hỗ trợ tốt cả tiếng Việt lẫn đa ngôn ngữ):
 
-**🐧 Linux / Ubuntu (`linux-amd64`):**
+**🐧 Linux / Ubuntu (`linux-x64`):**
 ```text
 Hãy tự cài đặt Agent Pilot trên Linux/Ubuntu và cấu hình sẵn MCP Code Mode (`--mode code`):
-1. Tải bản mới nhất `agent-pilot-*-linux.zip` từ https://github.com/ducconit/agent-pilot/releases/latest và giải nén vào thư mục cố định (`~/agent-pilot`).
-2. Chạy `./install.sh` trong thư mục vừa giải nén (không dùng sudo nếu không bắt buộc).
-3. Kiểm tra `agent-pilot --version`, `agent-pilot service status` và `curl -sS http://127.0.0.1:58765/health`.
-4. Chạy `agent-pilot skill install --force` để cài skill `agent-pilot`.
-5. Cập nhật cấu hình MCP client của tôi (`mcpServers["agent-pilot"]`, ví dụ `~/.gemini/config/mcp_config.json`, Claude Desktop hoặc Cursor) với `"command": "<đường dẫn đầy đủ tới agent-pilot>"`, `"args": ["mcp", "--mode", "code"]`, `"env": { "AGENT_PILOT_PORT": "58765" }`.
-6. Kiểm tra qua stdio xác nhận `agent-pilot mcp --mode code` trả đúng 2 tool: `pilot_search` và `pilot_execute`.
-7. In ra đường dẫn tuyệt đối của thư mục `extensions/` để tôi mở `chrome://extensions` và bấm Load unpacked.
+1. Chạy `npx -y github:ducconit/agent-pilot install` (nếu không có `npx`, tải `agent-pilot-*-linux.zip` từ https://github.com/ducconit/agent-pilot/releases/latest, giải nén vào thư mục tạm và chạy `./install.sh`, không dùng sudo nếu không bắt buộc).
+2. Kiểm tra `~/.agent-pilot/bin/agent-pilot --version`, `~/.agent-pilot/bin/agent-pilot service status` và `curl -sS http://127.0.0.1:58765/health`.
+3. Cập nhật cấu hình MCP client của tôi (`mcpServers["agent-pilot"]`, ví dụ `~/.gemini/config/mcp_config.json`, Claude Desktop hoặc Cursor) với `"command": "<đường dẫn tuyệt đối tới ~/.agent-pilot/bin/agent-pilot>"`, `"args": ["mcp", "--mode", "code"]`, `"env": { "AGENT_PILOT_PORT": "58765" }`.
+4. Kiểm tra qua stdio xác nhận `agent-pilot mcp --mode code` trả đúng 2 tool: `pilot_search` và `pilot_execute`.
+5. In ra đường dẫn tuyệt đối của thư mục extension (`~/.agent-pilot/extensions`) để tôi mở `chrome://extensions` và bấm Load unpacked.
 ```
 
 **🍎 macOS (Apple Silicon `darwin-arm64`):**
 ```text
 Hãy tự cài đặt Agent Pilot trên macOS và cấu hình sẵn MCP Code Mode (`--mode code`):
-1. Tải bản mới nhất `agent-pilot-*-macos.zip` từ https://github.com/ducconit/agent-pilot/releases/latest và giải nén vào thư mục cố định (`~/agent-pilot`).
-2. Gỡ cờ Gatekeeper quarantine trước khi chạy: `xattr -dr com.apple.quarantine ~/agent-pilot`.
-3. Chạy `./install.sh` để cài binary và đăng ký dịch vụ chạy ngầm `launchd`.
-4. Kiểm tra `agent-pilot --version`, `agent-pilot service status` và `curl -sS http://127.0.0.1:58765/health`.
-5. Chạy `agent-pilot skill install --force`.
-6. Cập nhật cấu hình MCP client (`mcpServers["agent-pilot"]`) dùng đường dẫn tuyệt đối tới binary (ví dụ `~/.local/bin/agent-pilot`), `"args": ["mcp", "--mode", "code"]`, `"env": { "AGENT_PILOT_PORT": "58765" }`.
-7. Kiểm tra qua stdio xác nhận `agent-pilot mcp --mode code` trả đúng 2 tool: `pilot_search` và `pilot_execute`.
-8. In ra đường dẫn tuyệt đối của thư mục `extensions/` để tôi nạp unpacked trong `chrome://extensions`.
+1. Chạy `npx -y github:ducconit/agent-pilot install` (tự động gỡ cờ Gatekeeper quarantine và thêm `~/.agent-pilot/bin` vào PATH). Nếu không có `npx`, tải `agent-pilot-*-macos.zip` từ https://github.com/ducconit/agent-pilot/releases/latest, giải nén vào thư mục tạm, chạy `xattr -dr com.apple.quarantine` trên thư mục đó rồi chạy `./install.sh`.
+2. Kiểm tra `~/.agent-pilot/bin/agent-pilot --version`, `~/.agent-pilot/bin/agent-pilot service status` và `curl -sS http://127.0.0.1:58765/health`.
+3. Cập nhật cấu hình MCP client (`mcpServers["agent-pilot"]`) với `"command": "<đường dẫn tuyệt đối tới ~/.agent-pilot/bin/agent-pilot>"`, `"args": ["mcp", "--mode", "code"]`, `"env": { "AGENT_PILOT_PORT": "58765" }`.
+4. Kiểm tra qua stdio xác nhận `agent-pilot mcp --mode code` trả đúng 2 tool: `pilot_search` và `pilot_execute`.
+5. In ra đường dẫn tuyệt đối của thư mục extension (`~/.agent-pilot/extensions`) để tôi nạp unpacked trong `chrome://extensions`.
 ```
 
-**🪟 Windows (`windows-amd64`, PowerShell):**
+**🪟 Windows (`win32-x64`, PowerShell):**
 ```text
 Hãy tự cài đặt Agent Pilot trên Windows (PowerShell) và cấu hình sẵn MCP Code Mode (`--mode code`):
-1. Tải bản mới nhất `agent-pilot-*-windows.zip` từ https://github.com/ducconit/agent-pilot/releases/latest và giải nén vào `%LOCALAPPDATA%\AgentPilot`.
-2. Chạy `powershell -ExecutionPolicy Bypass -File .\install.ps1` trong thư mục vừa giải nén để cài `agent-pilot.exe` và đăng ký tác vụ nền `AgentPilotBridge`.
-3. Kiểm tra `agent-pilot.exe --version`, `agent-pilot.exe service status` và `Invoke-RestMethod http://127.0.0.1:58765/health`.
-4. Chạy `agent-pilot.exe skill install --force`.
-5. Cập nhật cấu hình MCP client (`mcpServers["agent-pilot"]`) với đường dẫn đầy đủ tới `agent-pilot.exe`, `"args": ["mcp", "--mode", "code"]`, `"env": { "AGENT_PILOT_PORT": "58765" }`.
-6. Kiểm tra qua stdio xác nhận `agent-pilot.exe mcp --mode code` trả đúng 2 tool: `pilot_search` và `pilot_execute`.
-7. In ra đường dẫn đầy đủ của thư mục `extensions\` để tôi nạp unpacked trong `chrome://extensions`.
+1. Chạy `npx -y github:ducconit/agent-pilot install` (nếu không có `npx`, tải `agent-pilot-*-windows.zip` từ https://github.com/ducconit/agent-pilot/releases/latest, giải nén vào thư mục tạm và chạy `powershell -ExecutionPolicy Bypass -File .\install.ps1`).
+2. Kiểm tra `& "$env:USERPROFILE\.agent-pilot\bin\agent-pilot.exe" --version`, `& "$env:USERPROFILE\.agent-pilot\bin\agent-pilot.exe" service status` và `Invoke-RestMethod http://127.0.0.1:58765/health`.
+3. Cập nhật cấu hình MCP client (`mcpServers["agent-pilot"]`) với `"command": "<đường dẫn tuyệt đối đã escape \\ tới %USERPROFILE%\\.agent-pilot\\bin\\agent-pilot.exe>"`, `"args": ["mcp", "--mode", "code"]`, `"env": { "AGENT_PILOT_PORT": "58765" }`.
+4. Kiểm tra qua stdio xác nhận `agent-pilot.exe mcp --mode code` trả đúng 2 tool: `pilot_search` và `pilot_execute`.
+5. In ra đường dẫn đầy đủ của thư mục extension (`%USERPROFILE%\.agent-pilot\extensions`) để tôi nạp unpacked trong `chrome://extensions`.
 ```
 
 Agent Pilot cung cấp 3 phương thức cài đặt tùy theo nhu cầu và đối tượng sử dụng:

@@ -18,7 +18,8 @@ Mọi AI Agent có khả năng đọc tài liệu hướng dẫn (`SKILL.md`) v�
 npx skills add https://github.com/ducconit/agent-pilot -g --all
 
 # Hoặc cài trực tiếp bằng trình cài đặt tích hợp sẵn trong CLI:
-agent-pilot install-skill --all
+agent-pilot skill install --force
+agent-pilot skill install --agy --force   # Antigravity (~/.gemini/config/skills)
 ```
 
 Sau khi cài đặt, AI Agent tự động nắm vững bộ lệnh CLI gọn nhẹ (`agent-pilot open`, `agent-pilot snapshot`, `agent-pilot click`, `agent-pilot screenshot`) mà không làm tốn bộ nhớ ngữ cảnh (context window) bởi hàng chục schema phức tạp.

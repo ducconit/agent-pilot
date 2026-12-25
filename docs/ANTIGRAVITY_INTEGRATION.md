@@ -18,7 +18,8 @@ Any AI agent capable of reading markdown skill instructions (`SKILL.md`) and exe
 npx skills add https://github.com/ducconit/agent-pilot -g --all
 
 # Or use the built-in CLI installer:
-agent-pilot install-skill --all
+agent-pilot skill install --force
+agent-pilot skill install --agy --force   # Antigravity (~/.gemini/config/skills)
 ```
 
 Once installed, the agent automatically learns how to run compact CLI commands (`agent-pilot open`, `agent-pilot snapshot`, `agent-pilot click`, `agent-pilot screenshot`) without loading heavy tool schemas into its context window.

@@ -3,7 +3,7 @@
 Gói cài đặt chuyên biệt dành cho **Ubuntu / Debian / Linux (x86_64 / amd64)**, tích hợp sẵn Chrome Extension, MCP Server tĩnh và Agent Skill:
 
 ```text
-agent-pilot-v1.4.0-linux/
+agent-pilot-v1.5.1-linux/
 ├── extensions/            Chrome Extension (Manifest V3) — nạp trực tiếp vào Chrome/Chromium
 ├── install.sh             Script cài đặt tự động 1 lệnh cho Ubuntu/Linux
 ├── skills/agent-pilot/    Agent Skill + scripts/agent-pilot native binary
@@ -19,17 +19,24 @@ agent-pilot-v1.4.0-linux/
 
 ## ⚡ Cài đặt nhanh 1 lệnh (Khuyên dùng)
 
-Mở Terminal tại thư mục vừa giải nén và chạy:
+Qua `npx` từ GitHub (tự tải & kiểm tra SHA-256; cài thống nhất vào `~/.agent-pilot` và thêm `~/.agent-pilot/bin` vào `PATH`):
+
+```bash
+npx -y github:ducconit/agent-pilot install
+```
+
+Hoặc mở Terminal tại thư mục gói bundle vừa giải nén và chạy:
 
 ```bash
 chmod +x ./install.sh && ./install.sh
 ```
 
 Script `install.sh` sẽ tự động:
-1. Cài đặt binary `agent-pilot` vào `~/.local/bin/agent-pilot` (không cần `sudo`).
-2. Đăng ký và kích hoạt dịch vụ chạy ngầm `systemd --user` (`~/.config/systemd/user/agent-pilot.service`).
-3. Cài đặt Agent Skill vào `~/.agents/skills/agent-pilot` và `~/.gemini/config/skills/agent-pilot` (Antigravity).
-4. In ra đoạn cấu hình JSON MCP kèm đường dẫn chính xác trên máy của bạn.
+1. Cài đặt binary `agent-pilot` vào `~/.agent-pilot/bin/agent-pilot` và đồng bộ extension vào `~/.agent-pilot/extensions` (không cần `sudo`; giữ nguyên `inbox/` và `artifacts/`).
+2. Tự động thêm `export PATH="$HOME/.agent-pilot/bin:$PATH"` vào shell profile (`~/.bashrc`, `~/.zshrc`, `~/.profile`, hoặc `fish`).
+3. Đăng ký và kích hoạt dịch vụ chạy ngầm `systemd --user` (`~/.config/systemd/user/agent-pilot.service`).
+4. Cài đặt Agent Skill vào `~/.agents/skills/agent-pilot` và `~/.gemini/config/skills/agent-pilot` (Antigravity).
+5. In ra đoạn cấu hình JSON MCP kèm đường dẫn chính xác trên máy của bạn.
 
 Binary native cũng có sẵn tại `skills/agent-pilot/scripts/agent-pilot`; skill
 installer tự sao chép nó vào skill đã cài để agent có thể gọi khi GUI IDE không
@@ -42,18 +49,18 @@ truyền đúng `PATH`.
 ### Bước 1: Nạp Chrome Extension
 1. Mở trình duyệt Chrome/Chromium, truy cập `chrome://extensions`.
 2. Bật công tắc **Developer mode** (Chế độ dành cho nhà phát triển) ở góc trên bên phải.
-3. Nhấn **Load unpacked** (Tải tiện ích đã giải nén) → chọn thư mục `extensions/` trong gói này.
+3. Nhấn **Load unpacked** (Tải tiện ích đã giải nén) → chọn thư mục `~/.agent-pilot/extensions` (hoặc `extensions/` trong gói này).
 4. Ghim biểu tượng **Agent Pilot (📌)** lên thanh công cụ và nhấp vào biểu tượng để mở Side Panel (hoặc tự cấu hình phím tắt tại `chrome://extensions/shortcuts`).
 
 ### Bước 2: Cài đặt CLI / MCP Server & Service (`systemd --user`)
 ```bash
-# Cấp quyền thực thi và cài vào ~/.local/bin (hoặc /usr/local/bin nếu muốn dùng toàn hệ thống)
-mkdir -p ~/.local/bin
+# Cấp quyền thực thi và cài vào ~/.agent-pilot/bin
+mkdir -p ~/.agent-pilot/bin
 chmod +x ./skills/agent-pilot/scripts/agent-pilot
-cp ./skills/agent-pilot/scripts/agent-pilot ~/.local/bin/agent-pilot
+cp ./skills/agent-pilot/scripts/agent-pilot ~/.agent-pilot/bin/agent-pilot
 
-# Đảm bảo ~/.local/bin nằm trong PATH (thêm vào ~/.bashrc nếu chưa có)
-export PATH="$HOME/.local/bin:$PATH"
+# Đảm bảo ~/.agent-pilot/bin nằm trong PATH (thêm vào ~/.bashrc nếu chưa có)
+export PATH="$HOME/.agent-pilot/bin:$PATH"
 
 # Cài đặt và kích hoạt systemd user service tự chạy khi đăng nhập
 agent-pilot service install
@@ -75,13 +82,13 @@ journalctl --user -u agent-pilot.service -f   # Xem log thời gian thực
 
 Thêm cấu hình dưới đây vào tệp cấu hình MCP của AI Agent bạn đang sử dụng.
 
-> 💡 **Mẹo trên Linux**: Dùng đường dẫn tuyệt đối `/home/<user>/.local/bin/agent-pilot` (hoặc `/usr/local/bin/agent-pilot`) giúp các IDE khởi chạy từ Desktop Launcher luôn tìm thấy binary kể cả khi `PATH` trong `.bashrc` chưa được nạp vào phiên GUI.
+> 💡 **Mẹo trên Linux**: Dùng đường dẫn tuyệt đối `/home/<user>/.agent-pilot/bin/agent-pilot` (hoặc `/usr/local/bin/agent-pilot`) giúp các IDE khởi chạy từ Desktop Launcher luôn tìm thấy binary kể cả khi `PATH` trong `.bashrc` chưa được nạp vào phiên GUI.
 
 ```json
 {
   "mcpServers": {
     "agent-pilot": {
-      "command": "/home/<ten_user_cua_ban>/.local/bin/agent-pilot",
+      "command": "/home/<ten_user_cua_ban>/.agent-pilot/bin/agent-pilot",
       "args": ["mcp", "--mode", "code"]
     }
   }
@@ -129,7 +136,7 @@ agent-pilot close
 ## 🔧 Xử Lý Sự Cố Thường Gặp Trên Ubuntu / Linux
 | Vấn đề | Nguyên nhân & Cách xử lý trên Ubuntu / Linux |
 | :--- | :--- |
-| `command not found: agent-pilot` | Thư mục `~/.local/bin` chưa có trong `PATH`. Chạy `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc && source ~/.bashrc`, hoặc copy vào `/usr/local/bin/agent-pilot`. |
+| `command not found: agent-pilot` | Thư mục `~/.agent-pilot/bin` chưa có trong `PATH`. Chạy `echo 'export PATH="$HOME/.agent-pilot/bin:$PATH"' >> ~/.bashrc && source ~/.bashrc`, hoặc copy vào `/usr/local/bin/agent-pilot`. |
 | `Failed to connect to bus` khi chạy `service install` | Phiên đăng nhập SSH tối giản không có `DBUS_SESSION_BUS_ADDRESS`. Hãy chạy trên terminal trong phiên Desktop, hoặc chạy trực tiếp `nohup agent-pilot server >/tmp/agent-pilot.log 2>&1 &`. |
 | `no Chrome Extension connected` | Mở Chrome, kiểm tra tiện ích Agent Pilot đã bật tại `chrome://extensions` và dịch vụ `agent-pilot service status` đang báo `active (running)`. |
 | `Another debugger is already attached` | Đóng cửa sổ DevTools (`F12`) trên tab đang điều khiển rồi thử lại. |

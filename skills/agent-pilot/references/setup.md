@@ -10,6 +10,20 @@ Agent Pilot consists of two core components:
 1. **Chrome Extension (Manifest V3)**: Injected into the browser to control DOM, mouse cursor, screenshots, and DevTools via CDP. Static `content_scripts` in `manifest.json` are scoped to loopback (`localhost` / `127.0.0.1`); managed Agent Pilot tabs receive automatic runtime injection on navigation or adoption, keeping non-managed personal tabs overhead-free.
 2. **Standalone Go CLI & MCP Server (`agent-pilot`)**: High-performance local bridge running as a user background service on the configured port (default `58765`).
 
+### 1.0 1-Command Cross-Platform Install (`npx` from GitHub)
+
+```bash
+npx -y github:ducconit/agent-pilot install
+```
+
+Zero npm dependencies. Downloads the matching GitHub Release bundle (`linux-x64`, `darwin-arm64`, `win32-x64`), verifies SHA-256, installs everything under `~/.agent-pilot` (`%USERPROFILE%\.agent-pilot` on Windows, preserving `inbox/` and `artifacts/`), adds `bin/` to `PATH` idempotently (`--no-path` to skip), starts the background daemon, and installs the skill:
+
+| OS / Arch | Binary (`PATH`) | Chrome Extension (`Load unpacked`) | Background Service | Agent Skill |
+| :--- | :--- | :--- | :--- | :--- |
+| Linux (`linux-x64`) | `~/.agent-pilot/bin/agent-pilot` | `~/.agent-pilot/extensions` | `systemd --user` (`~/.config/systemd/user/agent-pilot.service`) | `~/.agents/skills/agent-pilot` |
+| macOS (`darwin-arm64`) | `~/.agent-pilot/bin/agent-pilot` | `~/.agent-pilot/extensions` | `launchd` (`~/Library/LaunchAgents/com.agentpilot.bridge.plist`) | `~/.agents/skills/agent-pilot` |
+| Windows (`win32-x64`) | `%USERPROFILE%\.agent-pilot\bin\agent-pilot.exe` | `%USERPROFILE%\.agent-pilot\extensions` | Task Scheduler (`AgentPilotBridge`) | `%USERPROFILE%\.agents\skills\agent-pilot` |
+
 ### 1.1 Rapid AI Agent Installation (`npx skills add`)
 
 For quick integration into AI assistants without manual archive downloads:
@@ -41,7 +55,7 @@ ls ~/.agents/skills/agent-pilot/SKILL.md
 
 ## 2. OS-Specific All-in-One Bundle Installation (Recommended)
 
-Each release provides 3 OS-specific bundles (`agent-pilot-v1.4.0-linux.zip`, `agent-pilot-v1.4.0-macos.zip`, `agent-pilot-v1.4.0-windows.zip`) containing:
+Each release provides 3 OS-specific bundles (`agent-pilot-v1.5.1-linux.zip`, `agent-pilot-v1.5.1-macos.zip`, `agent-pilot-v1.5.1-windows.zip`) containing:
 - `extensions/` — Chrome/Brave/Edge Manifest V3 unpacked extension
 - `skills/agent-pilot/scripts/agent-pilot` (`agent-pilot.exe` on Windows) — Pre-compiled standalone CLI & MCP server for that OS
 - `install.sh` / `install.ps1` — 1-step automated installer
@@ -51,18 +65,18 @@ Each release provides 3 OS-specific bundles (`agent-pilot-v1.4.0-linux.zip`, `ag
 ### Step 1: Run the 1-Step Installer (CLI + Background Service + Skill)
 - **Ubuntu / Linux**:
   ```bash
-  unzip agent-pilot-v1.4.0-linux.zip -d ~/agent-pilot
-  cd ~/agent-pilot/agent-pilot-v1.4.0-linux && ./install.sh
+  unzip agent-pilot-v1.5.1-linux.zip -d /tmp/agent-pilot
+  cd /tmp/agent-pilot/agent-pilot-v1.5.1-linux && ./install.sh
   ```
 - **macOS (Apple Silicon)**:
   ```bash
-  unzip agent-pilot-v1.4.0-macos.zip -d ~/agent-pilot
-  cd ~/agent-pilot/agent-pilot-v1.4.0-macos && ./install.sh
+  unzip agent-pilot-v1.5.1-macos.zip -d /tmp/agent-pilot
+  cd /tmp/agent-pilot/agent-pilot-v1.5.1-macos && ./install.sh
   ```
 - **Windows (PowerShell)**:
   ```powershell
-  Expand-Archive .\agent-pilot-v1.4.0-windows.zip -DestinationPath "$HOME\agent-pilot"
-  cd "$HOME\agent-pilot\agent-pilot-v1.4.0-windows"
+  Expand-Archive .\agent-pilot-v1.5.1-windows.zip -DestinationPath "$env:TEMP\agent-pilot"
+  cd "$env:TEMP\agent-pilot\agent-pilot-v1.5.1-windows"
   powershell -ExecutionPolicy Bypass -File .\install.ps1
   ```
 
@@ -91,7 +105,7 @@ Download the pre-compiled binary for your operating system from GitHub Releases 
 ```bash
 # Full self-contained build (embeds DevTools runtime + skill files; run from repo root)
 npm run build:cli
-sudo cp cli/agent-pilot /usr/local/bin/   # or copy to ~/.local/bin/
+mkdir -p ~/.agent-pilot/bin && cp cli/agent-pilot ~/.agent-pilot/bin/   # or sudo cp to /usr/local/bin/
 
 # Lightweight local dev build (skips re-packing the embedded DevTools runtime when devtools/ & node_modules/ exist)
 go build -o cli/agent-pilot ./cli/cmd/agent-pilot
@@ -115,9 +129,9 @@ agent-pilot service uninstall
 ```
 
 #### OS Background Daemon Specifications:
-- **Linux**: Binary at `~/.local/bin/agent-pilot`, managed via `systemd --user` (`~/.config/systemd/user/agent-pilot.service`).
-- **macOS**: Binary at `~/.local/bin/agent-pilot`, managed via `launchd User Agent` (`~/Library/LaunchAgents/com.agentpilot.bridge.plist`).
-- **Windows**: Binary at `%LOCALAPPDATA%\AgentPilot\bin\agent-pilot.exe`, managed via `Task Scheduler` (`AgentPilotBridge` run at user logon).
+- **Linux**: Binary at `~/.agent-pilot/bin/agent-pilot`, managed via `systemd --user` (`~/.config/systemd/user/agent-pilot.service`).
+- **macOS**: Binary at `~/.agent-pilot/bin/agent-pilot`, managed via `launchd User Agent` (`~/Library/LaunchAgents/com.agentpilot.bridge.plist`).
+- **Windows**: Binary at `%USERPROFILE%\.agent-pilot\bin\agent-pilot.exe`, managed via `Task Scheduler` (`AgentPilotBridge` run at user logon).
 
 ---
 
