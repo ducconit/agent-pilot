@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.6.2] - 2026-12-26
+
+### 🐛 Fixed
+- **Strict Per-Group Tab Reuse & Concurrency Reservation (`extensions/background/tab-manager.js`, `extensions/background/agent-handlers/tabs.js`)**: `findReusableAgentTab` now strictly scopes reuse to the caller's target Chrome Tab Group (`groupTitlesMatch`, case- and separator-insensitive) so concurrent subagents never hijack or pull tabs from another group — even when older MCP clients send a shared `agentId`. Added atomic `pendingReuseTabIds` reservation so concurrent `tabs.create` calls targeting the same group never double-book one idle tab.
+- **Cross-Session Keep-Alive Re-Adoption & User-Close Recovery (`extensions/background/bridge-commands.js`, `extensions/background/agent-handlers/tabs.js`)**: Added `canAdoptSameGroupTab` and `recordAgentTab` `forceOwner` so idle tabs kept open in a named group (`🤖 <AgentName>`) are cleanly re-adopted across sessions/restarts (without stealing sibling scopes from the same live MCP process). When the user closes a kept tab (including mid-flight before `chrome.tabs.update`), `tabs.create` transparently creates a fresh tab in that exact group.
+- **MCP `:run_<n>` Ephemeral ID Parsing (`extensions/background/constants.js`)**: Added `parseMcpAgentId` so `resolveAgentGroupSpec` maps ephemeral `:run_<n>` concurrent runs back to default `🤖 Agent Pilot` instead of leaking raw IDs as tab group titles.
+
+### 🔄 Changed
+- **Keep-Alive Tab Guidance (`cli/mcp/codemode_tools.go`, `cli/mcp/tools.go`, `skills/agent-pilot/`)**: Updated MCP tool descriptions, `SKILL.md`, `references/mcp.md`, and `examples/codemode-examples.js` so agents leave their group's primary tab open for reuse instead of wrapping it in `finally { pilot.closeTab(...) }`, while still closing extra `newTab: true` tabs and isolated headless contexts (`pilot.closeContext`).
+
+---
+
 ## [1.6.1] - 2026-12-26
 
 ### 🐛 Fixed

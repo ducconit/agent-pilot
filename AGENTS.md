@@ -1,7 +1,7 @@
 # AGENTS.md
 
 ## Purpose & Stack
-- **Agent Pilot** (`v1.6.1`, `package.json` is version SSOT): local browser automation bridge for AI agents over one shared port (`58765`).
+- **Agent Pilot** (`v1.6.2`, `package.json` is version SSOT): local browser automation bridge for AI agents over one shared port (`58765`).
 - **Go 1.26.7** (`go.mod`, Cobra + gorilla/websocket + `grafana/sobek`): CLI, dual-mode HTTP/WebSocket bridge, MCP stdio server with Classic & Pure-Go Code Mode (`cli/`).
 - **Chrome MV3 Extension** (`extensions/`, ES modules): background service worker, CDP engine, content scripts, side panel.
 - **Embedded Node.js DevTools Runtime** (`devtools/`, `puppeteer-core`, `lighthouse`, `ws`) + **VitePress docs** (`docs/`).
