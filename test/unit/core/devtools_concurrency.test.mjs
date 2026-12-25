@@ -121,8 +121,48 @@ try {
     assert.equal(recovered, fakeBrowser);
     assert.equal(attempts, 2);
   });
+
+  await test("8. Browsers.owns allows parent cleanup of scoped child contexts while isolating siblings and foreign agents", () => {
+    const browsers = new Browsers(() => Promise.resolve({}));
+    assert.equal(browsers.owns("mcp_1:qa-sec", "mcp_1:qa-sec"), true);
+    assert.equal(browsers.owns("mcp_1:qa-sec", "mcp_1"), true);
+    assert.equal(browsers.owns("mcp_1:qa-sec", "mcp_1:qa-ops"), false);
+    assert.equal(browsers.owns("mcp_1:qa-sec", "mcp_2"), false);
+    assert.equal(browsers.owns("mcp_10:qa-sec", "mcp_1"), false);
+  });
+
+  await test("9. Parent can list and close child contexts while siblings stay isolated and share context names", async () => {
+    const browsers = new Browsers(() => Promise.resolve({}));
+    const closed = [];
+    browsers.managedBrowser = {
+      createBrowserContext: async () => {
+        const id = closed.length + Math.random();
+        return { close: async () => { closed.push(id); } };
+      }
+    };
+
+    const secCtx = await browsers.context("create", { agentId: "mcp_1:qa-sec", name: "worker" });
+    const opsCtx = await browsers.context("create", { agentId: "mcp_1:qa-ops", name: "worker" });
+    assert.notEqual(secCtx.contextId, opsCtx.contextId);
+
+    const siblingList = await browsers.context("list", { agentId: "mcp_1:qa-ops" });
+    assert.deepEqual(siblingList.contexts.map((c) => c.contextId), [opsCtx.contextId]);
+    await assert.rejects(
+      () => browsers.context("close", { agentId: "mcp_1:qa-ops", contextId: secCtx.contextId }),
+      /Context not found/i
+    );
+
+    const parentList = await browsers.context("list", { agentId: "mcp_1" });
+    assert.equal(parentList.contexts.length, 2);
+
+    await browsers.context("close", { agentId: "mcp_1", contextId: secCtx.contextId });
+    await browsers.context("close", { agentId: "mcp_1", contextId: opsCtx.contextId });
+    const afterClose = await browsers.context("list", { agentId: "mcp_1" });
+    assert.equal(afterClose.contexts.length, 0);
+    assert.equal(closed.length, 2);
+  });
 } finally {
   await fs.rm(tmpDir, { recursive: true, force: true });
 }
 
-console.log(`\n🎉 ALL ${passed}/7 DEVTOOLS CONCURRENCY TESTS PASSED!`);
+console.log(`\n🎉 ALL ${passed}/9 DEVTOOLS CONCURRENCY TESTS PASSED!`);

@@ -844,10 +844,43 @@ func TestMCPSessionScopedIdentityAndAffinity(t *testing.T) {
 			t.Fatalf("expected negative tabId affinity for QA-Security, got %#v", byNegTab)
 		}
 
+		// Unknown tabId paired with known contextId falls back to contextId affinity
+		byCtxFallback := prepareSessionArgs(map[string]interface{}{"contextId": "ctx-sec-1", "tabId": float64(-999)})
+		if byCtxFallback["agentId"] != "mcp_test_base:qa-security" || byCtxFallback["agentName"] != "QA-Security" || byCtxFallback["agentColor"] != "red" {
+			t.Fatalf("expected contextId fallback affinity when tabId is unknown, got %#v", byCtxFallback)
+		}
+
+		// Closing context prunes child tab identities and per-agent lastTabId
 		recordSessionClosedContext(map[string]interface{}{"contextId": "ctx-sec-1"}, byCtx)
 		afterCtxClose := prepareSessionArgs(map[string]interface{}{"contextId": "ctx-sec-1"})
 		if afterCtxClose["agentId"] != "mcp_test_base" {
 			t.Fatalf("expected closed context identity to be removed, got %#v", afterCtxClose)
 		}
+		afterChildTab := prepareSessionArgs(map[string]interface{}{"tabId": float64(-555)})
+		if afterChildTab["agentId"] != "mcp_test_base" {
+			t.Fatalf("expected child tab -555 identity to be pruned on context close, got %#v", afterChildTab)
+		}
+		secAfterClose := prepareSessionArgs(map[string]interface{}{"agentName": "QA-Security"})
+		if _, hasHint := secAfterClose["agentLastTabId"]; hasHint {
+			t.Fatalf("expected QA-Security agentLastTabId pruned on context close, got %#v", secAfterClose["agentLastTabId"])
+		}
 	})
+}
+
+func TestProcessScreenshotResultOverwriteOption(t *testing.T) {
+	tmpDir := t.TempDir()
+	target := filepath.Join(tmpDir, "shot.png")
+	if err := os.WriteFile(target, []byte("original"), 0600); err != nil {
+		t.Fatalf("seed file failed: %v", err)
+	}
+	payload := map[string]interface{}{
+		"dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+	}
+
+	if res, isErr := processScreenshotResult(payload, nil, map[string]interface{}{"path": target, "overwrite": false}); !isErr || !strings.Contains(strings.ToLower(res), "exist") {
+		t.Fatalf("expected overwrite=false to fail on existing file, got isErr=%v res=%s", isErr, res)
+	}
+	if res, isErr := processScreenshotResult(payload, nil, map[string]interface{}{"path": target}); isErr {
+		t.Fatalf("expected default overwrite=true to replace existing file, got %s", res)
+	}
 }

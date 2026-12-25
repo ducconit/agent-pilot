@@ -13,6 +13,14 @@ export class Browsers {
     this.nextTab = -Date.now() * 1000;
   }
   owner(params) { return params.agentId || "cli"; }
+  owns(entryOwner, callerOwner) {
+    return entryOwner === callerOwner || (
+      typeof entryOwner === "string" &&
+      typeof callerOwner === "string" &&
+      callerOwner.length > 0 &&
+      entryOwner.startsWith(`${callerOwner}:`)
+    );
+  }
   async _launchBrowser(options = {}) {
     const executablePath = resolveChromiumBin();
     const baseArgs = process.env.AGENT_PILOT_TEST_NO_SANDBOX === "1" ? ["--no-sandbox", "--disable-setuid-sandbox"] : [];
@@ -59,7 +67,7 @@ export class Browsers {
   }
   async context(action, params) {
     const owner = this.owner(params);
-    if (action === "list") return { contexts: [...this.contexts].filter(([, c]) => c.owner === owner).map(([contextId, c]) => ({ contextId, name: c.name, tabs: [...this.tabs].filter(([, t]) => t.contextId === contextId).map(([tabId]) => tabId) })) };
+    if (action === "list") return { contexts: [...this.contexts].filter(([, c]) => this.owns(c.owner, owner)).map(([contextId, c]) => ({ contextId, name: c.name, owner: c.owner, tabs: [...this.tabs].filter(([, t]) => t.contextId === contextId).map(([tabId]) => tabId) })) };
     if (action === "create") {
       const browser = await this.browser(params);
       const name = params.name || params.isolatedContext || randomUUID();
@@ -75,7 +83,7 @@ export class Browsers {
       return { contextId, name, isolated: true };
     }
     const entry = this.contexts.get(params.contextId);
-    if (!entry || entry.owner !== owner) throw new Error("Context not found for this agent");
+    if (!entry || !this.owns(entry.owner, owner)) throw new Error("Context not found for this agent");
     if (action !== "close") throw new Error(`Unknown context action: ${action}`);
     await entry.context.close(); this.contexts.delete(params.contextId);
     for (const [id, tab] of this.tabs) if (tab.contextId === params.contextId) this.tabs.delete(id);
@@ -88,7 +96,7 @@ export class Browsers {
       if (!contextId) contextId = (await this.context("create", { ...params, name: params.isolatedContext })).contextId;
     }
     const entry = this.contexts.get(contextId);
-    if (!entry || entry.owner !== this.owner(params)) throw new Error("Context not found for this agent");
+    if (!entry || !this.owns(entry.owner, this.owner(params))) throw new Error("Context not found for this agent");
     const page = await entry.context.newPage();
     if (params.username !== undefined) await page.authenticate({ username: String(params.username), password: String(params.password || "") });
     const tabId = this.nextTab--;
@@ -118,10 +126,10 @@ export class Browsers {
   }
   async get(params) {
     let id = Number(params.tabId ?? params.agentLastTabId);
-    if (params.contextId && !params.tabId) id = [...this.tabs.values()].filter(t => t.contextId === params.contextId && t.owner === this.owner(params)).at(-1)?.tabId;
+    if (params.contextId && !params.tabId) id = [...this.tabs.values()].filter(t => t.contextId === params.contextId && this.owns(t.owner, this.owner(params))).at(-1)?.tabId;
     if (id < 0) {
       const tab = this.tabs.get(id);
-      if (!tab || tab.owner !== this.owner(params) || (params.contextId && params.contextId !== tab.contextId)) throw new Error("Isolated tab not found for this agent");
+      if (!tab || !this.owns(tab.owner, this.owner(params)) || (params.contextId && params.contextId !== tab.contextId)) throw new Error("Isolated tab not found for this agent");
       return tab;
     }
     if (params.contextId) throw new Error("No tab in this isolated context; open a tab with contextId first");

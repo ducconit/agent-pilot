@@ -863,4 +863,51 @@ func TestCodeModeDiagnosticsAndContextTracking(t *testing.T) {
 			t.Fatalf("expected unclosedContextIds omitted after close, got %#v", envClean["unclosedContextIds"])
 		}
 	})
+
+	t.Run("tracks implicitly created isolatedContext and prunes child tabs on closeContext", func(t *testing.T) {
+		rawImplicit, isErr := runCodeModeScript(context.Background(), map[string]interface{}{
+			"code": `pilot.openTab({ isolatedContext: "iso-1", url: "https://example.test" }); return true;`,
+		}, func(name string, args map[string]interface{}) (string, bool) {
+			return `{"id": -100, "contextId": "ctx-iso-1"}`, false
+		})
+		if isErr {
+			t.Fatalf("implicit isolatedContext test failed: %s", rawImplicit)
+		}
+		envImp := decodeCodeModeEnvelope(t, rawImplicit)
+		ctxs, ok := envImp["unclosedContextIds"].([]interface{})
+		if !ok || len(ctxs) != 1 || ctxs[0] != "ctx-iso-1" {
+			t.Fatalf("expected unclosedContextIds=['ctx-iso-1'], got %#v", envImp["unclosedContextIds"])
+		}
+
+		rawPruned, isErr := runCodeModeScript(context.Background(), map[string]interface{}{
+			"code": `
+				const c = pilot.createContext({ name: "p", headless: true });
+				pilot.openTab({ contextId: c.contextId, url: "https://example.test" });
+				pilot.closeContext({ contextId: c.contextId });
+				return true;
+			`,
+		}, func(name string, args map[string]interface{}) (string, bool) {
+			switch name {
+			case "browser_create_context":
+				return `{"contextId": "ctx-p-1", "name": "p"}`, false
+			case "browser_open_tab":
+				return `{"id": -200, "contextId": "ctx-p-1"}`, false
+			default:
+				return `{"success": true, "contextId": "ctx-p-1"}`, false
+			}
+		})
+		if isErr {
+			t.Fatalf("closeContext prune test failed: %s", rawPruned)
+		}
+		envPruned := decodeCodeModeEnvelope(t, rawPruned)
+		if tabs, _ := envPruned["unclosedTabIds"].([]interface{}); len(tabs) != 0 {
+			t.Fatalf("expected unclosedTabIds=[] after closeContext, got %#v", envPruned["unclosedTabIds"])
+		}
+		if _, exists := envPruned["unclosedContextIds"]; exists {
+			t.Fatalf("expected unclosedContextIds omitted after closeContext, got %#v", envPruned["unclosedContextIds"])
+		}
+		if lastID, _ := envPruned["lastTabId"].(float64); lastID != 0 {
+			t.Fatalf("expected lastTabId=0 after closeContext, got %#v", envPruned["lastTabId"])
+		}
+	})
 }

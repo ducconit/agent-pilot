@@ -137,10 +137,11 @@ func runCodeModeScript(parentCtx context.Context, args map[string]interface{}, r
 		logBytes       int
 		logsTruncated  bool
 		callsUsed      int
-		lastTabID      int
-		openedTabs     = make(map[int]struct{})
-		openedContexts = make(map[string]struct{})
-		lastFailedCall *codeModeFailedCall
+		lastTabID         int
+		openedTabs        = make(map[int]struct{})
+		openedTabContexts = make(map[int]string)
+		openedContexts    = make(map[string]struct{})
+		lastFailedCall    *codeModeFailedCall
 	)
 
 	appendLog := func(level string, values []sobek.Value) {
@@ -239,10 +240,10 @@ func runCodeModeScript(parentCtx context.Context, args map[string]interface{}, r
 
 		var parsed interface{}
 		if json.Unmarshal([]byte(resText), &parsed) == nil {
-			trackCodeModeResources(entry.ToolName, argMap, parsed, openedTabs, openedContexts, &lastTabID)
+			trackCodeModeResources(entry.ToolName, argMap, parsed, openedTabs, openedTabContexts, openedContexts, &lastTabID)
 			return vm.ToValue(parsed)
 		}
-		trackCodeModeResources(entry.ToolName, argMap, nil, openedTabs, openedContexts, &lastTabID)
+		trackCodeModeResources(entry.ToolName, argMap, nil, openedTabs, openedTabContexts, openedContexts, &lastTabID)
 		return vm.ToValue(resText)
 	}
 
@@ -555,7 +556,7 @@ func normalizeJSONValue(val interface{}) interface{} {
 	return normalized
 }
 
-func trackCodeModeResources(toolName string, args map[string]interface{}, parsed interface{}, opened map[int]struct{}, openedContexts map[string]struct{}, lastTabID *int) {
+func trackCodeModeResources(toolName string, args map[string]interface{}, parsed interface{}, opened map[int]struct{}, openedTabContexts map[int]string, openedContexts map[string]struct{}, lastTabID *int) {
 	switch toolName {
 	case "browser_create_context":
 		if resMap, ok := parsed.(map[string]interface{}); ok {
@@ -572,6 +573,16 @@ func trackCodeModeResources(toolName string, args map[string]interface{}, parsed
 		}
 		if ctxID != "" {
 			delete(openedContexts, ctxID)
+			// Closing a context closes all isolated tabs belonging to it.
+			for tid, tCtx := range openedTabContexts {
+				if tCtx == ctxID {
+					delete(openedTabContexts, tid)
+					delete(opened, tid)
+					if *lastTabID == tid {
+						*lastTabID = 0
+					}
+				}
+			}
 		}
 	case "browser_open_tab":
 		if resMap, ok := parsed.(map[string]interface{}); ok {
@@ -579,9 +590,16 @@ func trackCodeModeResources(toolName string, args map[string]interface{}, parsed
 			if tid == 0 {
 				tid = extractAnyInt(resMap["tabId"])
 			}
+			ctxID := firstNonEmptyString(resMap, "contextId")
 			if tid != 0 {
 				opened[tid] = struct{}{}
 				*lastTabID = tid
+				if ctxID != "" {
+					openedTabContexts[tid] = ctxID
+				}
+			}
+			if ctxID != "" && firstNonEmptyString(args, "isolatedContext") != "" {
+				openedContexts[ctxID] = struct{}{}
 			}
 		}
 	case "browser_close_tab":
@@ -595,6 +613,7 @@ func trackCodeModeResources(toolName string, args map[string]interface{}, parsed
 		}
 		if cid != 0 {
 			delete(opened, cid)
+			delete(openedTabContexts, cid)
 			if *lastTabID == cid {
 				*lastTabID = 0
 			}

@@ -116,6 +116,14 @@ func ValidateScreenshotOutputPath(outputPath string) (string, error) {
 // timestamped default using the detected extension when empty), ensures parent
 // directories exist, and writes the image with 0600 permissions.
 func SaveScreenshotDataURL(dataURL, outputPath string) (string, int, error) {
+	return SaveScreenshotDataURLWithOptions(dataURL, outputPath, true)
+}
+
+// SaveScreenshotDataURLWithOptions writes a decoded screenshot to disk with
+// explicit overwrite control. When overwrite is false, existing files fail with
+// os.ErrExist; when overwrite is true, symbolic links and directories are
+// refused to prevent unintended target clobbering.
+func SaveScreenshotDataURLWithOptions(dataURL, outputPath string, overwrite bool) (string, int, error) {
 	if outputPath != "" {
 		cleanPath, err := ValidateScreenshotOutputPath(outputPath)
 		if err != nil {
@@ -129,6 +137,7 @@ func SaveScreenshotDataURL(dataURL, outputPath string) (string, int, error) {
 		return "", 0, err
 	}
 
+	explicitPath := outputPath != ""
 	if outputPath == "" {
 		seq := atomic.AddInt64(&screenshotSeq, 1)
 		outputPath = filepath.Join(os.TempDir(), fmt.Sprintf("screenshot_%d_%d_%d.%s", time.Now().UnixMilli(), os.Getpid(), seq, ext))
@@ -137,6 +146,35 @@ func SaveScreenshotDataURL(dataURL, outputPath string) (string, int, error) {
 	if dir := filepath.Dir(outputPath); dir != "" && dir != "." {
 		if mkErr := os.MkdirAll(dir, 0755); mkErr != nil {
 			return "", 0, fmt.Errorf("failed to create directory %s: %v", dir, mkErr)
+		}
+	}
+
+	if explicitPath && !overwrite {
+		f, openErr := os.OpenFile(outputPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if openErr != nil {
+			return "", 0, fmt.Errorf("failed to write screenshot to %s: %w", outputPath, openErr)
+		}
+		_, writeErr := f.Write(imgBytes)
+		closeErr := f.Close()
+		if writeErr != nil {
+			return "", 0, fmt.Errorf("failed to write screenshot to %s: %w", outputPath, writeErr)
+		}
+		if closeErr != nil {
+			return "", 0, fmt.Errorf("failed to write screenshot to %s: %w", outputPath, closeErr)
+		}
+		return outputPath, len(imgBytes), nil
+	}
+
+	if explicitPath && overwrite {
+		if info, statErr := os.Lstat(outputPath); statErr == nil {
+			if info.Mode()&os.ModeSymlink != 0 {
+				return "", 0, fmt.Errorf("refusing to overwrite symbolic link %q", outputPath)
+			}
+			if info.IsDir() {
+				return "", 0, fmt.Errorf("refusing to overwrite directory %q", outputPath)
+			}
+		} else if !os.IsNotExist(statErr) {
+			return "", 0, fmt.Errorf("failed to stat screenshot target %s: %w", outputPath, statErr)
 		}
 	}
 

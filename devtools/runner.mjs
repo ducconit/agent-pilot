@@ -26,7 +26,7 @@ const workerSessions = new Map();
 
 async function workers(params) {
   const context = browsers.contexts.get(params.contextId);
-  if (!context || context.owner !== browsers.owner(params)) throw new Error("Context not found for this agent");
+  if (!context || !browsers.owns(context.owner, browsers.owner(params))) throw new Error("Context not found for this agent");
   const targets = context.context.targets().filter(t => t.type() === "service_worker");
   const action = params.action || "list";
   if (action === "list") return { workers: targets.map(t => ({ serviceWorkerId: t._targetId, url: t.url() })) };
@@ -71,7 +71,7 @@ async function dispatch(method, params) {
     if (!params.contextId) params = { ...params, contextId: (await browsers.get(params)).contextId };
     return workers(params);
   }
-  if (method === "tabs.listAll") return [...browsers.tabs.values()].filter(t => t.owner === browsers.owner(params) && (!params.contextId || t.contextId === params.contextId)).map(t => ({ id: t.tabId, tabId: t.tabId, contextId: t.contextId, url: t.page.url() }));
+  if (method === "tabs.listAll") return [...browsers.tabs.values()].filter(t => browsers.owns(t.owner, browsers.owner(params)) && (!params.contextId || t.contextId === params.contextId)).map(t => ({ id: t.tabId, tabId: t.tabId, contextId: t.contextId, url: t.page.url() }));
   if (method === "batch.run") {
     const aliases = { click: "page.click", type: "page.type", fill_form: "page.fillForm", upload: "page.uploadFile", screenshot: "page.screenshot", snapshot: "page.snapshot", evaluate: "page.evaluate", scroll: "page.scroll", hover: "page.hover", drag: "page.drag", press_key: "page.pressKey", wait_for: "page.waitFor", wait: "page.waitFor", navigate: "tabs.update", close: "tabs.remove", open: "tabs.create", emulate: "emulation.set", metrics: "performance.metrics", performance_metrics: "performance.metrics", trace: "performance.trace", performance_trace: "performance.trace", css: "css.getStyles", heap: "memory.heapSnapshot", heap_snapshot: "memory.heapSnapshot", heapsnapshot: "memory.heapSnapshot", memory: "memory.heapSnapshot", lighthouse: "lighthouse.audit" };
     const results = []; let tabId = params.tabId || params.agentLastTabId;

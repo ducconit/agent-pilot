@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"encoding/base64"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -98,5 +99,66 @@ func TestSaveScreenshotDataURLUsesDetectedExtensionAnd0600Perm(t *testing.T) {
 	}
 	if perm := info.Mode().Perm(); perm != 0600 {
 		t.Fatalf("expected 0600 file permission, got %04o", perm)
+	}
+}
+
+func TestSaveScreenshotDataURLWithOptionsOverwriteAndGuards(t *testing.T) {
+	tmpDir := t.TempDir()
+	existing := filepath.Join(tmpDir, "shot.png")
+	if err := os.WriteFile(existing, []byte("old-content"), 0600); err != nil {
+		t.Fatalf("seed file failed: %v", err)
+	}
+
+	target := filepath.Join(tmpDir, "target.png")
+	if err := os.WriteFile(target, []byte("keep-target"), 0600); err != nil {
+		t.Fatalf("seed target failed: %v", err)
+	}
+	symlinkPath := filepath.Join(tmpDir, "link.png")
+	if err := os.Symlink(target, symlinkPath); err != nil {
+		t.Fatalf("symlink failed: %v", err)
+	}
+	dirPath := filepath.Join(tmpDir, "subdir.png")
+	if err := os.Mkdir(dirPath, 0755); err != nil {
+		t.Fatalf("mkdir failed: %v", err)
+	}
+
+	cases := []struct {
+		name      string
+		path      string
+		overwrite bool
+		wantErr   string
+		wantIs    error
+	}{
+		{name: "overwrite false rejects existing file", path: existing, overwrite: false, wantIs: os.ErrExist},
+		{name: "overwrite true replaces regular file", path: existing, overwrite: true},
+		{name: "overwrite true refuses symlink", path: symlinkPath, overwrite: true, wantErr: "symbolic link"},
+		{name: "overwrite true refuses directory", path: dirPath, overwrite: true, wantErr: "directory"},
+		{name: "overwrite false creates missing file", path: filepath.Join(tmpDir, "fresh.png"), overwrite: false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, n, err := SaveScreenshotDataURLWithOptions(validPNGDataURL, tc.path, tc.overwrite)
+			if tc.wantIs != nil {
+				if !errors.Is(err, tc.wantIs) {
+					t.Fatalf("expected error wrapping %v, got %v", tc.wantIs, err)
+				}
+				return
+			}
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("expected error containing %q, got %v", tc.wantErr, err)
+				}
+				return
+			}
+			if err != nil || n <= 0 {
+				t.Fatalf("unexpected error=%v bytes=%d", err, n)
+			}
+		})
+	}
+
+	gotTarget, err := os.ReadFile(target)
+	if err != nil || string(gotTarget) != "keep-target" {
+		t.Fatalf("symlink target should remain untouched, got %q err=%v", string(gotTarget), err)
 	}
 }

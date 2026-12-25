@@ -22,6 +22,7 @@ type tabIdentity struct {
 	agentID    string
 	agentName  string
 	agentColor string
+	contextID  string
 }
 
 var (
@@ -126,9 +127,12 @@ func prepareSessionArgs(raw map[string]interface{}) map[string]interface{} {
 	instanceID := mcpSessionInstanceID
 
 	// Preserve tab/context affinity when callers pass only tabId or contextId
-	// after creating it under a distinct subagent identity.
+	// after creating it under a distinct subagent identity. Fall back to
+	// contextId when both are provided but the tabId isn't tracked yet.
+	foundAffinity := false
 	if explicitTabID != 0 {
 		if id, ok := mcpSessionTabIdentity[explicitTabID]; ok {
+			foundAffinity = true
 			if !hasAgent && id.agentID != "" {
 				cloned["agentId"] = id.agentID
 				hasAgent = true
@@ -142,7 +146,8 @@ func prepareSessionArgs(raw map[string]interface{}) map[string]interface{} {
 				hasColor = true
 			}
 		}
-	} else if explicitContextID != "" {
+	}
+	if !foundAffinity && explicitContextID != "" {
 		if id, ok := mcpSessionContextIdentity[explicitContextID]; ok {
 			if !hasAgent && id.agentID != "" {
 				cloned["agentId"] = id.agentID
@@ -249,10 +254,15 @@ func recordSessionOpenedTabWithArgs(res interface{}, args map[string]interface{}
 		mcpSessionLastTabID = tabID
 	}
 	if id.agentID != "" || id.agentName != "" || id.agentColor != "" {
+		id.contextID = ctxID
 		mcpSessionTabIdentity[tabID] = id
 		if ctxID != "" {
 			if _, exists := mcpSessionContextIdentity[ctxID]; !exists {
-				mcpSessionContextIdentity[ctxID] = id
+				mcpSessionContextIdentity[ctxID] = tabIdentity{
+					agentID:    id.agentID,
+					agentName:  id.agentName,
+					agentColor: id.agentColor,
+				}
 			}
 		}
 	}
@@ -325,6 +335,20 @@ func recordSessionClosedContext(res interface{}, args map[string]interface{}) {
 	}
 	mcpSessionMu.Lock()
 	delete(mcpSessionContextIdentity, ctxID)
+	for tid, id := range mcpSessionTabIdentity {
+		if id.contextID != ctxID {
+			continue
+		}
+		delete(mcpSessionTabIdentity, tid)
+		for aid, lastTid := range mcpSessionLastTabByAgent {
+			if lastTid == tid {
+				delete(mcpSessionLastTabByAgent, aid)
+			}
+		}
+		if mcpSessionLastTabID == tid {
+			mcpSessionLastTabID = 0
+		}
+	}
 	mcpSessionMu.Unlock()
 }
 
@@ -674,7 +698,14 @@ func processScreenshotResult(res interface{}, err error, args map[string]interfa
 		return formatToolResult(res, nil)
 	}
 
-	savedPath, byteCount, saveErr := bridge.SaveScreenshotDataURL(dataURL, pathParam)
+	overwrite := true
+	if b, ok := args["overwrite"].(bool); ok {
+		overwrite = b
+	} else if s, ok := args["overwrite"].(string); ok && strings.EqualFold(strings.TrimSpace(s), "false") {
+		overwrite = false
+	}
+
+	savedPath, byteCount, saveErr := bridge.SaveScreenshotDataURLWithOptions(dataURL, pathParam, overwrite)
 	if saveErr != nil {
 		return fmt.Sprintf("Error: %v", saveErr), true
 	}
