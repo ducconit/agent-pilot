@@ -482,8 +482,8 @@ agent-pilot feedback wait 120
 # Start standalone bridge server in foreground (default port 58765)
 agent-pilot server [--port 58765]
 
-# Start MCP server over stdio for AI Agents
-agent-pilot mcp
+# Start MCP server over stdio (Recommended: Pure-Go Code Mode with 2 tools)
+agent-pilot mcp --mode code
 
 # Export all MCP JSON tool schemas to target directory
 agent-pilot export-mcp ./mcp/agent-pilot

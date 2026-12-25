@@ -66,6 +66,49 @@ It provides **effortless, token-efficient browser control**, empowering AI codin
 
 ## 🚀 Quick Start & Installation
 
+### 🤖 1-Prompt Auto-Install via AI Agent (MCP Code Mode — Recommended)
+
+Copy the prompt matching your OS into any multilingual AI coding agent (**Google Antigravity**, **Claude Code**, **Cursor**, **Windsurf**, **Codex**). The agent will automatically install Agent Pilot, start the bridge daemon, install the skill, and configure **MCP Code Mode (`--mode code`)**:
+
+**🐧 Linux / Ubuntu (`linux-amd64`):**
+```text
+Install Agent Pilot on Linux/Ubuntu and configure MCP Code Mode (`--mode code`):
+1. Download the latest `agent-pilot-*-linux.zip` release from https://github.com/ducconit/agent-pilot/releases/latest and extract it to a permanent folder (`~/agent-pilot`).
+2. Run `./install.sh` inside the extracted folder (do not use sudo unless required).
+3. Verify `agent-pilot --version`, `agent-pilot service status`, and `curl -sS http://127.0.0.1:58765/health`.
+4. Run `agent-pilot skill install --force` to install the `agent-pilot` skill.
+5. Configure my MCP client (`mcpServers["agent-pilot"]`, e.g. `~/.gemini/config/mcp_config.json`, Claude Desktop, or Cursor) with `"command": "<full path to agent-pilot>"`, `"args": ["mcp", "--mode", "code"]`, `"env": { "AGENT_PILOT_PORT": "58765" }`.
+6. Verify over stdio that `agent-pilot mcp --mode code` advertises exactly `pilot_search` and `pilot_execute`.
+7. Print the exact extracted `extensions/` folder path so I can load it unpacked in `chrome://extensions`.
+```
+
+**🍎 macOS (Apple Silicon `darwin-arm64`):**
+```text
+Install Agent Pilot on macOS and configure MCP Code Mode (`--mode code`):
+1. Download the latest `agent-pilot-*-macos.zip` release from https://github.com/ducconit/agent-pilot/releases/latest and extract it to a permanent folder (`~/agent-pilot`).
+2. Strip Gatekeeper quarantine first: `xattr -dr com.apple.quarantine ~/agent-pilot`.
+3. Run `./install.sh` inside the extracted folder to install the binary and register the `launchd` background service.
+4. Verify `agent-pilot --version`, `agent-pilot service status`, and `curl -sS http://127.0.0.1:58765/health`.
+5. Run `agent-pilot skill install --force`.
+6. Configure my MCP client (`mcpServers["agent-pilot"]`) using the absolute binary path (e.g. `~/.local/bin/agent-pilot`), `"args": ["mcp", "--mode", "code"]`, and `"env": { "AGENT_PILOT_PORT": "58765" }`.
+7. Verify over stdio that `agent-pilot mcp --mode code` advertises exactly `pilot_search` and `pilot_execute`.
+8. Print the exact extracted `extensions/` folder path so I can load it unpacked in `chrome://extensions`.
+```
+
+**🪟 Windows (`windows-amd64`, PowerShell):**
+```text
+Install Agent Pilot on Windows (PowerShell) and configure MCP Code Mode (`--mode code`):
+1. Download the latest `agent-pilot-*-windows.zip` release from https://github.com/ducconit/agent-pilot/releases/latest and extract it to `%LOCALAPPDATA%\AgentPilot`.
+2. Run `powershell -ExecutionPolicy Bypass -File .\install.ps1` inside the extracted folder to install `agent-pilot.exe` and register the `AgentPilotBridge` background task.
+3. Verify `agent-pilot.exe --version`, `agent-pilot.exe service status`, and `Invoke-RestMethod http://127.0.0.1:58765/health`.
+4. Run `agent-pilot.exe skill install --force`.
+5. Configure my MCP client (`mcpServers["agent-pilot"]`) with the full path to `agent-pilot.exe`, `"args": ["mcp", "--mode", "code"]`, and `"env": { "AGENT_PILOT_PORT": "58765" }`.
+6. Verify over stdio that `agent-pilot.exe mcp --mode code` advertises exactly `pilot_search` and `pilot_execute`.
+7. Print the exact extracted `extensions\` folder path so I can load it unpacked in `chrome://extensions`.
+```
+
+*(Manual installation methods are listed below.)*
+
 Agent Pilot offers three installation methods:
 
 1. **🌟 OS-Specific Release Bundle (Recommended)**: Download the trimmed bundle for your OS with 1-step installer script (`./install.sh` or `.\install.ps1`). Sets up PATH and background service (`systemd` / `launchd` / Windows service) automatically.
@@ -104,7 +147,7 @@ npx skills add https://github.com/ducconit/agent-pilot -g --all
 *(Multi-platform package containing binaries for Linux, macOS, and Windows).*
 
 #### Option B: MCP Server (`stdio`)
-Add Agent Pilot to your MCP configuration (`claude_desktop_config.json`, `~/.gemini/config/mcp_config.json`, or Cursor Settings). Use **Classic Mode** (default, 68 discrete tools) or **Code Mode** (2 Pure-Go sandboxed tools — `pilot_search` and `pilot_execute`, **96.9% smaller `tools/list` schema**, zero Node.js required):
+Add Agent Pilot to your MCP configuration (`claude_desktop_config.json`, `~/.gemini/config/mcp_config.json`, or Cursor Settings). **Code Mode (`--mode code`) is recommended** — it exposes 2 Pure-Go sandboxed tools (`pilot_search` and `pilot_execute`, **96.9% smaller `tools/list` schema**, zero Node.js required, loops/filtering/cleanup in 1 turn):
 ```json
 {
   "mcpServers": {
@@ -115,7 +158,7 @@ Add Agent Pilot to your MCP configuration (`claude_desktop_config.json`, `~/.gem
   }
 }
 ```
-*(Omit `"--mode", "code"` for Classic Mode with all 68 `browser_*` tools, or set `AGENT_PILOT_MCP_MODE=code` via environment variable.)*
+*(Omit `"--mode", "code"` only if you need Classic Mode with all 68 discrete `browser_*` tools, or set `AGENT_PILOT_MCP_MODE=code` via environment variable.)*
 
 #### Option C: Build from Source Code (Developers)
 ```bash

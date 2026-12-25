@@ -233,7 +233,7 @@ Write-Host "{"
 Write-Host '  "mcpServers": {'
 Write-Host '    "agent-pilot": {'
 Write-Host "      `"command`": `"$EscapedBinaryDst`","
-Write-Host '      "args": ["mcp"]'
+Write-Host '      "args": ["mcp", "--mode", "code"]'
 Write-Host '    }'
 Write-Host '  }'
 Write-Host "}"

@@ -69,11 +69,12 @@ Add to your AI agent MCP configuration (e.g. `~/Library/Application Support/Clau
   "mcpServers": {
     "agent-pilot": {
       "command": "/Users/YOUR_USERNAME/.local/bin/agent-pilot",
-      "args": ["mcp"]
+      "args": ["mcp", "--mode", "code"]
     }
   }
 }
 ```
+*(Recommended: **MCP Code Mode** `--mode code` exposes 2 Pure-Go sandboxed tools with a 96.9% smaller schema. Omit `"--mode", "code"` only if you need Classic 68-tool mode.)*
 *(Replace `YOUR_USERNAME` with your macOS username, or run `which agent-pilot` to get the exact path)*.
 
 ---

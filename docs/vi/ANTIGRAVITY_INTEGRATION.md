@@ -26,8 +26,8 @@ Sau khi cài đặt, AI Agent tự động nắm vững bộ lệnh CLI gọn nh
 ### Chế Độ B: Model Context Protocol (MCP) Server
 Dành cho các IDE và ứng dụng hỗ trợ chuẩn MCP, Agent Pilot tích hợp sẵn MCP server giao tiếp qua `stdio` với hai chế độ (dùng chung bridge, không cần Node.js):
 
-1. **Classic Mode (mặc định, 68 tool `browser_*` rời):** phù hợp khi duyệt khám phá từng bước hoặc cần phê duyệt chi tiết theo từng tool.
-2. **Code Mode (`--mode code` hoặc `AGENT_PILOT_MCP_MODE=code`, 2 tool: `pilot_search`, `pilot_execute`):** thực thi JavaScript trong sandbox thuần Go (`grafana/sobek`). Giảm **96.9%** dung lượng schema `tools/list` (`67,620 B` → `2,077 B`) và cho phép agent viết vòng lặp, `if/else`, lọc dữ liệu, `try/catch` và `finally` đóng tab trong 1 lượt gọi. Hỗ trợ cả gọi đồng bộ (`pilot.openTab(...)`) lẫn `await`; xem 5 mẫu thực chiến tại `skills/agent-pilot/examples/codemode-examples.js`.
+1. **Code Mode — Khuyến nghị (`--mode code` hoặc `AGENT_PILOT_MCP_MODE=code`, 2 tool: `pilot_search`, `pilot_execute`):** thực thi JavaScript trong sandbox thuần Go (`grafana/sobek`). Giảm **96.9%** dung lượng schema `tools/list` (`67,620 B` → `2,077 B`) và cho phép agent viết vòng lặp, `if/else`, lọc dữ liệu, `try/catch` và `finally` đóng tab trong 1 lượt gọi. Hỗ trợ cả gọi đồng bộ (`pilot.openTab(...)`) lẫn `await`; xem 6 mẫu thực chiến tại `skills/agent-pilot/examples/codemode-examples.js`.
+2. **Classic Mode (mặc định tương thích ngược, 68 tool `browser_*` rời):** chỉ dùng khi cần duyệt khám phá từng bước hoặc phê duyệt chi tiết theo từng tool.
 
 ```json
 {
@@ -39,11 +39,11 @@ Dành cho các IDE và ứng dụng hỗ trợ chuẩn MCP, Agent Pilot tích h�
   }
 }
 ```
-*(Bỏ `"--mode", "code"` để dùng Classic Mode đầy đủ 68 tool. Sandbox tự động giới hạn script `256 KiB`, timeout `timeoutMs` mặc định `60000` (tối đa `300000`), `maxCalls` mặc định `50` (tối đa `200`), giới hạn log/output, báo `unclosedTabIds` + `failedCall` khi lỗi, và che giấu secret qua `bridge.SanitizeData`.)*
+*(Bỏ `"--mode", "code"` để dùng Classic Mode đầy đủ 68 tool. Sandbox tự động giới hạn script `256 KiB`, timeout `timeoutMs` mặc định `60000` (tối đa `300000`), `maxCalls` mặc định `150` (tối đa `500`), giới hạn log/output, báo `unclosedTabIds` + `failedCall` khi lỗi, và che giấu secret qua `bridge.SanitizeData`.)*
 
 | AI Agent / Công cụ | Chế độ hỗ trợ | File cấu hình / Lệnh cài đặt |
 | :--- | :--- | :--- |
-| **Claude Code** | Skills + CLI, MCP | `npx skills add ...` hoặc `claude mcp add agent-pilot -- agent-pilot mcp` |
+| **Claude Code** | Skills + CLI, MCP | `npx skills add ...` hoặc `claude mcp add agent-pilot -- agent-pilot mcp --mode code` |
 | **Cursor** | Skills + CLI, MCP | `.cursor/mcp.json` hoặc `~/.cursor/mcp.json` |
 | **Windsurf** | Skills + CLI, MCP | `~/.codeium/windsurf/mcp_config.json` |
 | **Google Antigravity** | Skills + CLI, MCP | `~/.gemini/config/mcp_config.json` hoặc thư mục `skills/` |
@@ -169,7 +169,7 @@ Thêm cấu hình sau vào tệp cấu hình MCP của Antigravity (`~/.gemini/c
   "mcpServers": {
     "agent-pilot": {
       "command": "agent-pilot",
-      "args": ["mcp"]
+      "args": ["mcp", "--mode", "code"]
     }
   }
 }

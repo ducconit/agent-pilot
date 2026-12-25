@@ -89,25 +89,25 @@ Video và ảnh chụp màn hình thực tế trong quá trình benchmark:
 
 Đo trong cùng một phiên kiểm thử thực tế (CLI chạy trên localhost; Code Mode chạy trên môi trường HTTPS từ xa nên thời gian phản ánh độ trễ mạng, không phải overhead sandbox):
 
-| Chỉ số | CLI (`agent-pilot` qua shell) | MCP Code Mode (`pilot_search` + `pilot_execute`) | Ghi chú |
-| :--- | :---: | :---: | :--- |
-| Số lượt LLM (turns) | 32 | 22 | Ít turn hơn |
-| Số tool call | 32 shell calls | 29 MCP calls (1 search + 28 execute) | — |
-| Tổng hành động trình duyệt | 96 | **273** | Đỉnh: 40 lệnh trong 1 script |
-| Hành động / 1 turn | 3.00 | **12.41** | **Gấp 4.1×** |
-| Tổng I/O / 1 hành động (args + resp) | 929 B (≈ 232 tok) | **466 B (≈ 116 tok)** | **-50% mỗi hành động** |
-| RSS tiến trình MCP chạy bền | — | 25.1 MiB | Sau 56 phút / 273 lệnh |
+| Chỉ số | CLI (`agent-pilot` qua shell) | Code Mode (Phiên kết hợp) | Code Mode (Phiên QA nặng) |
+| :--- | :---: | :---: | :---: |
+| Số lượt LLM (turns) | 32 | 22 | 35 (7 search + 28 execute) |
+| Số tool call | 32 shell calls | 29 MCP calls (1 search + 28 execute) | 35 MCP calls |
+| Tổng hành động trình duyệt | 96 | 273 | **1,062** (đỉnh: 81 lệnh / script) |
+| Hành động / 1 turn | 3.00 | 12.41 | **30.34** (**gấp 10× CLI**) |
+| Tổng I/O / 1 hành động (args + resp) | 929 B (≈ 232 tok) | 466 B (≈ 116 tok) | **251 B (≈ 63 tok, -73% so với CLI)** |
+| RSS tiến trình MCP chạy bền | — | 25.1 MiB (56 phút) | — |
 
 ---
 
 ## 💡 Khuyến Nghị Khi Cấu Hình Cho AI Agent
 
-1. **Dùng Standalone CLI (`agent-pilot`) khi cần kết hợp chặt với shell**:
-   - Lý tưởng cho CI, script seed DB/file, pipe qua `jq`, tải file nhị phân có cookie (`agent-pilot download`) và kiểm tra nhanh 1–2 lệnh rời.
-2. **Dùng MCP Code Mode (`agent-pilot mcp --mode code`) cho QA nhiều bước & client eager-load**:
+1. **Dùng MCP Code Mode (`agent-pilot mcp --mode code`) — Khuyến nghị mặc định cho MCP & QA nhiều bước**:
    - Phù hợp nhất khi quét nhiều route, phân trang, lọc log/DOM ngay trong JS, chạy trên host không có shell hoặc muốn giảm số turn trên context dài.
    - Giữ giá trị `return` gọn (< 2 KB) và luôn đóng tab trong `finally`.
-3. **Dùng MCP Classic (`agent-pilot mcp`) khi cần khám phá từng bước & duyệt quyền theo từng tool**:
+2. **Dùng Standalone CLI (`agent-pilot`) khi cần kết hợp chặt với shell**:
+   - Lý tưởng cho CI, script seed DB/file, pipe qua `jq`, tải file nhị phân có cookie (`agent-pilot download`) và kiểm tra nhanh 1–2 lệnh rời.
+3. **Dùng MCP Classic (`agent-pilot mcp`) chỉ khi cần khám phá từng bước & duyệt quyền theo từng tool**:
    - Tốt nhất khi hệ thống yêu cầu xác nhận riêng từng hành động trình duyệt.
 4. **Quy tắc chạy đồng thời nhiều Agent (Concurrency Rule)**:
    - Khi chạy nhiều agent đồng thời, đặt tên nhóm tab riêng (`--agent-name` / MCP `clientInfo.name`), truyền `--tab <id>` và `--port <58765>` rõ ràng để tránh xung đột tab giữa các agent.

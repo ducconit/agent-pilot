@@ -84,11 +84,12 @@ Thêm cấu hình dưới đây vào tệp cấu hình MCP của AI Agent bạn 
   "mcpServers": {
     "agent-pilot": {
       "command": "C:\\Users\\<TenUserCuaBan>\\AppData\\Local\\Programs\\agent-pilot\\agent-pilot.exe",
-      "args": ["mcp"]
+      "args": ["mcp", "--mode", "code"]
     }
   }
 }
 ```
+*(Khuyến nghị: **MCP Code Mode** `--mode code` chỉ expose 2 tool thuần Go trong sandbox, giảm 96.9% dung lượng schema. Chỉ bỏ `"--mode", "code"` nếu cần Classic 68 tool.)*
 
 ### Đường dẫn file cấu hình MCP trên Windows:
 | AI Coding Agent | Đường dẫn file cấu hình trên Windows |

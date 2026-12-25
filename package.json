@@ -54,7 +54,7 @@
     "sync:mcp": "npm run export:mcp && npm run sync:agk",
     "sync:agk": "node scripts/sync_agk.mjs",
     "docs:dev": "vitepress dev docs",
-    "docs:build": "vitepress build docs",
+    "docs:build": "vitepress build docs && node scripts/generate_llms_txt.mjs",
     "docs:preview": "vitepress preview docs"
   },
   "keywords": [

@@ -22,7 +22,7 @@ try {
 }
 ```
 
-Guardrails enforced automatically: script size cap (`256 KiB`), hard timeout (`timeoutMs`, default `60000`, max `300000`), tool-call quota (`maxCalls`, default `50`, max `200`), log/output caps, `unclosedTabIds` + `failedCall` reporting on failure, and bridge secret redaction.
+Guardrails enforced automatically: script size cap (`256 KiB`), hard timeout (`timeoutMs`, default `60000`, max `300000`), tool-call quota (`maxCalls`, default `150`, max `500`), log/output caps, `unclosedTabIds` + `failedCall` reporting on failure, and bridge secret redaction.
 
 Practical Code Mode rules (see [codemode-examples.js](../examples/codemode-examples.js) for 6 full patterns covering multi-route sweeps, Basic Auth + `fetch`, conditional snapshots, responsive viewports, `pilot.call`, and Playwright export):
 - Keep `return` compact (`< 2 KB`): slice `innerText` / error bodies inside JS and return counts, statuses, and screenshot file paths rather than raw page dumps.

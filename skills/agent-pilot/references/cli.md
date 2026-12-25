@@ -213,8 +213,8 @@ For the complete command list and flags, see [cli-usage.md](cli-usage.md).
 agent-pilot service install
 agent-pilot service status
 agent-pilot service restart
-agent-pilot mcp
-agent-pilot mcp --bridge-port 58766
+agent-pilot mcp --mode code             # Recommended: Pure-Go Code Mode (2 tools)
+agent-pilot mcp --bridge-port 58766     # Classic mode (68 tools) on custom port
 agent-pilot export-mcp mcp/agent-pilot
 ```
 

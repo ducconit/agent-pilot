@@ -89,11 +89,12 @@ tail -f ~/Library/Logs/agent-pilot.log ~/Library/Logs/agent-pilot.err
   "mcpServers": {
     "agent-pilot": {
       "command": "/Users/<ten_user_cua_ban>/.local/bin/agent-pilot",
-      "args": ["mcp"]
+      "args": ["mcp", "--mode", "code"]
     }
   }
 }
 ```
+*(Khuyến nghị: **MCP Code Mode** `--mode code` chỉ expose 2 tool thuần Go trong sandbox, giảm 96.9% dung lượng schema. Chỉ bỏ `"--mode", "code"` nếu cần Classic 68 tool.)*
 *(Nếu bạn chép binary vào `/usr/local/bin/agent-pilot` hoặc `/opt/homebrew/bin/agent-pilot`, hãy thay `"command"` bằng đường dẫn tương ứng).*
 
 ### Đường dẫn file cấu hình MCP trên macOS:

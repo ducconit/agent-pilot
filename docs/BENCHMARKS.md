@@ -89,25 +89,25 @@ Measured against the built `agent-pilot` binary (`v1.4.0`, `github.com/grafana/s
 
 Measured across the same long-running multi-route QA session (CLI targeted localhost; Code Mode targeted remote HTTPS staging, so latency reflects network distance rather than sandbox overhead):
 
-| Metric | CLI (`agent-pilot` via shell) | MCP Code Mode (`pilot_search` + `pilot_execute`) | Notes |
-| :--- | :---: | :---: | :--- |
-| LLM turns | 32 | 22 | Fewer round-trips |
-| Tool calls | 32 shell calls | 29 MCP calls (1 search + 28 execute) | — |
-| Browser/bridge actions executed | 96 | **273** | Peak: 40 calls in 1 script |
-| Actions per LLM turn | 3.00 | **12.41** | **4.1× denser** |
-| Combined I/O per action (args + resp) | 929 B (≈ 232 tok) | **466 B (≈ 116 tok)** | **-50% per action** |
-| Sustained MCP process RSS | — | 25.1 MiB | After 56 min / 273 actions |
+| Metric | CLI (`agent-pilot` via shell) | Code Mode (Mixed Session) | Code Mode (Heavy QA Session) |
+| :--- | :---: | :---: | :---: |
+| LLM turns | 32 | 22 | 35 (7 search + 28 execute) |
+| Tool calls | 32 shell calls | 29 MCP calls (1 search + 28 execute) | 35 MCP calls |
+| Browser/bridge actions executed | 96 | 273 | **1,062** (peak: 81 calls / script) |
+| Actions per LLM turn | 3.00 | 12.41 | **30.34** (**10× CLI**) |
+| Combined I/O per action (args + resp) | 929 B (≈ 232 tok) | 466 B (≈ 116 tok) | **251 B (≈ 63 tok, -73% vs CLI)** |
+| Sustained MCP process RSS | — | 25.1 MiB (56 min) | — |
 
 ---
 
 ## 💡 Recommendations for AI Agents
 
-1. **Use Standalone CLI (`agent-pilot`) when combining with shell workflows**:
-   - Ideal for CI, DB/file seeding, pipes (`jq`), authenticated binary downloads (`agent-pilot download`), and quick 1–2 command checks.
-2. **Use MCP Code Mode (`agent-pilot mcp --mode code`) for multi-step QA & eager-loading clients**:
+1. **Use MCP Code Mode (`agent-pilot mcp --mode code`) — Recommended default for MCP & multi-step QA**:
    - Best when scanning multiple routes, paginating, filtering noisy DevTools/DOM payloads inside JS, running in MCP-only hosts without shell access, or reducing turn count on long context sessions.
    - Keep script return values compact (< 2 KB) and always close tabs in `finally`.
-3. **Use Classic MCP (`agent-pilot mcp`) for step-by-step exploration & granular approvals**:
+2. **Use Standalone CLI (`agent-pilot`) when combining with shell workflows**:
+   - Ideal for CI, DB/file seeding, pipes (`jq`), authenticated binary downloads (`agent-pilot download`), and quick 1–2 command checks.
+3. **Use Classic MCP (`agent-pilot mcp`) only for step-by-step exploration & granular approvals**:
    - Best when each individual browser action must pass a separate host-side permission prompt.
 4. **Concurrency Rule**:
    - When running multiple concurrent agents, use per-agent tab groups (`--agent-name` / MCP `clientInfo.name`), explicit `--tab <id>`, and `--port <58765>` to avoid cross-agent tab collision.

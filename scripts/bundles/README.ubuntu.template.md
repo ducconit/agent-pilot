@@ -63,11 +63,12 @@ Add to your AI agent MCP configuration (e.g. `~/.gemini/config/mcp_config.json`)
   "mcpServers": {
     "agent-pilot": {
       "command": "agent-pilot",
-      "args": ["mcp"]
+      "args": ["mcp", "--mode", "code"]
     }
   }
 }
 ```
+*(Recommended: **MCP Code Mode** `--mode code` exposes 2 Pure-Go sandboxed tools with a 96.9% smaller schema. Omit `"--mode", "code"` only if you need Classic 68-tool mode.)*
 
 ---
 

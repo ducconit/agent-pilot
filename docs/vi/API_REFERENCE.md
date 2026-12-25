@@ -166,7 +166,7 @@ interface AgentPilotBridge {
 
 ## 5. Danh Mục Công Cụ Model Context Protocol (MCP) (68 Công Cụ)
 
-Agent Pilot cung cấp 68 schema công cụ chuẩn Model Context Protocol (MCP) qua giao tiếp stdio (`agent-pilot mcp`) và thư mục schema (`mcp/agent-pilot/`). Toàn bộ các công cụ đều ánh xạ trực tiếp đến các lệnh RPC qua bridge:
+Agent Pilot hỗ trợ hai chế độ MCP stdio dùng chung bộ 68 tool SSOT (`mcp/agent-pilot/`): **Code Mode (`agent-pilot mcp --mode code`, Khuyến nghị)** — chỉ expose 2 tool thuần Go trong sandbox (`pilot_search`, `pilot_execute`) tự sinh từ registry với schema `tools/list` nhỏ hơn 96.9% — và **Classic Mode (`agent-pilot mcp`)** — expose trực tiếp cả 68 tool `browser_*`:
 
 | Nhóm chức năng | Danh sách công cụ (Số lượng) | Mô tả |
 | :--- | :--- | :--- |

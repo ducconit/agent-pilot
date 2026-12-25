@@ -149,11 +149,12 @@ In your MCP configuration file (`claude_desktop_config.json`, `~/.gemini/antigra
   "mcpServers": {
     "agent-pilot": {
       "command": "/Users/YOUR_USERNAME/.local/bin/agent-pilot",
-      "args": ["mcp"]
+      "args": ["mcp", "--mode", "code"]
     }
   }
 }
 ```
+*(Recommended: **MCP Code Mode** `--mode code`; omit `"--mode", "code"` only for Classic 68-tool mode.)*
 
 ---
 

@@ -149,11 +149,12 @@ Trong tệp cấu hình MCP (`claude_desktop_config.json`, `~/.gemini/antigravit
   "mcpServers": {
     "agent-pilot": {
       "command": "/Users/TEN_NGUOI_DUNG/.local/bin/agent-pilot",
-      "args": ["mcp"]
+      "args": ["mcp", "--mode", "code"]
     }
   }
 }
 ```
+*(Khuyến nghị: **MCP Code Mode** `--mode code`; chỉ bỏ `"--mode", "code"` nếu cần Classic 68 tool.)*
 
 ---
 

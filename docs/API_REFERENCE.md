@@ -166,7 +166,7 @@ interface AgentPilotBridge {
 
 ## 5. Model Context Protocol (MCP) Tool Catalog (68 Tools)
 
-Agent Pilot exports 68 Model Context Protocol (MCP) tool schemas via stdio (`agent-pilot mcp`) and the schema directory (`mcp/agent-pilot/`). All tools map directly to bridge RPC commands:
+Agent Pilot supports two MCP stdio server modes backed by the same 68-tool registry (`mcp/agent-pilot/`): **Code Mode (`agent-pilot mcp --mode code`, Recommended)** — exposes 2 Pure-Go sandboxed tools (`pilot_search`, `pilot_execute`) auto-derived from the registry with a 96.9% smaller `tools/list` schema — and **Classic Mode (`agent-pilot mcp`)** — exposes all 68 discrete `browser_*` tools directly:
 
 | Domain | Tools (Count) | Description |
 | :--- | :--- | :--- |

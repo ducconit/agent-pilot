@@ -2,6 +2,12 @@ name: Deploy Documentation to GitHub Pages (gh-pages)
 
 on:
   push:
+    branches:
+      - main
+    paths:
+      - 'docs/**'
+      - 'scripts/generate_llms_txt.mjs'
+      - 'package.json'
     tags:
       - 'v*'
   release:

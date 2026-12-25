@@ -197,4 +197,4 @@ sequenceDiagram
 6. **Pure-Go MCP Code Mode Sandbox (`cli/mcp/codemode_exec.go`)**:
    - Executes agent-written JavaScript inside a fresh `github.com/grafana/sobek` runtime per `pilot_execute` call (zero Node.js, zero CGo, zero state shared across runs).
    - Exposes only the `pilot` SDK (auto-derived from `mcpTools`) and a bounded `console` object — no `fs`, `net`, `fetch`, `process`, or `require`.
-   - Enforces `SetMaxCallStackSize(128)`, hard `vm.Interrupt` timeout (`timeoutMs`, `100ms–300s`, default `60s`), interruptible `pilot.sleep(ms)`, call-quota cap (`maxCalls`, `1–200`, default `50`), script/log/output byte caps (`256 KiB` / `64 KiB` / `512 KiB`), `unclosedTabIds` + `failedCall` error reporting, and `bridge.SanitizeData` redaction on the final response envelope.
+   - Enforces `SetMaxCallStackSize(128)`, hard `vm.Interrupt` timeout (`timeoutMs`, `100ms–300s`, default `60s`), interruptible `pilot.sleep(ms)`, call-quota cap (`maxCalls`, `1–500`, default `150`), script/log/output byte caps (`256 KiB` / `64 KiB` / `512 KiB`), `unclosedTabIds` + `failedCall` error reporting, and `bridge.SanitizeData` redaction on the final response envelope.

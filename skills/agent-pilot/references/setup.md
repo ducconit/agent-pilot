@@ -123,7 +123,7 @@ agent-pilot service uninstall
 
 ## 4. MCP (Model Context Protocol) Client Setup
 
-To equip AI coding agents with the exported Agent Pilot browser tools over `stdio`, add the following snippet to your IDE's MCP configuration:
+To equip AI coding agents with Agent Pilot over `stdio`, add the snippet below to your IDE's MCP configuration. **Pure-Go Code Mode (`--mode code`) is recommended** (exposes 2 sandboxed tools — `pilot_search` and `pilot_execute`, **96.9% smaller schema**, zero Node.js required). Omit `"--mode", "code"` only if you need Classic Mode with all 68 discrete `browser_*` tools.
 
 ### Google Antigravity / AGK
 Add to `~/.gemini/config/mcp_config.json`:
@@ -132,7 +132,7 @@ Add to `~/.gemini/config/mcp_config.json`:
   "mcpServers": {
     "agent-pilot": {
       "command": "agent-pilot",
-      "args": ["mcp"]
+      "args": ["mcp", "--mode", "code"]
     }
   }
 }
@@ -147,7 +147,7 @@ Add to `claude_desktop_config.json`:
   "mcpServers": {
     "agent-pilot": {
       "command": "agent-pilot",
-      "args": ["mcp"]
+      "args": ["mcp", "--mode", "code"]
     }
   }
 }
@@ -157,7 +157,7 @@ Add to `claude_desktop_config.json`:
 In Cursor Settings -> Features -> MCP Servers -> Add New MCP Server:
 - **Name**: `agent-pilot`
 - **Type**: `command`
-- **Command**: `agent-pilot mcp`
+- **Command**: `agent-pilot mcp --mode code`
 
 ---
 
