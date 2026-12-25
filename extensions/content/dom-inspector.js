@@ -350,18 +350,20 @@
       "[role='textbox']",
       "[role='searchbox']",
       "[tabindex]:not([tabindex='-1'])",
-      "[contenteditable='true']"
+      "[contenteditable='true']",
+      "[onclick]"
     ].join(", ");
 
     const rawNodes = Array.from(document.querySelectorAll(selectorQuery));
     const seenNodes = new Set(rawNodes);
 
-    // Also include elements with direct onclick
-    const allDivsSpans = document.querySelectorAll("div, span, li, tr");
-    for (let i = 0; i < allDivsSpans.length && rawNodes.length < SNAPSHOT_MAX_ELEMENTS; i++) {
-      const node = allDivsSpans[i];
-      if (node.onclick || node.getAttribute("onclick")) {
-        if (!seenNodes.has(node)) {
+    // Bounded fallback scan for JS-property onclick handlers (attribute [onclick] is already matched above)
+    if (rawNodes.length < SNAPSHOT_MAX_ELEMENTS) {
+      const allDivsSpans = document.querySelectorAll("div, span, li, tr");
+      const scanLimit = Math.min(allDivsSpans.length, 1500);
+      for (let i = 0; i < scanLimit && rawNodes.length < SNAPSHOT_MAX_ELEMENTS; i++) {
+        const node = allDivsSpans[i];
+        if (typeof node.onclick === "function" && !seenNodes.has(node)) {
           seenNodes.add(node);
           rawNodes.push(node);
         }
@@ -370,6 +372,10 @@
 
     const items = [];
     const elementsList = [null]; // 1-indexed for @1, @2, ...
+    const vpW = window.innerWidth;
+    const vpH = window.innerHeight;
+    const maxVpX = Math.max(0, vpW - 1);
+    const maxVpY = Math.max(0, vpH - 1);
 
     for (const el of rawNodes) {
       if (items.length >= maxElements) break;
@@ -388,20 +394,20 @@
       if (style.pointerEvents === "none") continue;
 
       // Collision / occlusion check for elements within the current viewport
-      const inVp = rect.bottom > 0 && rect.top < window.innerHeight && rect.right > 0 && rect.left < window.innerWidth;
+      const inVp = rect.bottom > 0 && rect.top < vpH && rect.right > 0 && rect.left < vpW;
       if (inVp && typeof document.elementFromPoint === "function") {
-        const cx = Math.min(Math.max(Math.round(rect.left + rect.width / 2), 0), Math.max(0, window.innerWidth - 1));
-        const cy = Math.min(Math.max(Math.round(rect.top + rect.height / 2), 0), Math.max(0, window.innerHeight - 1));
+        const cx = Math.min(Math.max(Math.round(rect.left + rect.width / 2), 0), maxVpX);
+        const cy = Math.min(Math.max(Math.round(rect.top + rect.height / 2), 0), maxVpY);
         const topEl = document.elementFromPoint(cx, cy);
         if (topEl && topEl !== el && !el.contains(topEl) && !topEl.contains(el)) {
           // Ignore Agent Pilot's own UI overlays
           const isAgentPilotOverlay = topEl.closest("[id^='agent-pilot'], .agent-pilot-virtual-cursor, .agent-pilot-toast");
           if (!isAgentPilotOverlay) {
             // Also sample corner points to avoid false-positives when an inner decorative element isn't hit
-            const leftX = Math.min(Math.max(Math.round(rect.left + 2), 0), Math.max(0, window.innerWidth - 1));
-            const topY = Math.min(Math.max(Math.round(rect.top + 2), 0), Math.max(0, window.innerHeight - 1));
-            const rightX = Math.min(Math.max(Math.round(rect.right - 2), 0), Math.max(0, window.innerWidth - 1));
-            const botY = Math.min(Math.max(Math.round(rect.bottom - 2), 0), Math.max(0, window.innerHeight - 1));
+            const leftX = Math.min(Math.max(Math.round(rect.left + 2), 0), maxVpX);
+            const topY = Math.min(Math.max(Math.round(rect.top + 2), 0), maxVpY);
+            const rightX = Math.min(Math.max(Math.round(rect.right - 2), 0), maxVpX);
+            const botY = Math.min(Math.max(Math.round(rect.bottom - 2), 0), maxVpY);
             const p1 = document.elementFromPoint(leftX, topY);
             const p2 = document.elementFromPoint(rightX, botY);
             const p1Hit = p1 && (p1 === el || el.contains(p1) || p1.contains(el) || p1.closest("[id^='agent-pilot']"));
@@ -426,10 +432,10 @@
 
       let label = ariaLabel || placeholder || "";
       if (!label && el.labels && el.labels.length > 0) {
-        label = (el.labels[0].innerText || "").trim();
+        label = (el.labels[0].textContent || el.labels[0].innerText || "").trim();
       }
       if (!label) {
-        label = (el.title || el.innerText || el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 80);
+        label = (el.title || el.textContent || el.innerText || "").trim().replace(/\s+/g, " ").slice(0, 80);
       }
 
       const val = el.value !== undefined && el.value !== "" ? String(el.value).slice(0, 60) : undefined;

@@ -18,16 +18,16 @@ type secretPattern struct {
 	replacer func(string) string
 }
 
-var sensitivePropRegex = regexp.MustCompile(`(?i)^(?:password|passwd|passcode|pin|otp|secret|api_?key|x-api-key|access_?token|auth_?token|private_?key|client_?secret|authorization|proxy-authorization|cookie|set-cookie|credentials|token)$`)
-var sensitiveKvRegex = regexp.MustCompile(`(?i)(["']?(?:password|passwd|secret|client_?secret|access_?token|auth_?token|api_?key|authorization|proxy-authorization|cookie|set-cookie|x-api-key|credentials|token)["']?\s*[:=]\s*["'])([^"'\\,]{4,}?)(["'])`)
+var sensitivePropRegex = regexp.MustCompile(`(?i)^(?:(?:[a-zA-Z0-9_]+_)?(?:password|passwd|passcode|secret|token|credentials)|pin|otp|(?:aws_)?secret(?:_access)?_?key|client_?secret|app_?secret|master_?key|signing_?key|api_?key|x-api-key|access_?token|auth_?token|refresh_?token|id_?token|private_?key|authorization|proxy-authorization|cookie|set-cookie)$`)
+var sensitiveKvRegex = regexp.MustCompile(`(?i)(["']?(?:(?:[a-zA-Z0-9_]+_)?(?:password|passwd|passcode|secret|token|credentials)|pin|otp|(?:aws_)?secret(?:_access)?_?key|client_?secret|app_?secret|master_?key|signing_?key|api_?key|x-api-key|access_?token|auth_?token|refresh_?token|id_?token|private_?key|authorization|proxy-authorization|cookie|set-cookie)["']?\s*[:=]\s*["'])([^"'\\,]{1,}?)(["'])`)
 var urlBasicAuthRegex = regexp.MustCompile(`(?i)(https?://[^/\s:@?#"',;<>]+:)([^@\s/?#"',;<>]+)(@)`)
 
 var secretPatterns = []secretPattern{
 
-	// 1. Private Keys (RSA, EC, OpenSSH, DSA, PGP)
+	// 1. Private Keys (RSA, EC, OpenSSH, DSA, PGP, SSH2)
 	{
 		name:  "Private Key",
-		regex: regexp.MustCompile(`(?s)-----BEGIN (?:[A-Z0-9_-]+ )?PRIVATE KEY-----.*?-----END (?:[A-Z0-9_-]+ )?PRIVATE KEY-----`),
+		regex: regexp.MustCompile(`(?s)-----BEGIN (?:[A-Z0-9_-]+ )*PRIVATE KEY(?: BLOCK)?-----.*?-----END (?:[A-Z0-9_-]+ )*PRIVATE KEY(?: BLOCK)?-----`),
 		replacer: func(match string) string {
 			lines := strings.Split(match, "\n")
 			header := "-----BEGIN PRIVATE KEY-----"
@@ -41,10 +41,10 @@ var secretPatterns = []secretPattern{
 			return fmt.Sprintf("%s\n******************** [MASKED_SECRET: Private Key]\n%s", header, footer)
 		},
 	},
-	// 2. OpenAI API Keys (sk-proj-, sk-admin-, sk-)
+	// 2. OpenAI API Keys (sk-proj-, sk-admin-, sk-svcacct-, sk-)
 	{
 		name:  "OpenAI API Key",
-		regex: regexp.MustCompile(`\b(?:sk-proj-[a-zA-Z0-9_-]{20,}|sk-admin-[a-zA-Z0-9_-]{20,}|sk-[a-zA-Z0-9]{20,48})\b`),
+		regex: regexp.MustCompile(`\b(?:sk-proj-[a-zA-Z0-9_-]{20,}|sk-admin-[a-zA-Z0-9_-]{20,}|sk-svcacct-[a-zA-Z0-9_-]{20,}|sk-[a-zA-Z0-9]{20,48})\b`),
 		replacer: func(match string) string {
 			prefix := match
 			if len(prefix) > 7 {
@@ -168,7 +168,7 @@ var secretPatterns = []secretPattern{
 	// 12. URL Query Parameters
 	{
 		name:  "URL Secret Parameter",
-		regex: regexp.MustCompile(`(?i)([?&](?:api_key|apikey|access_token|auth_token|token|password|passwd|secret)=)([^&\s]{6,})`),
+		regex: regexp.MustCompile(`(?i)([?&](?:api_?key|apikey|access_?token|auth_?token|token|password|passwd|secret|refresh_?token)=)([^&\s]{6,})`),
 		replacer: func(match string) string {
 			idx := strings.Index(match, "=")
 			if idx != -1 {
@@ -246,13 +246,13 @@ func SanitizeData(data interface{}, isEnabled bool) interface{} {
 	totalMasked := 0
 	allTypes := make(map[string]bool)
 
-	var walk func(val interface{}, keyContext string, depth int) interface{}
-	walk = func(val interface{}, keyContext string, depth int) interface{} {
+	var walk func(val interface{}, keyContext string, depth int) (interface{}, bool)
+	walk = func(val interface{}, keyContext string, depth int) (interface{}, bool) {
 		if val == nil {
-			return nil
+			return nil, false
 		}
 		if depth > maxSanitizeDepth {
-			return fmt.Sprintf("[SANITIZE_MAX_DEPTH_EXCEEDED: >%d]", maxSanitizeDepth)
+			return fmt.Sprintf("[SANITIZE_MAX_DEPTH_EXCEEDED: >%d]", maxSanitizeDepth), true
 		}
 
 		switch v := val.(type) {
@@ -264,7 +264,7 @@ func SanitizeData(data interface{}, isEnabled bool) interface{} {
 				if len(prefix) > 2 {
 					prefix = prefix[:2]
 				}
-				return fmt.Sprintf("%s******************** [MASKED_SECRET: %s]", prefix, keyContext)
+				return fmt.Sprintf("%s******************** [MASKED_SECRET: %s]", prefix, keyContext), true
 			}
 			maskedText, didMask, tList := MaskString(v)
 			if didMask {
@@ -272,38 +272,69 @@ func SanitizeData(data interface{}, isEnabled bool) interface{} {
 				for _, t := range tList {
 					allTypes[t] = true
 				}
-				return maskedText
+				return maskedText, true
 			}
-			return v
+			return v, false
 
 		case int, int64, float64:
 			if keyContext != "" && sensitivePropRegex.MatchString(keyContext) {
 				totalMasked++
 				allTypes["Field:"+keyContext] = true
-				return fmt.Sprintf("******************** [MASKED_SECRET: %s]", keyContext)
+				return fmt.Sprintf("******************** [MASKED_SECRET: %s]", keyContext), true
 			}
-			return v
+			return v, false
 
 		case map[string]interface{}:
-			copyMap := make(map[string]interface{}, len(v))
+			// Copy-on-write: avoid allocating a new map when no descendant changes.
+			var copyMap map[string]interface{}
 			for k, item := range v {
-				copyMap[k] = walk(item, k, depth+1)
+				next, changed := walk(item, k, depth+1)
+				if changed {
+					if copyMap == nil {
+						copyMap = make(map[string]interface{}, len(v))
+						for ek, ev := range v {
+							if ek == k {
+								break
+							}
+							copyMap[ek] = ev
+						}
+					}
+					copyMap[k] = next
+				} else if copyMap != nil {
+					copyMap[k] = item
+				}
 			}
-			return copyMap
+			if copyMap != nil {
+				return copyMap, true
+			}
+			return v, false
 
 		case []interface{}:
-			copySlice := make([]interface{}, len(v))
+			// Copy-on-write: avoid allocating a new slice when no element changes.
+			var copySlice []interface{}
 			for i, item := range v {
-				copySlice[i] = walk(item, keyContext, depth+1)
+				next, changed := walk(item, keyContext, depth+1)
+				if changed {
+					if copySlice == nil {
+						copySlice = make([]interface{}, len(v))
+						copy(copySlice[:i], v[:i])
+					}
+					copySlice[i] = next
+				} else if copySlice != nil {
+					copySlice[i] = item
+				}
 			}
-			return copySlice
+			if copySlice != nil {
+				return copySlice, true
+			}
+			return v, false
 
 		default:
-			return val
+			return val, false
 		}
 	}
 
-	sanitized := walk(data, "", 0)
+	sanitized, _ := walk(data, "", 0)
 
 	if totalMasked > 0 {
 		switch m := sanitized.(type) {

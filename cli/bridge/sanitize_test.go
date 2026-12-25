@@ -286,3 +286,51 @@ func TestSanitizeDataBypassPrevention(t *testing.T) {
 		t.Fatalf("numeric pin was not masked: %v", sanitized["pin"])
 	}
 }
+
+func TestSanitizeSyncedPatternsAndCopyOnWrite(t *testing.T) {
+	// 1. Synced patterns from JS secret-sanitizer.js
+	cases := []struct {
+		name  string
+		input string
+	}{
+		{"OpenAI svcacct key", "sk-svcacct-1234567890abcdefghijklmnopqrstuvwxyz"},
+		{"URL refresh_token param", "https://example.com/oauth?refresh_token=super_secret_refresh_12345"},
+		{"PGP PRIVATE KEY BLOCK", "-----BEGIN PGP PRIVATE KEY BLOCK-----\nsecretbody\n-----END PGP PRIVATE KEY BLOCK-----"},
+		{"KV db_password", `{"db_password": "pg_secret_value"}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			masked, didMask, _ := MaskString(tc.input)
+			if !didMask || !strings.Contains(masked, "[MASKED_SECRET") {
+				t.Fatalf("expected %s to be masked, got %q (masked=%v)", tc.name, masked, didMask)
+			}
+		})
+	}
+
+	fieldPayload := map[string]interface{}{
+		"aws_secret_access_key": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+		"db_password":           "s3cr3t",
+		"signing_key":           "hmac-key-value",
+		"refresh_token":         "rt_1234567890",
+	}
+	sanitizedFields := SanitizeData(fieldPayload, true).(map[string]interface{})
+	for k, orig := range fieldPayload {
+		if sanitizedFields[k] == orig || !strings.Contains(sanitizedFields[k].(string), "[MASKED_SECRET") {
+			t.Fatalf("expected field %q to be masked, got %v", k, sanitizedFields[k])
+		}
+		// Original map must not be mutated
+		if fieldPayload[k] != orig {
+			t.Fatalf("original map mutated for key %q", k)
+		}
+	}
+
+	// 2. Copy-on-write: unchanged nested map/slice returns same backing map/slice
+	cleanSlice := []interface{}{"alpha", "beta", map[string]interface{}{"ok": true}}
+	cleanMap := map[string]interface{}{"items": cleanSlice, "count": 2}
+	outMap := SanitizeData(cleanMap, true).(map[string]interface{})
+	outMap["cowCheck"] = 1
+	if cleanMap["cowCheck"] != 1 {
+		t.Fatal("expected copy-on-write to return original map unchanged when no secret is present")
+	}
+	delete(cleanMap, "cowCheck")
+}

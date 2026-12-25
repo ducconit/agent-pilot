@@ -121,16 +121,15 @@ export class ScreenshotPanel {
       const activeTabId = this.getActiveTabId();
       if (activeTabId) {
         try {
-          copied = await new Promise((resolve) => {
-            chrome.tabs.sendMessage(activeTabId, { action: "copy_image_to_clipboard", dataUrl, showInPageToast: !showExplicitToast }, (res) => {
-              if (chrome.runtime.lastError || !res || !res.success) {
-                console.warn("[AgentPilot] Active tab clipboard delegation note:", chrome.runtime.lastError?.message || res?.error);
-                resolve(false);
-              } else {
-                resolve(true);
-              }
-            });
-          });
+          const res = await sendTabMessageWithEnsure(
+            activeTabId,
+            { action: "copy_image_to_clipboard", dataUrl, showInPageToast: !showExplicitToast },
+            { silent: true }
+          );
+          copied = Boolean(res && res.success);
+          if (!copied) {
+            console.warn("[AgentPilot] Active tab clipboard delegation note:", res?.error || "failed");
+          }
         } catch (tabErr) {
           console.warn("[AgentPilot] Active tab clipboard delegation error:", tabErr);
         }

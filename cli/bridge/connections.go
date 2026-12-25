@@ -67,7 +67,7 @@ var (
 
 var provenanceKeys = [...]string{"extensionId", "extensionVersion", "extensionBuildId", "capabilities"}
 
-const remoteMetadataCacheTTL = 500 * time.Millisecond
+const remoteMetadataCacheTTL = 5 * time.Second
 
 var remoteMetadataCache = struct {
 	sync.Mutex

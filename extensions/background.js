@@ -216,10 +216,13 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   if (agentBridge && !agentBridge.connected && agentBridge.enabled) {
     agentBridge.requestReconnect();
   }
-  if (changeInfo.url || (changeInfo.status === "complete" && tab?.url)) {
+  const needsManagedCheck = Boolean(changeInfo.url || (changeInfo.status === "complete" && tab?.url));
+  let isManaged = false;
+  let flowState = null;
+  if (needsManagedCheck) {
+    isManaged = await isTabInAgentGroup(tabId);
+    flowState = getFlowState(tabId);
     const navUrl = changeInfo.url || tab.url;
-    const isManaged = await isTabInAgentGroup(tabId);
-    const flowState = getFlowState(tabId);
     if (isManaged || flowState?.recording) {
       await ensureFlowRecorderHydrated();
       recordTabNavigation(tabId, navUrl);
@@ -245,6 +248,9 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
     }
   }
   if (changeInfo.status === "complete") {
+    if (isManaged || flowState?.recording) {
+      agentBridge?.ensureContentScript?.(tabId).catch(() => {});
+    }
     const lockState = tabLockStates.get(tabId);
     if (lockState && (lockState.manualLock || lockState.autoCount > 0)) {
       if (agentBridge && typeof agentBridge.sendTabMessageWithRetry === "function") {

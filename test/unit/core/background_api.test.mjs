@@ -2997,6 +2997,38 @@ record(
   );
 }
 
+// 53. Manifest scopes static content_scripts to loopback & blobToDataUrl chunked encoder handles >64KB buffers
+{
+  const manifestRaw = JSON.parse(fs.readFileSync(path.resolve("extensions/manifest.json"), "utf8"));
+  const csMatches = (manifestRaw.content_scripts || []).flatMap((cs) => cs.matches || []);
+  const noAllUrlsInStatic = csMatches.length > 0 && !csMatches.includes("<all_urls>") &&
+    csMatches.every((m) => m.includes("localhost") || m.includes("127.0.0.1"));
+  const hostKeepsAllUrls = Array.isArray(manifestRaw.host_permissions) && manifestRaw.host_permissions.includes("<all_urls>");
+
+  const { blobToDataUrl } = await import("../../../extensions/background/screenshot-annotator.js");
+  const prevFileReader = globalThis.FileReader;
+  delete globalThis.FileReader;
+  const bigBytes = new Uint8Array(70 * 1024);
+  for (let i = 0; i < bigBytes.length; i++) bigBytes[i] = i & 0xff;
+  const encodedUrl = await blobToDataUrl({
+    type: "image/png",
+    arrayBuffer: async () => bigBytes.buffer
+  });
+  if (prevFileReader !== undefined) globalThis.FileReader = prevFileReader;
+  const expectedPrefix = "data:image/png;base64,";
+  const decodedLen = encodedUrl.startsWith(expectedPrefix)
+    ? Buffer.from(encodedUrl.slice(expectedPrefix.length), "base64").length
+    : -1;
+  const roundTripExact = encodedUrl.startsWith(expectedPrefix) &&
+    Buffer.from(encodedUrl.slice(expectedPrefix.length), "base64").equals(Buffer.from(bigBytes));
+
+  record(
+    "53. Manifest scopes static content_scripts to loopback and chunked blobToDataUrl encodes >64KB accurately",
+    noAllUrlsInStatic && hostKeepsAllUrls && roundTripExact,
+    `staticMatches=${csMatches.length}, noAllUrls=${noAllUrlsInStatic}, hostAllUrls=${hostKeepsAllUrls}, decodedBytes=${decodedLen}`
+  );
+}
+
 } catch (err) {
   console.error("❌ Exception during test:", err);
   process.exitCode = 1;
