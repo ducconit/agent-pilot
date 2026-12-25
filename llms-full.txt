@@ -1,6 +1,6 @@
-# Agent Pilot — Full Documentation (v1.6.0)
+# Agent Pilot — Full Documentation (v1.6.1)
 
-> Local browser automation bridge (v1.6.0) for AI agents over a single shared port (58765). Supports Skills + standalone Go CLI and stdio MCP — **Pure-Go MCP Code Mode (`agent-pilot mcp`) is the default** (2 sandboxed tools, 96.9% smaller schema, zero Node.js required; use `--mode classic` for 68 discrete tools).
+> Local browser automation bridge (v1.6.1) for AI agents over a single shared port (58765). Supports Skills + standalone Go CLI and stdio MCP — **Pure-Go MCP Code Mode (`agent-pilot mcp`) is the default** (2 sandboxed tools, 96.9% smaller schema, zero Node.js required; use `--mode classic` for 68 discrete tools).
 
 ---
 
