@@ -8,10 +8,11 @@ the same amount of protocol detail in each response.
 
 | Situation | Choose | Reason |
 | --- | --- | --- |
-| Known sequence, CI, shell, or token-sensitive work | CLI `batch` | One process call, compact JSON, deterministic exit status |
+| Known sequence, CI, shell, or combined with local scripts (DB/files/`download`) | CLI `batch` / shell | One process call, pipes directly into `jq`/files/CLI tools, deterministic exit status |
 | Exploratory browser work from a shell | CLI command with `--format json` | Easy to retry and pipe into scripts |
-| Host cannot spawn the binary, needs schemas, or is an IDE MCP client | MCP | Tool validation and conversational lifecycle |
-| Known sequence through MCP | `browser_run_actions` | One ordered MCP call instead of many stateful calls |
+| Multi-step MCP workflows with loops, conditionals, filtering, or eager-loading clients | MCP Code Mode (`agent-pilot mcp --mode code`) | Exposes 2 tools (`pilot_search`, `pilot_execute`, ~97% smaller schema), ~4× more browser actions per LLM turn, filters intermediate noise inside Pure-Go JS sandbox |
+| Step-by-step exploratory MCP or granular per-tool approval UIs | MCP Classic (`agent-pilot mcp`) | All 68 discrete `browser_*` tools with individual schemas and approvals |
+| Known linear sequence through MCP Classic | `browser_run_actions` | One ordered MCP call instead of many stateful calls |
 
 CLI and MCP are not separate browser implementations. Always pass the exact
 bridge `--port`/`--bridge-port` and, when more than one Chrome is connected,

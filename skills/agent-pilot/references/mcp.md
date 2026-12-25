@@ -2,6 +2,32 @@
 
 Use the MCP interface for conversational agents and IDEs. The MCP server runs over stdio (`agent-pilot mcp`) while the Go bridge and Chrome extension remain shared local services.
 
+Two MCP server modes are supported:
+- **Classic mode (default):** `agent-pilot mcp` (or `--mode classic`) exposes all 68 discrete `browser_*` tools. Best for step-by-step exploratory browsing and per-tool approval UIs.
+- **Code Mode (Pure Go sandbox, no Node.js):** `agent-pilot mcp --mode code` (or `AGENT_PILOT_MCP_MODE=code`) exposes only 2 compact tools — `pilot_search` and `pilot_execute` (~97% smaller `tools/list` schema). Scripts run in an isolated Pure-Go Sobek JS sandbox with only `pilot.*` SDK methods and `console.log`/`warn`/`error` (no `fs`, `net`, `fetch`, `process`, or `require`). Supports loops, conditionals, filtering, `try/catch`, top-level `return`, `pilot.sleep(ms)`, `pilot.call(name, params?)`, `pilot.methods()`, and both sync (`pilot.openTab(...)`) and `await` syntax.
+
+### Code Mode workflow (`--mode code`)
+
+1. Call `pilot_search({})` for the category index, or `pilot_search({ query: "network" })` / `pilot_search({ names: ["openTab", "snapshot"] })` for exact parameter docs.
+2. Run multi-step logic in `pilot_execute` and return only the filtered summary (always close tabs in `finally`):
+
+```js
+const tab = pilot.openTab({ url: "http://127.0.0.1:3000" });
+try {
+  pilot.waitFor({ tabId: tab.id, networkIdle: true });
+  const diag = pilot.getDevtoolsData({ tabId: tab.id, errorsOnly: true, includePreserved: false });
+  return { consoleErrors: diag.consoleErrors?.length || 0, failedRequests: diag.failedRequests?.length || 0 };
+} finally {
+  pilot.closeTab({ tabId: tab.id });
+}
+```
+
+Guardrails enforced automatically: script size cap (`256 KiB`), hard timeout (`timeoutMs`, default `60000`, max `300000`), tool-call quota (`maxCalls`, default `50`, max `200`), log/output caps, `unclosedTabIds` + `failedCall` reporting on failure, and bridge secret redaction.
+
+Practical Code Mode rules (see [codemode-examples.js](../examples/codemode-examples.js) for 5 full patterns covering multi-route sweeps, Basic Auth + `fetch`, conditional snapshots, responsive viewports, and `pilot.call`):
+- Keep `return` compact (`< 2 KB`): slice `innerText` / error bodies inside JS and return counts, statuses, and screenshot file paths rather than raw page dumps.
+- After opening a page with HTTP Basic Auth (`openTab({ url, username, password })`), call `pilot.navigate({ tabId, url })` to the credential-free URL before running relative `fetch('/...')` inside `pilot.evaluate` (Chrome rejects relative `fetch` while `location.href` still contains embedded credentials).
+
 The generated schemas in `mcp/agent-pilot/` are authoritative. This repository currently exports 68 schema files; clients that show an older count or omit newer actions are using a stale provider cache. `browser_run_actions.actions` is an array of action objects (`{"type":"click",...}`), not an array of strings.
 
 Before testing, query `http://127.0.0.1:<port>/health` and confirm the MCP/bridge port plus `clients[].instanceId`, `clients[].bridgePort`, `clients[].extensionVersion`, and `clients[].extensionBuildId`. If the MCP connector reports a different port or build than `/health`, it is stale or attached to another bridge; select the port explicitly with `agent-pilot mcp --bridge-port <port>` and refresh the connector schema. Every MCP response includes compact `_meta` provenance (`bridgePort`, bridge version, instance, extension version/build when available).
@@ -123,7 +149,7 @@ Use `reload` for an unpacked extension update. Do not implement reload as `setEn
 
 ## Setup and schema refresh
 
-Run `agent-pilot mcp` in the MCP client configuration. If the client exposes an old tool list, rebuild/export the schemas and refresh the client/provider cache:
+Run `agent-pilot mcp` (classic, 68 tools) or `agent-pilot mcp --mode code` (Code Mode, 2 tools) in the MCP client configuration. If the client exposes an old tool list, rebuild/export the schemas and refresh the client/provider cache:
 
 ```bash
 npm run build:cli

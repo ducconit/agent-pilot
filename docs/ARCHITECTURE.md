@@ -194,3 +194,7 @@ sequenceDiagram
 5. **Bridge Trust & Authentication Model**:
    - The Bridge binds strictly to `127.0.0.1:58765`. By default, authentication is optional for developer convenience in local development.
    - For enhanced security, authentication is fully supported via the `AGENT_PILOT_API_KEY` environment variable (verified via `X-Agent-Pilot-Key` or `Authorization: Bearer <token>` for HTTP endpoints, and via the initial `HANDSHAKE` frame for WebSocket connections), along with optional extension ID pinning via `AGENT_PILOT_EXTENSION_ID` (see `cli/bridge/auth.go`).
+6. **Pure-Go MCP Code Mode Sandbox (`cli/mcp/codemode_exec.go`)**:
+   - Executes agent-written JavaScript inside a fresh `github.com/grafana/sobek` runtime per `pilot_execute` call (zero Node.js, zero CGo, zero state shared across runs).
+   - Exposes only the `pilot` SDK (auto-derived from `mcpTools`) and a bounded `console` object — no `fs`, `net`, `fetch`, `process`, or `require`.
+   - Enforces `SetMaxCallStackSize(128)`, hard `vm.Interrupt` timeout (`timeoutMs`, `100ms–300s`, default `60s`), interruptible `pilot.sleep(ms)`, call-quota cap (`maxCalls`, `1–200`, default `50`), script/log/output byte caps (`256 KiB` / `64 KiB` / `512 KiB`), `unclosedTabIds` + `failedCall` error reporting, and `bridge.SanitizeData` redaction on the final response envelope.

@@ -2,7 +2,7 @@
 
 ## Purpose & Stack
 - **Agent Pilot** (`v1.4.0`, `package.json` is version SSOT): local browser automation bridge for AI agents over one shared port (`58765`).
-- **Go 1.26.7** (`go.mod`, Cobra + gorilla/websocket): CLI, dual-mode HTTP/WebSocket bridge, MCP stdio server (`cli/`).
+- **Go 1.26.7** (`go.mod`, Cobra + gorilla/websocket + `grafana/sobek`): CLI, dual-mode HTTP/WebSocket bridge, MCP stdio server with Classic & Pure-Go Code Mode (`cli/`).
 - **Chrome MV3 Extension** (`extensions/`, ES modules): background service worker, CDP engine, content scripts, side panel.
 - **Embedded Node.js DevTools Runtime** (`devtools/`, `puppeteer-core`, `lighthouse`, `ws`) + **VitePress docs** (`docs/`).
 
@@ -15,7 +15,7 @@
 - **Packaging & docs:** `npm run pack` | `npm run pack:bundle` | `npm run docs:build`
 
 ## Landmines & Project Conventions
-- **MCP SSOT:** Edit tool definitions in `cli/mcp/tools.go` and run `npm run export:mcp` to keep `mcp/agent-pilot/*.json` synced.
+- **MCP SSOT:** Edit tool definitions in `cli/mcp/tools.go` and run `npm run export:mcp` to keep `mcp/agent-pilot/*.json` synced. **Code Mode** (`agent-pilot mcp --mode code` / `AGENT_PILOT_MCP_MODE=code`) auto-derives its 2-tool `pilot_search`/`pilot_execute` Pure-Go `sobek` catalog directly from `mcpTools` (zero drift).
 - **Embedded skill tree:** `embed.go` embeds `skills/agent-pilot/` directly (no generated Go file). Rebuild `cli/agent-pilot` after editing `skills/agent-pilot/`, and keep skill markdown paths strictly relative (no URI schemes or machine-specific paths).
 - **Multi-agent bridge invariants:** Default port `58765` (`AGENT_PILOT_PORT`). Per-agent Chrome Tab Groups use `🤖 <AgentName>` (CLI `--agent`/`--agent-name`/`AGENT_PILOT_AGENT_NAME`, MCP `initialize` `clientInfo.name` or `agentName`, fallback `🤖 Agent Pilot`). Ownership (`tabOwners`) is persisted in `chrome.storage.session`; same-tab work serializes via `runWithTabLock`.
 - **CLI flag normalization:** `legacyLongFlags` in `cli/cli/root.go` rewrites single-dash flags (e.g., `-o` → `--o`); any custom parser outside pflag must match the normalized form. `extractGlobalOutputFormat` strips `--format json|text` globally while leaving `--format png|jpeg|webp` for `screenshot`.

@@ -39,7 +39,7 @@
 
 Dự án giúp các AI Coding Agent và kỹ sư QA/QC **điều khiển trình duyệt thuận tiện, tốn ít token nhất**, đồng thời trang bị trọn bộ công cụ chuyên dụng cho **Kiểm thử Web (Web Testing), QA/QC và Debug ứng dụng Web**:
 
-- **Tiết Kiệm Tối Đa Token (>50% Savings)**: Cây DOM tương tác được rút gọn thông minh (`@1`, `@2`) cùng cơ chế thực thi gộp lệnh (Batch Execution) giảm hơn 50% lượng token tiêu thụ trên cả hai chế độ **Skills + CLI** và **MCP**.
+- **Tiết Kiệm Tối Đa Token (>50% Savings, giảm 96.9% schema MCP)**: Cây DOM tương tác được rút gọn thông minh (`@1`, `@2`), cơ chế thực thi gộp lệnh (Batch Execution) và **MCP Code Mode** thuần Go (`agent-pilot mcp --mode code`) giảm mạnh lượng token tiêu thụ trên cả hai chế độ **Skills + CLI** và **MCP**.
 - **Chụp Màn Hình & Ghi Chú Thích (Annotated Screenshots & Set-of-Marks)**: Chụp vùng nhìn thấy, toàn trang (full-page) hoặc từng phần tử; tự động khoanh vùng highlight lỗi, dán nhãn số Set-of-Marks (@1, @2...) không làm biến dạng DOM, và đóng dấu tiêu đề báo cáo QA.
 - **Quay Video Luồng Thao Tác (Video Recording)**: Ghi lại video `.mp4` toàn bộ quá trình kiểm thử tự động và tái hiện lỗi (bao gồm quỹ đạo chuột ảo neon và hiệu ứng sóng click).
 - **Ghi Nhận, Replay Thao Tác & Xuất Code Playwright**: Ghi lại chuỗi tương tác thực tế của người dùng hoặc AI, phát lại (replay) kịch bản tức thì và xuất trực tiếp ra mã nguồn kiểm thử **Playwright** hoàn chỉnh.
@@ -102,17 +102,18 @@ npx skills add https://github.com/ducconit/agent-pilot -g --all
 *(Gói đa nền tảng chứa sẵn binary cho Linux, macOS và Windows).*
 
 #### Cách B: Cấu Hình MCP Server (`stdio`)
-Thêm vào `claude_desktop_config.json`, `~/.gemini/antigravity/mcp/` hoặc Cursor Settings:
+Thêm vào `claude_desktop_config.json`, `~/.gemini/config/mcp_config.json` hoặc Cursor Settings. Có thể chọn **Classic Mode** (mặc định, 68 tool rời) hoặc **Code Mode** (2 tool thuần Go trong sandbox — `pilot_search` và `pilot_execute`, **giảm 96.9% dung lượng schema `tools/list`**, không cần Node.js):
 ```json
 {
   "mcpServers": {
     "agent-pilot": {
       "command": "agent-pilot",
-      "args": ["mcp"]
+      "args": ["mcp", "--mode", "code"]
     }
   }
 }
 ```
+*(Bỏ `"--mode", "code"` để dùng Classic Mode đầy đủ 68 tool `browser_*`, hoặc đặt biến môi trường `AGENT_PILOT_MCP_MODE=code`.)*
 
 #### Cách C: Tự Biên Dịch Từ Mã Nguồn (Dành Cho Nhà Phát Triển)
 ```bash

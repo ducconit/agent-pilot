@@ -70,16 +70,44 @@ Videos and screenshots recorded during benchmark:
 
 ---
 
+## 🚀 Pure-Go MCP Code Mode (`--mode code`) Benchmarks
+
+### 1. Schema & Multi-Agent Memory Footprint (Isolated Stdio)
+
+Measured against the built `agent-pilot` binary (`v1.4.0`, `github.com/grafana/sobek`, zero Node.js):
+
+| Metric | MCP Classic (`--mode classic`) | MCP Code Mode (`--mode code`) | Change |
+| :--- | :---: | :---: | :---: |
+| Tools advertised in `tools/list` | 68 | 2 (`pilot_search`, `pilot_execute`) | -66 tools |
+| `tools/list` minified payload | 67,620 B (≈ 16,905 tok) | 2,077 B (≈ 519 tok) | **-96.9%** |
+| `pilot_search({})` category index | — | 1,444 B (≈ 361 tok) | — |
+| Cold VM + `pilot_execute` round-trip | — | ≈ 1 ms | — |
+| Idle RSS (5 concurrent agents) | 79.9 MiB (avg 16.0 MiB/agent) | 79.8 MiB (avg 16.0 MiB/agent) | ≈ 0 MiB |
+| Active RSS (5 agents, 10k JS loops) | — | 94.9 MiB (avg 19.0 MiB/agent, 3 ms wall) | +3.0 MiB/agent |
+
+### 2. Real Multi-Route Web QA Workload: CLI vs MCP Code Mode
+
+Measured across the same long-running multi-route QA session (CLI targeted localhost; Code Mode targeted remote HTTPS staging, so latency reflects network distance rather than sandbox overhead):
+
+| Metric | CLI (`agent-pilot` via shell) | MCP Code Mode (`pilot_search` + `pilot_execute`) | Notes |
+| :--- | :---: | :---: | :--- |
+| LLM turns | 32 | 22 | Fewer round-trips |
+| Tool calls | 32 shell calls | 29 MCP calls (1 search + 28 execute) | — |
+| Browser/bridge actions executed | 96 | **273** | Peak: 40 calls in 1 script |
+| Actions per LLM turn | 3.00 | **12.41** | **4.1× denser** |
+| Combined I/O per action (args + resp) | 929 B (≈ 232 tok) | **466 B (≈ 116 tok)** | **-50% per action** |
+| Sustained MCP process RSS | — | 25.1 MiB | After 56 min / 273 actions |
+
+---
+
 ## 💡 Recommendations for AI Agents
 
-1. **Use Standalone CLI (`agent-pilot`) when context efficiency is critical**:
-   - Ideal for shell-capable coding agents (Antigravity, Claude Code, Cursor Terminal).
-   - Minimal output per action reduces model context window consumption.
-   - Use `--format json` for clean parsing without text banners.
-
-2. **Use MCP (`agent-pilot mcp`) when running in tool-calling IDEs**:
-   - Best for desktop clients (Claude Desktop, Cursor MCP, Windsurf).
-   - Rich schema validation, structured error codes, and provenance metadata (`bridgePort`, `instanceId`).
-
-3. **Concurrency Rule**:
-   - When running multiple concurrent agents, always pass explicit `--tab <id>` and `--port <58765>` to avoid cross-agent tab collision.
+1. **Use Standalone CLI (`agent-pilot`) when combining with shell workflows**:
+   - Ideal for CI, DB/file seeding, pipes (`jq`), authenticated binary downloads (`agent-pilot download`), and quick 1–2 command checks.
+2. **Use MCP Code Mode (`agent-pilot mcp --mode code`) for multi-step QA & eager-loading clients**:
+   - Best when scanning multiple routes, paginating, filtering noisy DevTools/DOM payloads inside JS, running in MCP-only hosts without shell access, or reducing turn count on long context sessions.
+   - Keep script return values compact (< 2 KB) and always close tabs in `finally`.
+3. **Use Classic MCP (`agent-pilot mcp`) for step-by-step exploration & granular approvals**:
+   - Best when each individual browser action must pass a separate host-side permission prompt.
+4. **Concurrency Rule**:
+   - When running multiple concurrent agents, use per-agent tab groups (`--agent-name` / MCP `clientInfo.name`), explicit `--tab <id>`, and `--port <58765>` to avoid cross-agent tab collision.

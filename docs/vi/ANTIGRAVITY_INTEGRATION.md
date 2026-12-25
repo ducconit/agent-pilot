@@ -24,18 +24,22 @@ agent-pilot install-skill --all
 Sau khi cài đặt, AI Agent tự động nắm vững bộ lệnh CLI gọn nhẹ (`agent-pilot open`, `agent-pilot snapshot`, `agent-pilot click`, `agent-pilot screenshot`) mà không làm tốn bộ nhớ ngữ cảnh (context window) bởi hàng chục schema phức tạp.
 
 ### Chế Độ B: Model Context Protocol (MCP) Server
-Dành cho các IDE và ứng dụng hỗ trợ chuẩn MCP, Agent Pilot tích hợp sẵn MCP server giao tiếp qua `stdio` cung cấp trọn bộ 68 công cụ điều khiển trình duyệt và DevTools:
+Dành cho các IDE và ứng dụng hỗ trợ chuẩn MCP, Agent Pilot tích hợp sẵn MCP server giao tiếp qua `stdio` với hai chế độ (dùng chung bridge, không cần Node.js):
+
+1. **Classic Mode (mặc định, 68 tool `browser_*` rời):** phù hợp khi duyệt khám phá từng bước hoặc cần phê duyệt chi tiết theo từng tool.
+2. **Code Mode (`--mode code` hoặc `AGENT_PILOT_MCP_MODE=code`, 2 tool: `pilot_search`, `pilot_execute`):** thực thi JavaScript trong sandbox thuần Go (`grafana/sobek`). Giảm **96.9%** dung lượng schema `tools/list` (`67,620 B` → `2,077 B`) và cho phép agent viết vòng lặp, `if/else`, lọc dữ liệu, `try/catch` và `finally` đóng tab trong 1 lượt gọi. Hỗ trợ cả gọi đồng bộ (`pilot.openTab(...)`) lẫn `await`; xem 5 mẫu thực chiến tại `skills/agent-pilot/examples/codemode-examples.js`.
 
 ```json
 {
   "mcpServers": {
     "agent-pilot": {
       "command": "agent-pilot",
-      "args": ["mcp"]
+      "args": ["mcp", "--mode", "code"]
     }
   }
 }
 ```
+*(Bỏ `"--mode", "code"` để dùng Classic Mode đầy đủ 68 tool. Sandbox tự động giới hạn script `256 KiB`, timeout `timeoutMs` mặc định `60000` (tối đa `300000`), `maxCalls` mặc định `50` (tối đa `200`), giới hạn log/output, báo `unclosedTabIds` + `failedCall` khi lỗi, và che giấu secret qua `bridge.SanitizeData`.)*
 
 | AI Agent / Công cụ | Chế độ hỗ trợ | File cấu hình / Lệnh cài đặt |
 | :--- | :--- | :--- |

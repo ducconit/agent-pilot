@@ -1,0 +1,186 @@
+// Agent Pilot MCP Code Mode (`agent-pilot mcp --mode code`) Examples
+//
+// Each snippet is the `code` body passed to `pilot_execute`.
+// Rules for fast, token-efficient scripts:
+//   1. Always wrap tab usage in `try { ... } finally { pilot.closeTab({ tabId }); }`.
+//   2. Filter, slice, and summarize inside JS so `return` stays compact (< 2 KB).
+//   3. Save screenshots to disk (`format: "webp", quality: 75`) and return paths, not base64.
+//   4. Both sync (`pilot.openTab(...)`) and `await` syntax work; no `fs`/`fetch`/`process`.
+
+// ============================================================================
+// 1. Multi-route health sweep + conditional screenshot on failure
+// ============================================================================
+/*
+const baseUrl = "http://127.0.0.1:3000";
+const routes = ["/", "/orders", "/reports", "/settings"];
+const tab = pilot.openTab({ url: baseUrl, waitMs: 800 });
+const failures = [];
+
+try {
+  for (const route of routes) {
+    pilot.navigate({ tabId: tab.id, url: baseUrl + route });
+    pilot.waitFor({ tabId: tab.id, networkIdle: true, idleMs: 500 });
+    const diag = pilot.getDevtoolsData({
+      tabId: tab.id,
+      type: "all",
+      detail: "summary",
+      errorsOnly: true,
+      excludeStatic: true,
+      includePreserved: false,
+      limit: 10
+    });
+    const consoleErrs = diag.consoleErrors || diag.console || [];
+    const netErrs = diag.failedRequests || diag.network || [];
+    if (consoleErrs.length > 0 || netErrs.length > 0) {
+      const shotPath = `fail-${route.replace(/\W+/g, "_") || "home"}.webp`;
+      pilot.screenshot({ tabId: tab.id, mode: "visible", format: "webp", quality: 75, path: shotPath });
+      failures.push({
+        route,
+        consoleCount: consoleErrs.length,
+        networkCount: netErrs.length,
+        firstError: String(consoleErrs[0]?.text || netErrs[0]?.url || "").slice(0, 180),
+        screenshot: shotPath
+      });
+    }
+  }
+  return { checked: routes.length, failed: failures.length, failures };
+} finally {
+  pilot.closeTab({ tabId: tab.id });
+}
+*/
+
+// ============================================================================
+// 2. HTTP Basic Auth + clean URL navigate before in-page fetch() checks
+//    (Chrome blocks relative `fetch('/api/...')` if location.href still carries
+//    embedded `user:pass@` credentials from the initial openTab.)
+// ============================================================================
+/*
+const baseUrl = "https://staging.example.com";
+const tab = pilot.openTab({
+  url: baseUrl + "/admin/dashboard",
+  username: "demo_user",
+  password: "demo_password",
+  waitMs: 1000
+});
+
+try {
+  // Re-navigate to credential-free URL so Chrome allows relative fetch() in evaluate.
+  pilot.navigate({ tabId: tab.id, url: baseUrl + "/admin/dashboard", waitMs: 1000 });
+  pilot.waitFor({ tabId: tab.id, networkIdle: true, idleMs: 500 });
+
+  const endpoints = ["/admin/api/summary", "/admin/api/orders", "/admin/api/reports"];
+  const apiStatus = pilot.evaluate({
+    tabId: tab.id,
+    expression: `async (paths) => {
+      const out = {};
+      for (const p of paths) {
+        const r = await fetch(p, { headers: { Accept: "application/json" } });
+        const body = (await r.text()).slice(0, 160);
+        out[p] = { status: r.status, preview: r.status >= 400 ? body : "ok" };
+      }
+      return out;
+    }`,
+    args: [endpoints]
+  });
+  return { apiStatus };
+} finally {
+  pilot.closeTab({ tabId: tab.id });
+}
+*/
+
+// ============================================================================
+// 3. Exploratory snapshot -> conditional interaction -> graceful try/catch
+// ============================================================================
+/*
+const tab = pilot.openTab({ url: "http://127.0.0.1:3000/login" });
+
+try {
+  pilot.waitFor({ tabId: tab.id, networkIdle: true, idleMs: 400 });
+  const snap = pilot.snapshot({ tabId: tab.id, maxElements: 50 });
+
+  if (!snap.includes("Sign in")) {
+    return { alreadyLoggedIn: true, snippet: snap.slice(0, 300) };
+  }
+
+  pilot.fillForm({
+    tabId: tab.id,
+    fields: [
+      { selector: "#email", value: "qa@example.com" },
+      { selector: "#password", value: "test-pass" }
+    ]
+  });
+
+  let submitError = null;
+  try {
+    pilot.click({ tabId: tab.id, selector: "button[type=submit]", waitForText: "Dashboard" });
+  } catch (err) {
+    submitError = String(err.message || err).slice(0, 200);
+  }
+
+  const afterText = pilot.evaluate({
+    tabId: tab.id,
+    expression: "() => (document.body.innerText || '').trim().slice(0, 300)"
+  });
+  return { submitError, afterText };
+} finally {
+  pilot.closeTab({ tabId: tab.id });
+}
+*/
+
+// ============================================================================
+// 4. Responsive multi-viewport screenshot sweep (compact paths returned)
+// ============================================================================
+/*
+const url = "http://127.0.0.1:3000/pricing";
+const viewports = [
+  { name: "desktop", width: 1440, height: 900, mobile: false },
+  { name: "tablet", width: 768, height: 1024, mobile: true },
+  { name: "mobile", width: 390, height: 844, mobile: true }
+];
+const tab = pilot.openTab({ url, waitMs: 800 });
+const shots = [];
+
+try {
+  for (const vp of viewports) {
+    pilot.resizePage({ tabId: tab.id, width: vp.width, height: vp.height, mobile: vp.mobile });
+    pilot.sleep(300);
+    const outPath = `pricing-${vp.name}.webp`;
+    pilot.screenshot({
+      tabId: tab.id,
+      mode: "visible",
+      format: "webp",
+      quality: 75,
+      title: `Pricing (${vp.name} ${vp.width}x${vp.height})`,
+      path: outPath
+    });
+    const hasOverflow = pilot.evaluate({
+      tabId: tab.id,
+      expression: "() => document.documentElement.scrollWidth > window.innerWidth"
+    });
+    shots.push({ viewport: vp.name, hasHorizontalOverflow: Boolean(hasOverflow), path: outPath });
+  }
+  return { shots };
+} finally {
+  pilot.closeTab({ tabId: tab.id });
+}
+*/
+
+// ============================================================================
+// 5. Dynamic dispatch via `pilot.call()` + `await` compatibility
+// ============================================================================
+/*
+const tab = await pilot.openTab({ url: "http://127.0.0.1:3000" });
+try {
+  const metrics = await pilot.call("performanceMetrics", { tabId: tab.id });
+  const tabs = await pilot.call("browser_list_tabs");
+  console.log("open agent tabs:", tabs.length);
+  return {
+    openTabs: tabs.length,
+    availableSdkMethods: pilot.methods().length,
+    jsHeapUsedMB: metrics.jsHeapUsedMB ?? null,
+    nodes: metrics.nodes ?? null
+  };
+} finally {
+  await pilot.closeTab({ tabId: tab.id });
+}
+*/

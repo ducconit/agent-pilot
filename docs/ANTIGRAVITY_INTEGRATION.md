@@ -24,18 +24,22 @@ agent-pilot install-skill --all
 Once installed, the agent automatically learns how to run compact CLI commands (`agent-pilot open`, `agent-pilot snapshot`, `agent-pilot click`, `agent-pilot screenshot`) without loading heavy tool schemas into its context window.
 
 ### Mode B: Model Context Protocol (MCP) Server
-For MCP-enabled IDEs and desktop clients, Agent Pilot includes a built-in stdio MCP server exposing 68 browser & DevTools tools:
+For MCP-enabled IDEs and desktop clients, Agent Pilot includes a built-in stdio MCP server with two modes (both share the same bridge and require zero Node.js):
+
+1. **Classic Mode (default, 68 discrete `browser_*` tools):** best for step-by-step exploratory browsing and granular per-tool approval UIs.
+2. **Code Mode (`--mode code` or `AGENT_PILOT_MCP_MODE=code`, 2 tools: `pilot_search`, `pilot_execute`):** runs sandboxed JavaScript inside an embedded Pure-Go `grafana/sobek` runtime. Cuts `tools/list` schema size by **96.9%** (`67,620 B` → `2,077 B`) and lets agents execute loops, conditionals, filtering, and `try/catch` / `finally` tab cleanup in a single tool call. Supports both sync (`pilot.openTab(...)`) and `await` syntax; see `skills/agent-pilot/examples/codemode-examples.js` for 5 ready-to-use patterns.
 
 ```json
 {
   "mcpServers": {
     "agent-pilot": {
       "command": "agent-pilot",
-      "args": ["mcp"]
+      "args": ["mcp", "--mode", "code"]
     }
   }
 }
 ```
+*(Omit `"--mode", "code"` for Classic Mode with all 68 tools. Sandbox guardrails enforce `256 KiB` script cap, `timeoutMs` default `60000` (max `300000`), `maxCalls` default `50` (max `200`), bounded logs/output, `unclosedTabIds` + `failedCall` error context, and `bridge.SanitizeData` redaction.)*
 
 | AI Agent / Tool | Supported Modes | Configuration File / Command |
 | :--- | :--- | :--- |

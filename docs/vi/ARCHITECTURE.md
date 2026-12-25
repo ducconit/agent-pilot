@@ -194,3 +194,7 @@ sequenceDiagram
 5. **Mô Hình Tin Cậy & Xác Thực Của Bridge (Bridge Trust & Authentication Model)**:
    - Bridge chỉ lắng nghe trên giao diện cục bộ `127.0.0.1:58765`. Mặc định không bắt buộc token xác thực để thuận tiện cho phát triển cục bộ.
    - Hệ thống **đã hỗ trợ bảo mật nâng cao** qua biến môi trường `AGENT_PILOT_API_KEY` (xác thực qua header `X-Agent-Pilot-Key`, `Authorization: Bearer <token>` cho HTTP và frame `HANDSHAKE` đầu tiên cho WebSocket) cùng khóa `AGENT_PILOT_EXTENSION_ID` ghim extension ID hợp lệ (khớp với `cli/bridge/auth.go`).
+6. **Sandbox Thuần Go Cho MCP Code Mode (`cli/mcp/codemode_exec.go`)**:
+   - Thực thi JavaScript do agent sinh ra trong một `*sobek.Runtime` (`github.com/grafana/sobek`) mới hoàn toàn cho mỗi lần gọi `pilot_execute` (không Node.js, không CGo, không chia sẻ trạng thái giữa các lần chạy).
+   - Chỉ gắn đối tượng `pilot` SDK (sinh tự động từ `mcpTools`) và `console` có giới hạn bộ đệm — không có `fs`, `net`, `fetch`, `process` hay `require`.
+   - Áp dụng đầy đủ guardrails: `SetMaxCallStackSize(128)`, ngắt cứng timeout bằng `vm.Interrupt` (`timeoutMs` `100ms–300s`, mặc định `60s`), `pilot.sleep(ms)` có thể ngắt, giới hạn số lời gọi (`maxCalls` `1–200`, mặc định `50`), trần kích thước script/log/output (`256 KiB` / `64 KiB` / `512 KiB`), theo dõi `unclosedTabIds` + `failedCall`, và lọc secret bằng `bridge.SanitizeData` trước khi trả về LLM.

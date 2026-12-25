@@ -8,7 +8,7 @@ description: Control browser tabs and web applications through Agent Pilot using
 Browser automation bridge backed by a Chrome MV3 extension. Same bridge serves both interfaces:
 - [CLI workflow](references/cli.md) — **preferred default** (smaller output, deterministic, CI/shell-friendly).
 - [MCP workflow](references/mcp.md) — conversational agents & IDEs without shell access.
-- More: [tool-routing.md](references/tool-routing.md), [cli-usage.md](references/cli-usage.md), [setup.md](references/setup.md), [architecture-and-server.md](references/architecture-and-server.md), [batch-flow-example.json](examples/batch-flow-example.json).
+- More: [tool-routing.md](references/tool-routing.md), [cli-usage.md](references/cli-usage.md), [setup.md](references/setup.md), [architecture-and-server.md](references/architecture-and-server.md), [batch-flow-example.json](examples/batch-flow-example.json), [codemode-examples.js](examples/codemode-examples.js).
 
 Prefer `agent-pilot` on `PATH`; release bundles also ship `scripts/agent-pilot` (`agent-pilot.exe` on Windows).
 
@@ -90,5 +90,5 @@ Overlays (`<target>` = `@ref`, CSS selector, or `x,y[,w,h]`): `--highlight`, `--
 - **Heap:** Ordinary extension tabs return `HEAPPROFILER_UNAVAILABLE` when a `.heapsnapshot` `filePath` is requested. Omitting `--file` on `heap baseline`/`diff` falls back to `snapshotMode: "runtime-counters-fallback"`. Probe with `heap capability --tab <id>`; use an isolated negative tab for real V8 `.heapsnapshot` + `devtools heap-analyze`.
 - **`data:` URLs:** Extension page capture fails with `DATA_URL_UNSUPPORTED`. Use HTTP/localhost or an isolated DevTools context.
 - **Advanced DevTools (CLI & MCP):** `devtools 3p-list|3p-execute`, `webmcp-list|webmcp-execute`, `pwa-probe|pwa-state|pwa-install|pwa-launch|pwa-uninstall`, `video-start|video-stop`, `css`, `ax`, `audit`, `trace-insight`, `workers`, plus `webauthn`, and `recorder start|stop|state|replay|measure|export|import|edit|clear`.
-- **MCP:** Use `browser_run_actions` for sequences, `includeSnapshot: true` on actions, `includePreserved: false` / `navigationId` / `msgid` on `browser_get_devtools_data`. Authoritative schemas live under `mcp/agent-pilot/`. Do not send stateful MCP calls (`screenshot`, `close`) concurrently.
+- **MCP:** Use `browser_run_actions` for sequences, `includeSnapshot: true` on actions, `includePreserved: false` / `navigationId` / `msgid` on `browser_get_devtools_data`. For low-token or loop/filter-heavy MCP workflows, start `agent-pilot mcp --mode code` (or `AGENT_PILOT_MCP_MODE=code`) to expose 2 sandboxed Pure-Go tools (`pilot_search`, `pilot_execute`) instead of 68 schemas. Authoritative schemas live under `mcp/agent-pilot/`. Do not send stateful MCP calls (`screenshot`, `close`) concurrently.
 - **Stale MCP connector:** Compare connector metadata with `GET /health` (`port`, `version`, `clients[].extensionBuildId`); refresh/export schemas before debugging the extension.

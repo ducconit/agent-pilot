@@ -39,7 +39,7 @@
 
 It provides **effortless, token-efficient browser control**, empowering AI coding agents and QA engineers with a complete native **Web Testing, QA/QC, and Web Debugging** toolkit:
 
-- **Ultra-Low Token Footprint (>50% Savings)**: Compact interactive DOM snapshots (`@1`, `@2`) and single-roundtrip Batch Execution minimize context token consumption across both **Skills + CLI** and **MCP** modes.
+- **Ultra-Low Token Footprint (>50% Savings, up to 96.9% MCP Schema Reduction)**: Compact interactive DOM snapshots (`@1`, `@2`), single-roundtrip Batch Execution, and opt-in Pure-Go **MCP Code Mode** (`agent-pilot mcp --mode code`) minimize context token consumption across **Skills + CLI** and **MCP** modes.
 - **Annotated Screenshots & Visual QA**: Capture viewport, full-page, or element screenshots with automatic bounding-box highlights, custom QA title banners, and Set-of-Marks interactive badges (@1, @2) with zero DOM mutations.
 - **Workflow Video Recording**: Record smooth `.mp4` screencasts of automated browser runs and bug reproductions (including virtual neon cursor trajectories and click ripples).
 - **Action Recorder, Replay & Playwright Export**: Record live user or AI interactions, replay test flows deterministically, and export directly to production-ready **Playwright** test code.
@@ -104,17 +104,18 @@ npx skills add https://github.com/ducconit/agent-pilot -g --all
 *(Multi-platform package containing binaries for Linux, macOS, and Windows).*
 
 #### Option B: MCP Server (`stdio`)
-Add Agent Pilot to your MCP configuration (`claude_desktop_config.json`, `~/.gemini/antigravity/mcp/`, or Cursor Settings):
+Add Agent Pilot to your MCP configuration (`claude_desktop_config.json`, `~/.gemini/config/mcp_config.json`, or Cursor Settings). Use **Classic Mode** (default, 68 discrete tools) or **Code Mode** (2 Pure-Go sandboxed tools — `pilot_search` and `pilot_execute`, **96.9% smaller `tools/list` schema**, zero Node.js required):
 ```json
 {
   "mcpServers": {
     "agent-pilot": {
       "command": "agent-pilot",
-      "args": ["mcp"]
+      "args": ["mcp", "--mode", "code"]
     }
   }
 }
 ```
+*(Omit `"--mode", "code"` for Classic Mode with all 68 `browser_*` tools, or set `AGENT_PILOT_MCP_MODE=code` via environment variable.)*
 
 #### Option C: Build from Source Code (Developers)
 ```bash

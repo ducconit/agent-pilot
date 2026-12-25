@@ -70,14 +70,44 @@ Video và ảnh chụp màn hình thực tế trong quá trình benchmark:
 
 ---
 
+## 🚀 Benchmark MCP Code Mode Thuần Go (`--mode code`)
+
+### 1. Dung Lượng Schema & RAM Đa Agent (Stdio Cô Lập)
+
+Đo trên binary `agent-pilot` thực tế (`v1.4.0`, `github.com/grafana/sobek`, không cần Node.js):
+
+| Chỉ số | MCP Classic (`--mode classic`) | MCP Code Mode (`--mode code`) | Chênh lệch |
+| :--- | :---: | :---: | :---: |
+| Số tool trong `tools/list` | 68 | 2 (`pilot_search`, `pilot_execute`) | -66 tool |
+| Payload `tools/list` (minified) | 67,620 B (≈ 16,905 tok) | 2,077 B (≈ 519 tok) | **-96.9%** |
+| Index `pilot_search({})` | — | 1,444 B (≈ 361 tok) | — |
+| Cold VM + `pilot_execute` round-trip | — | ≈ 1 ms | — |
+| Idle RSS (5 agent song song) | 79.9 MiB (TB 16.0 MiB/agent) | 79.8 MiB (TB 16.0 MiB/agent) | ≈ 0 MiB |
+| Active RSS (5 agent, vòng lặp 10k) | — | 94.9 MiB (TB 19.0 MiB/agent, 3 ms wall) | +3.0 MiB/agent |
+
+### 2. Thực Chiến QA Nhiều Route: CLI vs MCP Code Mode
+
+Đo trong cùng một phiên kiểm thử thực tế (CLI chạy trên localhost; Code Mode chạy trên môi trường HTTPS từ xa nên thời gian phản ánh độ trễ mạng, không phải overhead sandbox):
+
+| Chỉ số | CLI (`agent-pilot` qua shell) | MCP Code Mode (`pilot_search` + `pilot_execute`) | Ghi chú |
+| :--- | :---: | :---: | :--- |
+| Số lượt LLM (turns) | 32 | 22 | Ít turn hơn |
+| Số tool call | 32 shell calls | 29 MCP calls (1 search + 28 execute) | — |
+| Tổng hành động trình duyệt | 96 | **273** | Đỉnh: 40 lệnh trong 1 script |
+| Hành động / 1 turn | 3.00 | **12.41** | **Gấp 4.1×** |
+| Tổng I/O / 1 hành động (args + resp) | 929 B (≈ 232 tok) | **466 B (≈ 116 tok)** | **-50% mỗi hành động** |
+| RSS tiến trình MCP chạy bền | — | 25.1 MiB | Sau 56 phút / 273 lệnh |
+
+---
+
 ## 💡 Khuyến Nghị Khi Cấu Hình Cho AI Agent
 
-1. **Ưu tiên dùng Skills + CLI (`agent-pilot`) khi cần tiết kiệm tối đa Token**:
-   - Lý tưởng cho các AI coding agent có quyền chạy terminal (*Claude Code, Cursor, Windsurf, Google Antigravity, OpenCode, Codex*).
-   - Dữ liệu trả về tinh gọn giúp giảm tải cho cửa sổ ngữ cảnh (context window) trong các phiên làm việc dài.
-2. **Dùng MCP (`agent-pilot mcp`) cho các ứng dụng Desktop / IDE chỉ hỗ trợ Tool Calling**:
-   - Phù hợp với *Claude Desktop, Zed, Continue* hoặc khi không cấp quyền chạy lệnh shell trực tiếp.
-   - Cung cấp kiểm tra kiểu dữ liệu đầu vào chặt chẽ và thông tin truy vết chi tiết.
-
-3. **Quy tắc chạy đồng thời nhiều Agent (Concurrency Rule)**:
-   - Khi chạy nhiều agent đồng thời, luôn truyền cờ `--tab <id>` và `--port <58765>` rõ ràng để tránh xung đột tab giữa các agent.
+1. **Dùng Standalone CLI (`agent-pilot`) khi cần kết hợp chặt với shell**:
+   - Lý tưởng cho CI, script seed DB/file, pipe qua `jq`, tải file nhị phân có cookie (`agent-pilot download`) và kiểm tra nhanh 1–2 lệnh rời.
+2. **Dùng MCP Code Mode (`agent-pilot mcp --mode code`) cho QA nhiều bước & client eager-load**:
+   - Phù hợp nhất khi quét nhiều route, phân trang, lọc log/DOM ngay trong JS, chạy trên host không có shell hoặc muốn giảm số turn trên context dài.
+   - Giữ giá trị `return` gọn (< 2 KB) và luôn đóng tab trong `finally`.
+3. **Dùng MCP Classic (`agent-pilot mcp`) khi cần khám phá từng bước & duyệt quyền theo từng tool**:
+   - Tốt nhất khi hệ thống yêu cầu xác nhận riêng từng hành động trình duyệt.
+4. **Quy tắc chạy đồng thời nhiều Agent (Concurrency Rule)**:
+   - Khi chạy nhiều agent đồng thời, đặt tên nhóm tab riêng (`--agent-name` / MCP `clientInfo.name`), truyền `--tab <id>` và `--port <58765>` rõ ràng để tránh xung đột tab giữa các agent.

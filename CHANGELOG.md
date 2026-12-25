@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### 🌟 Added
+- **Pure-Go MCP Code Mode (`--mode code` / `AGENT_PILOT_MCP_MODE=code`)**:
+  - Embedded `github.com/grafana/sobek` Pure-Go JavaScript engine (zero Node.js, zero CGo) exposing just 2 compact MCP tools — `pilot_search` and `pilot_execute` — cutting `tools/list` minified payload from `67,620 B` (~16,905 tokens) to `2,077 B` (~519 tokens, **-96.9%**).
+  - Auto-derived SDK catalog (`cli/mcp/codemode_catalog.go`) built directly from the authoritative `mcpTools` registry (68 unique `pilot.<camelCase>` methods, zero schema drift) with category index, keyword search, and exact-name TypeScript-style docs.
+  - Hardened per-execution sandbox (`cli/mcp/codemode_exec.go`): fresh VM per run, zero host OS/FS/network globals (`pilot.*` + bounded `console` only), `SetMaxCallStackSize(128)`, hard `vm.Interrupt` timeout (`100ms–300s`, default `60s`), call-quota cap (`maxCalls`, default `50`, max `200`), script/log/output byte caps, `pilot.sleep(ms)` interruptible wait, `pilot.call(name, params?)`, `pilot.methods()`, `unclosedTabIds` + `failedCall` tracking, and `bridge.SanitizeData` redaction on the response envelope.
+  - Supports both synchronous (`pilot.openTab(...)`) and `await` syntax inside `(async () => { ... })()`.
+  - Added unit and multi-agent race tests (`cli/mcp/codemode_test.go`, `cli/cli/mcp_mode_test.go`), updated skill references, and added 5 copy-paste patterns in `skills/agent-pilot/examples/codemode-examples.js`.
+
+---
+
 ## [1.4.0] - 2026-11-02
 
 ### 🌟 Added
