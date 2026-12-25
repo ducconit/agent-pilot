@@ -166,7 +166,7 @@ interface AgentPilotBridge {
 
 ## 5. Model Context Protocol (MCP) Tool Catalog (68 Tools)
 
-Agent Pilot supports two MCP stdio server modes backed by the same 68-tool registry (`mcp/agent-pilot/`): **Code Mode (`agent-pilot mcp --mode code`, Recommended)** — exposes 2 Pure-Go sandboxed tools (`pilot_search`, `pilot_execute`) auto-derived from the registry with a 96.9% smaller `tools/list` schema — and **Classic Mode (`agent-pilot mcp`)** — exposes all 68 discrete `browser_*` tools directly:
+Agent Pilot supports two MCP stdio server modes backed by the same 68-tool registry (`mcp/agent-pilot/`): **Code Mode (`agent-pilot mcp`, Default)** — exposes 2 Pure-Go sandboxed tools (`pilot_search`, `pilot_execute`) auto-derived from the registry with a 96.9% smaller `tools/list` schema — and **Classic Mode (`agent-pilot mcp --mode classic`)** — exposes all 68 discrete `browser_*` tools directly:
 
 | Domain | Tools (Count) | Description |
 | :--- | :--- | :--- |

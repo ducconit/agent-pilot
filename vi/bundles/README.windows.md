@@ -3,7 +3,7 @@
 Gói cài đặt chuyên biệt dành cho **Windows 10 / Windows 11 (x86_64 / amd64)**, tích hợp sẵn Chrome Extension, MCP Server tĩnh và Agent Skill:
 
 ```text
-agent-pilot-v1.5.2-windows\
+agent-pilot-v1.6.0-windows\
 ├── extensions\            Chrome Extension (Manifest V3) — nạp trực tiếp vào Chrome/Edge/Brave
 ├── install.ps1            Script PowerShell cài đặt tự động 1 lệnh cho Windows
 ├── skills\agent-pilot\    Agent Skill + scripts\agent-pilot.exe native binary
@@ -90,12 +90,12 @@ Thêm cấu hình dưới đây vào tệp cấu hình MCP của AI Agent bạn 
   "mcpServers": {
     "agent-pilot": {
       "command": "C:\\Users\\<TenUserCuaBan>\\.agent-pilot\\bin\\agent-pilot.exe",
-      "args": ["mcp", "--mode", "code"]
+      "args": ["mcp"]
     }
   }
 }
 ```
-*(Khuyến nghị: **MCP Code Mode** `--mode code` chỉ expose 2 tool thuần Go trong sandbox, giảm 96.9% dung lượng schema. Chỉ bỏ `"--mode", "code"` nếu cần Classic 68 tool.)*
+*(**MCP Code Mode** là mặc định từ `v1.6.0`: 2 tool thuần Go trong sandbox, giảm 96.9% dung lượng schema. Chỉ thêm `"--mode", "classic"` nếu cần Classic 68 tool.)*
 
 ### Đường dẫn file cấu hình MCP trên Windows:
 | AI Coding Agent | Đường dẫn file cấu hình trên Windows |

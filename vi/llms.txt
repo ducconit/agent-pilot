@@ -1,17 +1,18 @@
 # Agent Pilot (Tiếng Việt)
 
-> Cầu nối điều khiển trình duyệt cục bộ (v1.5.2) cho AI Agent trên một cổng chung (58765). Hỗ trợ Skills + Go CLI độc lập và stdio MCP — **khuyến nghị dùng Pure-Go MCP Code Mode (`agent-pilot mcp --mode code`)** (2 tool trong sandbox, giảm 96.9% schema, không cần Node.js).
+> Cầu nối điều khiển trình duyệt cục bộ (v1.6.0) cho AI Agent trên một cổng chung (58765). Hỗ trợ Skills + Go CLI độc lập và stdio MCP — **Pure-Go MCP Code Mode (`agent-pilot mcp`) là mặc định** (2 tool trong sandbox, giảm 96.9% schema, không cần Node.js; dùng `--mode classic` nếu cần 68 tool rời).
 
 Thông tin quan trọng cho AI Agent:
-- Cấu hình MCP khuyên dùng: `"command": "agent-pilot", "args": ["mcp", "--mode", "code"]` (hoặc `AGENT_PILOT_MCP_MODE=code`).
+- Cấu hình MCP mặc định (Code Mode): `"command": "agent-pilot", "args": ["mcp"]` (chỉ thêm `"--mode", "classic"` hoặc `AGENT_PILOT_MCP_MODE=classic` nếu cần 68 tool rời).
 - Code Mode chỉ expose `pilot_search` và `pilot_execute` trong sandbox Pure-Go Sobek (`timeoutMs` mặc định `60000`, `maxCalls` mặc định `150`, tối đa `500`).
+- Người dùng chỉ chạy 1 IDE MCP có thể cài kèm `--no-service` vì `agent-pilot mcp` tự mở Embedded Bridge khi cổng `58765` trống.
 - Cô lập đa agent qua Chrome Tab Group riêng (`🤖 <AgentName>`) và `tabOwners`.
 - Repository: https://github.com/ducconit/agent-pilot | Releases: https://github.com/ducconit/agent-pilot/releases
 
 ## Bắt Đầu & Cài Đặt
 
 - [Sổ Tay Sử Dụng & Cài Đặt](https://ducconit.github.io/agent-pilot/vi/USAGE_GUIDE.md): 3 prompt tự cài đặt cho AI Agent (Linux, macOS, Windows), hướng dẫn CLI và MCP Code Mode.
-- [Tích Hợp AI Agent (Skills, CLI & MCP)](https://ducconit.github.io/agent-pilot/vi/ANTIGRAVITY_INTEGRATION.md): Cấu hình MCP Code Mode (`--mode code`, khuyên dùng), Classic Mode và đa agent.
+- [Tích Hợp AI Agent (Skills, CLI & MCP)](https://ducconit.github.io/agent-pilot/vi/ANTIGRAVITY_INTEGRATION.md): MCP Code Mode mặc định (`agent-pilot mcp`), Classic Mode (`--mode classic`) và cấu hình đa agent.
 - [Mẫu Prompt Thực Chiến](https://ducconit.github.io/agent-pilot/vi/PROMPT_RECIPES.md): Các prompt mẫu cho QA, chụp ảnh chú thích, debug và kiểm thử tự động.
 - [Gói Cài Đặt Theo OS](https://ducconit.github.io/agent-pilot/vi/BUNDLE_README.md): Cấu trúc gói phát hành tĩnh cho Linux, macOS và Windows.
 

@@ -3,7 +3,7 @@
 Gói cài đặt chuyên biệt dành cho **macOS (darwin-arm64 — Apple Silicon M1-M4)**, tích hợp sẵn Chrome Extension, MCP Server tĩnh và Agent Skill:
 
 ```text
-agent-pilot-v1.5.2-macos/
+agent-pilot-v1.6.0-macos/
 ├── extensions/            Chrome Extension (Manifest V3) — nạp trực tiếp vào Chrome/Brave/Arc
 ├── install.sh             Script cài đặt tự động 1 lệnh cho macOS (tự gỡ Gatekeeper quarantine)
 ├── skills/agent-pilot/    Agent Skill + scripts/agent-pilot native binary
@@ -96,12 +96,12 @@ tail -f ~/Library/Logs/agent-pilot.log ~/Library/Logs/agent-pilot.err
   "mcpServers": {
     "agent-pilot": {
       "command": "/Users/<ten_user_cua_ban>/.agent-pilot/bin/agent-pilot",
-      "args": ["mcp", "--mode", "code"]
+      "args": ["mcp"]
     }
   }
 }
 ```
-*(Khuyến nghị: **MCP Code Mode** `--mode code` chỉ expose 2 tool thuần Go trong sandbox, giảm 96.9% dung lượng schema. Chỉ bỏ `"--mode", "code"` nếu cần Classic 68 tool.)*
+*(**MCP Code Mode** là mặc định từ `v1.6.0`: 2 tool thuần Go trong sandbox, giảm 96.9% dung lượng schema. Chỉ thêm `"--mode", "classic"` nếu cần Classic 68 tool.)*
 *(Nếu bạn chép binary vào `/usr/local/bin/agent-pilot` hoặc `/opt/homebrew/bin/agent-pilot`, hãy thay `"command"` bằng đường dẫn tương ứng).*
 
 ### Đường dẫn file cấu hình MCP trên macOS:

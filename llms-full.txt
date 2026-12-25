@@ -1,6 +1,6 @@
-# Agent Pilot — Full Documentation (v1.5.2)
+# Agent Pilot — Full Documentation (v1.6.0)
 
-> Local browser automation bridge (v1.5.2) for AI agents over a single shared port (58765). Supports Skills + standalone Go CLI and stdio MCP — **Pure-Go MCP Code Mode (`agent-pilot mcp --mode code`) is recommended** (2 sandboxed tools, 96.9% smaller schema, zero Node.js required).
+> Local browser automation bridge (v1.6.0) for AI agents over a single shared port (58765). Supports Skills + standalone Go CLI and stdio MCP — **Pure-Go MCP Code Mode (`agent-pilot mcp`) is the default** (2 sandboxed tools, 96.9% smaller schema, zero Node.js required; use `--mode classic` for 68 discrete tools).
 
 ---
 
@@ -34,39 +34,39 @@ Zero npm dependencies — detects `linux-x64` / `darwin-arm64` / `win32-x64`, ve
 | 🍎 **macOS (`darwin-arm64`)** | `~/.agent-pilot/bin/agent-pilot` | `~/.agent-pilot/extensions` | `launchd` (`~/Library/LaunchAgents/com.agentpilot.bridge.plist`, logs `~/Library/Logs/agent-pilot.{log,err}`) | `~/.agents/skills/agent-pilot` |
 | 🪟 **Windows (`win32-x64`)** | `%USERPROFILE%\.agent-pilot\bin\agent-pilot.exe` | `%USERPROFILE%\.agent-pilot\extensions` | Task Scheduler (`AgentPilotBridge`) | `%USERPROFILE%\.agents\skills\agent-pilot` |
 
-> **Notes:** User data dirs (`inbox/`, `artifacts/`) inside `~/.agent-pilot` are preserved on upgrade. `PATH` registration is idempotent (`.bashrc`, `.zshrc`, `.profile`, `fish`, and Windows User `PATH`). Supports `--dry-run`, `--dir <path>`, `--bin-dir <path>`, `--no-path`, `--no-service`, and `--no-skill`.
+> **Notes:** User data dirs (`inbox/`, `artifacts/`) inside `~/.agent-pilot` are preserved on upgrade. `PATH` registration is idempotent (`.bashrc`, `.zshrc`, `.profile`, `fish`, and Windows User `PATH`). Single-IDE MCP-only users can pass `--no-service` because `agent-pilot mcp` auto-starts an embedded bridge when port `58765` is free. Supports `--dry-run`, `--dir <path>`, `--bin-dir <path>`, `--no-path`, `--no-service`, and `--no-skill`.
 
-### 🤖 1-Prompt Auto-Install via AI Agent (MCP Code Mode — Recommended)
+### 🤖 1-Prompt Auto-Install via AI Agent (MCP Code Mode — Default)
 
 Copy the prompt matching your OS into any multilingual AI coding agent (**Google Antigravity**, **Claude Code**, **Cursor**, **Windsurf**, **Codex**):
 
 **🐧 Linux / Ubuntu (`linux-x64`):**
 ```text
-Install Agent Pilot on Linux/Ubuntu and configure MCP Code Mode (`--mode code`):
-1. Run `npx -y github:ducconit/agent-pilot install` (if `npx` is unavailable, download `agent-pilot-*-linux.zip` from https://github.com/ducconit/agent-pilot/releases/latest, extract to a temp dir, and run `./install.sh` without sudo unless required).
-2. Verify `~/.agent-pilot/bin/agent-pilot --version`, `~/.agent-pilot/bin/agent-pilot service status`, and `curl -sS http://127.0.0.1:58765/health`.
-3. Configure my MCP client (`mcpServers["agent-pilot"]`) with `"command": "<absolute path to ~/.agent-pilot/bin/agent-pilot>"`, `"args": ["mcp", "--mode", "code"]`, `"env": { "AGENT_PILOT_PORT": "58765" }`.
-4. Verify over stdio that `agent-pilot mcp --mode code` advertises exactly `pilot_search` and `pilot_execute`.
+Install Agent Pilot on Linux/Ubuntu and configure MCP (Code Mode is default):
+1. Run `npx -y github:ducconit/agent-pilot install` (add `--no-service` if I only use a single MCP IDE; if `npx` is unavailable, download `agent-pilot-*-linux.zip` from https://github.com/ducconit/agent-pilot/releases/latest, extract to a temp dir, and run `./install.sh` without sudo unless required).
+2. Verify `~/.agent-pilot/bin/agent-pilot --version`, `~/.agent-pilot/bin/agent-pilot service status` (if service installed), and `curl -sS http://127.0.0.1:58765/health`.
+3. Configure my MCP client (`mcpServers["agent-pilot"]`) with `"command": "<absolute path to ~/.agent-pilot/bin/agent-pilot>"`, `"args": ["mcp"]`, `"env": { "AGENT_PILOT_PORT": "58765" }`.
+4. Verify over stdio that `agent-pilot mcp` advertises exactly `pilot_search` and `pilot_execute`.
 5. Print the exact unpacked extension path (`~/.agent-pilot/extensions`) so I can load it in `chrome://extensions`.
 ```
 
 **🍎 macOS (Apple Silicon `darwin-arm64`):**
 ```text
-Install Agent Pilot on macOS and configure MCP Code Mode (`--mode code`):
-1. Run `npx -y github:ducconit/agent-pilot install` (it automatically strips Gatekeeper quarantine and adds `~/.agent-pilot/bin` to PATH). If `npx` is unavailable, download `agent-pilot-*-macos.zip` from https://github.com/ducconit/agent-pilot/releases/latest, extract to a temp dir, run `xattr -dr com.apple.quarantine` on it, and run `./install.sh`.
-2. Verify `~/.agent-pilot/bin/agent-pilot --version`, `~/.agent-pilot/bin/agent-pilot service status`, and `curl -sS http://127.0.0.1:58765/health`.
-3. Configure my MCP client (`mcpServers["agent-pilot"]`) with `"command": "<absolute path to ~/.agent-pilot/bin/agent-pilot>"`, `"args": ["mcp", "--mode", "code"]`, and `"env": { "AGENT_PILOT_PORT": "58765" }`.
-4. Verify over stdio that `agent-pilot mcp --mode code` advertises exactly `pilot_search` and `pilot_execute`.
+Install Agent Pilot on macOS and configure MCP (Code Mode is default):
+1. Run `npx -y github:ducconit/agent-pilot install` (it automatically strips Gatekeeper quarantine and adds `~/.agent-pilot/bin` to PATH; add `--no-service` if I only use a single MCP IDE). If `npx` is unavailable, download `agent-pilot-*-macos.zip` from https://github.com/ducconit/agent-pilot/releases/latest, extract to a temp dir, run `xattr -dr com.apple.quarantine` on it, and run `./install.sh`.
+2. Verify `~/.agent-pilot/bin/agent-pilot --version`, `~/.agent-pilot/bin/agent-pilot service status` (if service installed), and `curl -sS http://127.0.0.1:58765/health`.
+3. Configure my MCP client (`mcpServers["agent-pilot"]`) with `"command": "<absolute path to ~/.agent-pilot/bin/agent-pilot>"`, `"args": ["mcp"]`, and `"env": { "AGENT_PILOT_PORT": "58765" }`.
+4. Verify over stdio that `agent-pilot mcp` advertises exactly `pilot_search` and `pilot_execute`.
 5. Print the exact unpacked extension path (`~/.agent-pilot/extensions`) so I can load it in `chrome://extensions`.
 ```
 
 **🪟 Windows (`win32-x64`, PowerShell):**
 ```text
-Install Agent Pilot on Windows (PowerShell) and configure MCP Code Mode (`--mode code`):
-1. Run `npx -y github:ducconit/agent-pilot install` (if `npx` is unavailable, download `agent-pilot-*-windows.zip` from https://github.com/ducconit/agent-pilot/releases/latest, extract to a temp dir, and run `powershell -ExecutionPolicy Bypass -File .\install.ps1`).
-2. Verify `& "$env:USERPROFILE\.agent-pilot\bin\agent-pilot.exe" --version`, `& "$env:USERPROFILE\.agent-pilot\bin\agent-pilot.exe" service status`, and `Invoke-RestMethod http://127.0.0.1:58765/health`.
-3. Configure my MCP client (`mcpServers["agent-pilot"]`) with `"command": "<escaped absolute path to %USERPROFILE%\\.agent-pilot\\bin\\agent-pilot.exe>"`, `"args": ["mcp", "--mode", "code"]`, and `"env": { "AGENT_PILOT_PORT": "58765" }`.
-4. Verify over stdio that `agent-pilot.exe mcp --mode code` advertises exactly `pilot_search` and `pilot_execute`.
+Install Agent Pilot on Windows (PowerShell) and configure MCP (Code Mode is default):
+1. Run `npx -y github:ducconit/agent-pilot install` (add `--no-service` if I only use a single MCP IDE; if `npx` is unavailable, download `agent-pilot-*-windows.zip` from https://github.com/ducconit/agent-pilot/releases/latest, extract to a temp dir, and run `powershell -ExecutionPolicy Bypass -File .\install.ps1`).
+2. Verify `& "$env:USERPROFILE\.agent-pilot\bin\agent-pilot.exe" --version`, `& "$env:USERPROFILE\.agent-pilot\bin\agent-pilot.exe" service status` (if service installed), and `Invoke-RestMethod http://127.0.0.1:58765/health`.
+3. Configure my MCP client (`mcpServers["agent-pilot"]`) with `"command": "<escaped absolute path to %USERPROFILE%\\.agent-pilot\\bin\\agent-pilot.exe>"`, `"args": ["mcp"]`, and `"env": { "AGENT_PILOT_PORT": "58765" }`.
+4. Verify over stdio that `agent-pilot.exe mcp` advertises exactly `pilot_search` and `pilot_execute`.
 5. Print the exact unpacked extension path (`%USERPROFILE%\.agent-pilot\extensions`) so I can load it in `chrome://extensions`.
 ```
 
@@ -281,12 +281,12 @@ Add to your AI agent configuration (Antigravity, Claude Desktop, Cursor):
   "mcpServers": {
     "agent-pilot": {
       "command": "agent-pilot",
-      "args": ["mcp", "--mode", "code"]
+      "args": ["mcp"]
     }
   }
 }
 ```
-*(Recommended: **MCP Code Mode** `--mode code` exposes 2 Pure-Go sandboxed tools with a 96.9% smaller schema. Omit `"--mode", "code"` only if you need Classic 68-tool mode.)*
+*(**MCP Code Mode** is the default — exposes 2 Pure-Go sandboxed tools with a 96.9% smaller schema. Pass `"args": ["mcp", "--mode", "classic"]` or `AGENT_PILOT_MCP_MODE=classic` only if you need Classic 68-tool mode.)*
 
 ### 4.4. CLI Automation Commands
 
@@ -613,24 +613,24 @@ Once installed, the agent automatically learns how to run compact CLI commands (
 ### Mode B: Model Context Protocol (MCP) Server
 For MCP-enabled IDEs and desktop clients, Agent Pilot includes a built-in stdio MCP server with two modes (both share the same bridge and require zero Node.js):
 
-1. **Code Mode — Recommended (`--mode code` or `AGENT_PILOT_MCP_MODE=code`, 2 tools: `pilot_search`, `pilot_execute`):** runs sandboxed JavaScript inside an embedded Pure-Go `grafana/sobek` runtime. Cuts `tools/list` schema size by **96.9%** (`67,620 B` → `2,077 B`) and lets agents execute loops, conditionals, filtering, and `try/catch` / `finally` tab cleanup in a single tool call. Supports both sync (`pilot.openTab(...)`) and `await` syntax; see `skills/agent-pilot/examples/codemode-examples.js` for 6 ready-to-use patterns.
-2. **Classic Mode (default fallback, 68 discrete `browser_*` tools):** use only when step-by-step exploratory browsing or granular per-tool approval UIs are required.
+1. **Code Mode — Default (`agent-pilot mcp`, 2 tools: `pilot_search`, `pilot_execute`):** runs sandboxed JavaScript inside an embedded Pure-Go `grafana/sobek` runtime. Cuts `tools/list` schema size by **96.9%** (`67,620 B` → `2,077 B`) and lets agents execute loops, conditionals, filtering, and `try/catch` / `finally` tab cleanup in a single tool call. Supports both sync (`pilot.openTab(...)`) and `await` syntax; see `skills/agent-pilot/examples/codemode-examples.js` for 6 ready-to-use patterns.
+2. **Classic Mode (opt-in via `--mode classic` or `AGENT_PILOT_MCP_MODE=classic`, 68 discrete `browser_*` tools):** use only when step-by-step exploratory browsing or granular per-tool approval UIs are required.
 
 ```json
 {
   "mcpServers": {
     "agent-pilot": {
       "command": "agent-pilot",
-      "args": ["mcp", "--mode", "code"]
+      "args": ["mcp"]
     }
   }
 }
 ```
-*(Omit `"--mode", "code"` for Classic Mode with all 68 tools. Sandbox guardrails enforce `256 KiB` script cap, `timeoutMs` default `60000` (max `300000`), `maxCalls` default `150` (max `500`), bounded logs/output, `unclosedTabIds` + `failedCall` error context, and `bridge.SanitizeData` redaction.)*
+*(Code Mode is the default since `v1.6.0`; pass `"args": ["mcp", "--mode", "classic"]` for Classic Mode with all 68 tools. Sandbox guardrails enforce `256 KiB` script cap, `timeoutMs` default `60000` (max `300000`), `maxCalls` default `150` (max `500`), bounded logs/output, `unclosedTabIds` + `failedCall` error context, and `bridge.SanitizeData` redaction.)*
 
 | AI Agent / Tool | Supported Modes | Configuration File / Command |
 | :--- | :--- | :--- |
-| **Claude Code** | Skills + CLI, MCP | `npx skills add ...` or `claude mcp add agent-pilot -- agent-pilot mcp --mode code` |
+| **Claude Code** | Skills + CLI, MCP | `npx skills add ...` or `claude mcp add agent-pilot -- agent-pilot mcp` |
 | **Cursor** | Skills + CLI, MCP | `.cursor/mcp.json` or `~/.cursor/mcp.json` |
 | **Windsurf** | Skills + CLI, MCP | `~/.codeium/windsurf/mcp_config.json` |
 | **Google Antigravity** | Skills + CLI, MCP | `~/.gemini/config/mcp_config.json` or `skills/` |
@@ -756,11 +756,12 @@ Add the following configuration to your Antigravity MCP settings (`~/.gemini/con
   "mcpServers": {
     "agent-pilot": {
       "command": "agent-pilot",
-      "args": ["mcp", "--mode", "code"]
+      "args": ["mcp"]
     }
   }
 }
 ```
+*(Pure-Go Code Mode is the default; add `"--mode", "classic"` only if you need all 68 discrete `browser_*` tools. Single-IDE MCP-only users do not need a background daemon — `agent-pilot mcp` auto-starts an Embedded Bridge on port `58765` when the port is free.)*
 
 ### 4.3. Key MCP Tools Provided to AI Agents (68 Tools):
 1. `browser_open_tab(url, active)`: Opens a new tab (defaults to background to preserve developer focus; groups into `🤖 Agent Pilot`).
@@ -993,7 +994,7 @@ Each official release of **Agent Pilot** is packaged specifically for target pla
 
 ---
 
-## 🤖 1-Prompt Auto-Install via AI Agent (MCP Code Mode — Recommended)
+## 🤖 1-Prompt Auto-Install via AI Agent (MCP Code Mode — Default)
 
 Or run the zero-dependency cross-platform CLI installer directly from GitHub:
 
@@ -1007,37 +1008,37 @@ npx -y github:ducconit/agent-pilot install
 | 🍎 **macOS (`darwin-arm64`)** | `~/.agent-pilot/bin/agent-pilot` | `~/.agent-pilot/extensions` | `launchd` (`~/Library/LaunchAgents/com.agentpilot.bridge.plist`, logs `~/Library/Logs/agent-pilot.{log,err}`) | `~/.agents/skills/agent-pilot` |
 | 🪟 **Windows (`win32-x64`)** | `%USERPROFILE%\.agent-pilot\bin\agent-pilot.exe` | `%USERPROFILE%\.agent-pilot\extensions` | Task Scheduler (`AgentPilotBridge`) | `%USERPROFILE%\.agents\skills\agent-pilot` |
 
-> **Notes:** User data dirs (`inbox/`, `artifacts/`) inside `~/.agent-pilot` are preserved on upgrade. `PATH` registration is idempotent (`.bashrc`, `.zshrc`, `.profile`, `fish`, and Windows User `PATH`). Supports `--dry-run`, `--dir <path>`, `--bin-dir <path>`, `--no-path`, `--no-service`, and `--no-skill`.
+> **Notes:** User data dirs (`inbox/`, `artifacts/`) inside `~/.agent-pilot` are preserved on upgrade. `PATH` registration is idempotent (`.bashrc`, `.zshrc`, `.profile`, `fish`, and Windows User `PATH`). Single-IDE MCP-only users can pass `--no-service` because `agent-pilot mcp` auto-starts an embedded bridge when port `58765` is free. Supports `--dry-run`, `--dir <path>`, `--bin-dir <path>`, `--no-path`, `--no-service`, and `--no-skill`.
 
 Paste the prompt for your OS into any multilingual AI coding agent (**Google Antigravity**, **Claude Code**, **Cursor**, **Windsurf**, **Codex**):
 
 **🐧 Linux / Ubuntu (`linux-x64`):**
 ```text
-Install Agent Pilot on Linux/Ubuntu and configure MCP Code Mode (`--mode code`):
-1. Run `npx -y github:ducconit/agent-pilot install` (if `npx` is unavailable, download `agent-pilot-*-linux.zip` from https://github.com/ducconit/agent-pilot/releases/latest, extract to a temp dir, and run `./install.sh` without sudo unless required).
-2. Verify `~/.agent-pilot/bin/agent-pilot --version`, `~/.agent-pilot/bin/agent-pilot service status`, and `curl -sS http://127.0.0.1:58765/health`.
-3. Configure my MCP client (`mcpServers["agent-pilot"]`) with `"command": "<absolute path to ~/.agent-pilot/bin/agent-pilot>"`, `"args": ["mcp", "--mode", "code"]`, `"env": { "AGENT_PILOT_PORT": "58765" }`.
-4. Verify over stdio that `agent-pilot mcp --mode code` advertises exactly `pilot_search` and `pilot_execute`.
+Install Agent Pilot on Linux/Ubuntu and configure MCP (Code Mode is default):
+1. Run `npx -y github:ducconit/agent-pilot install` (add `--no-service` if I only use a single MCP IDE; if `npx` is unavailable, download `agent-pilot-*-linux.zip` from https://github.com/ducconit/agent-pilot/releases/latest, extract to a temp dir, and run `./install.sh` without sudo unless required).
+2. Verify `~/.agent-pilot/bin/agent-pilot --version`, `~/.agent-pilot/bin/agent-pilot service status` (if service installed), and `curl -sS http://127.0.0.1:58765/health`.
+3. Configure my MCP client (`mcpServers["agent-pilot"]`) with `"command": "<absolute path to ~/.agent-pilot/bin/agent-pilot>"`, `"args": ["mcp"]`, `"env": { "AGENT_PILOT_PORT": "58765" }`.
+4. Verify over stdio that `agent-pilot mcp` advertises exactly `pilot_search` and `pilot_execute`.
 5. Print the exact unpacked extension path (`~/.agent-pilot/extensions`) so I can load it in `chrome://extensions`.
 ```
 
 **🍎 macOS (Apple Silicon `darwin-arm64`):**
 ```text
-Install Agent Pilot on macOS and configure MCP Code Mode (`--mode code`):
-1. Run `npx -y github:ducconit/agent-pilot install` (it automatically strips Gatekeeper quarantine and adds `~/.agent-pilot/bin` to PATH). If `npx` is unavailable, download `agent-pilot-*-macos.zip` from https://github.com/ducconit/agent-pilot/releases/latest, extract to a temp dir, run `xattr -dr com.apple.quarantine` on it, and run `./install.sh`.
-2. Verify `~/.agent-pilot/bin/agent-pilot --version`, `~/.agent-pilot/bin/agent-pilot service status`, and `curl -sS http://127.0.0.1:58765/health`.
-3. Configure my MCP client (`mcpServers["agent-pilot"]`) with `"command": "<absolute path to ~/.agent-pilot/bin/agent-pilot>"`, `"args": ["mcp", "--mode", "code"]`, and `"env": { "AGENT_PILOT_PORT": "58765" }`.
-4. Verify over stdio that `agent-pilot mcp --mode code` advertises exactly `pilot_search` and `pilot_execute`.
+Install Agent Pilot on macOS and configure MCP (Code Mode is default):
+1. Run `npx -y github:ducconit/agent-pilot install` (it automatically strips Gatekeeper quarantine and adds `~/.agent-pilot/bin` to PATH; add `--no-service` if I only use a single MCP IDE). If `npx` is unavailable, download `agent-pilot-*-macos.zip` from https://github.com/ducconit/agent-pilot/releases/latest, extract to a temp dir, run `xattr -dr com.apple.quarantine` on it, and run `./install.sh`.
+2. Verify `~/.agent-pilot/bin/agent-pilot --version`, `~/.agent-pilot/bin/agent-pilot service status` (if service installed), and `curl -sS http://127.0.0.1:58765/health`.
+3. Configure my MCP client (`mcpServers["agent-pilot"]`) with `"command": "<absolute path to ~/.agent-pilot/bin/agent-pilot>"`, `"args": ["mcp"]`, and `"env": { "AGENT_PILOT_PORT": "58765" }`.
+4. Verify over stdio that `agent-pilot mcp` advertises exactly `pilot_search` and `pilot_execute`.
 5. Print the exact unpacked extension path (`~/.agent-pilot/extensions`) so I can load it in `chrome://extensions`.
 ```
 
 **🪟 Windows (`win32-x64`, PowerShell):**
 ```text
-Install Agent Pilot on Windows (PowerShell) and configure MCP Code Mode (`--mode code`):
-1. Run `npx -y github:ducconit/agent-pilot install` (if `npx` is unavailable, download `agent-pilot-*-windows.zip` from https://github.com/ducconit/agent-pilot/releases/latest, extract to a temp dir, and run `powershell -ExecutionPolicy Bypass -File .\install.ps1`).
-2. Verify `& "$env:USERPROFILE\.agent-pilot\bin\agent-pilot.exe" --version`, `& "$env:USERPROFILE\.agent-pilot\bin\agent-pilot.exe" service status`, and `Invoke-RestMethod http://127.0.0.1:58765/health`.
-3. Configure my MCP client (`mcpServers["agent-pilot"]`) with `"command": "<escaped absolute path to %USERPROFILE%\\.agent-pilot\\bin\\agent-pilot.exe>"`, `"args": ["mcp", "--mode", "code"]`, and `"env": { "AGENT_PILOT_PORT": "58765" }`.
-4. Verify over stdio that `agent-pilot.exe mcp --mode code` advertises exactly `pilot_search` and `pilot_execute`.
+Install Agent Pilot on Windows (PowerShell) and configure MCP (Code Mode is default):
+1. Run `npx -y github:ducconit/agent-pilot install` (add `--no-service` if I only use a single MCP IDE; if `npx` is unavailable, download `agent-pilot-*-windows.zip` from https://github.com/ducconit/agent-pilot/releases/latest, extract to a temp dir, and run `powershell -ExecutionPolicy Bypass -File .\install.ps1`).
+2. Verify `& "$env:USERPROFILE\.agent-pilot\bin\agent-pilot.exe" --version`, `& "$env:USERPROFILE\.agent-pilot\bin\agent-pilot.exe" service status` (if service installed), and `Invoke-RestMethod http://127.0.0.1:58765/health`.
+3. Configure my MCP client (`mcpServers["agent-pilot"]`) with `"command": "<escaped absolute path to %USERPROFILE%\\.agent-pilot\\bin\\agent-pilot.exe>"`, `"args": ["mcp"]`, and `"env": { "AGENT_PILOT_PORT": "58765" }`.
+4. Verify over stdio that `agent-pilot.exe mcp` advertises exactly `pilot_search` and `pilot_execute`.
 5. Print the exact unpacked extension path (`%USERPROFILE%\.agent-pilot\extensions`) so I can load it in `chrome://extensions`.
 ```
 
@@ -1048,7 +1049,7 @@ Install Agent Pilot on Windows (PowerShell) and configure MCP Code Mode (`--mode
 Running `npm run pack:bundle` produces standalone release `.zip` archives under `dist/bundles/`:
 
 ```text
-agent-pilot-v1.5.2-<os>/
+agent-pilot-v1.6.0-<os>/
 ├── extensions/            Chrome Extension (Manifest V3) — loaded unpacked in Chrome
 ├── install.sh / .ps1      1-step platform installer script
 ├── skills/agent-pilot/    Agent Skill + scripts/agent-pilot(.exe) native CLI/MCP
@@ -1077,7 +1078,7 @@ Apache-2.0 License · Maintained by **DNT** ([@ducconit](https://github.com/ducc
 Source: https://ducconit.github.io/agent-pilot/ARCHITECTURE.md
 
 # 🏛️ Agent Pilot System Architecture
-**Version**: v1.5.2<br/>
+**Version**: v1.6.0<br/>
 **Mission**: Provide a comprehensive, ultra-low latency, focus-preserving browser control interface for AI Coding Agents (Antigravity-First), featuring dual-engine DOM/CDP execution and rich visual feedback.<br/>
 **Maintainer**: DNT ([github.com/ducconit](https://github.com/ducconit))
 
@@ -1707,7 +1708,7 @@ interface AgentPilotBridge {
 
 ## 5. Model Context Protocol (MCP) Tool Catalog (68 Tools)
 
-Agent Pilot supports two MCP stdio server modes backed by the same 68-tool registry (`mcp/agent-pilot/`): **Code Mode (`agent-pilot mcp --mode code`, Recommended)** — exposes 2 Pure-Go sandboxed tools (`pilot_search`, `pilot_execute`) auto-derived from the registry with a 96.9% smaller `tools/list` schema — and **Classic Mode (`agent-pilot mcp`)** — exposes all 68 discrete `browser_*` tools directly:
+Agent Pilot supports two MCP stdio server modes backed by the same 68-tool registry (`mcp/agent-pilot/`): **Code Mode (`agent-pilot mcp`, Default)** — exposes 2 Pure-Go sandboxed tools (`pilot_search`, `pilot_execute`) auto-derived from the registry with a 96.9% smaller `tools/list` schema — and **Classic Mode (`agent-pilot mcp --mode classic`)** — exposes all 68 discrete `browser_*` tools directly:
 
 | Domain | Tools (Count) | Description |
 | :--- | :--- | :--- |
@@ -1785,13 +1786,13 @@ Videos and screenshots recorded during benchmark:
 
 ---
 
-## 🚀 Pure-Go MCP Code Mode (`--mode code`) Benchmarks
+## 🚀 Pure-Go MCP Code Mode (Default) Benchmarks
 
 ### 1. Schema & Multi-Agent Memory Footprint (Isolated Stdio)
 
-Measured against the built `agent-pilot` binary (`v1.4.0`, `github.com/grafana/sobek`, zero Node.js):
+Measured against the built `agent-pilot` binary (`github.com/grafana/sobek`, zero Node.js):
 
-| Metric | MCP Classic (`--mode classic`) | MCP Code Mode (`--mode code`) | Change |
+| Metric | MCP Classic (`--mode classic`) | MCP Code Mode (Default) | Change |
 | :--- | :---: | :---: | :---: |
 | Tools advertised in `tools/list` | 68 | 2 (`pilot_search`, `pilot_execute`) | -66 tools |
 | `tools/list` minified payload | 67,620 B (≈ 16,905 tok) | 2,077 B (≈ 519 tok) | **-96.9%** |
@@ -1817,12 +1818,12 @@ Measured across the same long-running multi-route QA session (CLI targeted local
 
 ## 💡 Recommendations for AI Agents
 
-1. **Use MCP Code Mode (`agent-pilot mcp --mode code`) — Recommended default for MCP & multi-step QA**:
+1. **Use MCP Code Mode (`agent-pilot mcp`) — Default for MCP & multi-step QA**:
    - Best when scanning multiple routes, paginating, filtering noisy DevTools/DOM payloads inside JS, running in MCP-only hosts without shell access, or reducing turn count on long context sessions.
    - Keep script return values compact (< 2 KB) and always close tabs in `finally`.
 2. **Use Standalone CLI (`agent-pilot`) when combining with shell workflows**:
    - Ideal for CI, DB/file seeding, pipes (`jq`), authenticated binary downloads (`agent-pilot download`), and quick 1–2 command checks.
-3. **Use Classic MCP (`agent-pilot mcp`) only for step-by-step exploration & granular approvals**:
+3. **Use Classic MCP (`agent-pilot mcp --mode classic`) only for step-by-step exploration & granular approvals**:
    - Best when each individual browser action must pass a separate host-side permission prompt.
 4. **Concurrency Rule**:
    - When running multiple concurrent agents, use per-agent tab groups (`--agent-name` / MCP `clientInfo.name`), explicit `--tab <id>`, and `--port <58765>` to avoid cross-agent tab collision.
@@ -1836,7 +1837,7 @@ Source: https://ducconit.github.io/agent-pilot/bundles/README.ubuntu.md
 Dedicated installation bundle for **Ubuntu / Debian / Linux (x86_64 / amd64)**, packaging the Chrome Extension, static MCP Server binary, and Agent Skill:
 
 ```text
-agent-pilot-v1.5.2-linux/
+agent-pilot-v1.6.0-linux/
 ├── extensions/            Chrome Extension (Manifest V3) — loaded unpacked in Chrome/Chromium
 ├── install.sh             1-step automated installation script for Ubuntu/Linux
 ├── skills/agent-pilot/    Agent Skill + scripts/agent-pilot native binary
@@ -1903,12 +1904,12 @@ Add to your AI agent MCP configuration (e.g. `~/.gemini/config/mcp_config.json`)
   "mcpServers": {
     "agent-pilot": {
       "command": "agent-pilot",
-      "args": ["mcp", "--mode", "code"]
+      "args": ["mcp"]
     }
   }
 }
 ```
-*(Recommended: **MCP Code Mode** `--mode code` exposes 2 Pure-Go sandboxed tools with a 96.9% smaller schema. Omit `"--mode", "code"` only if you need Classic 68-tool mode.)*
+*(**MCP Code Mode** is the default since `v1.6.0`: 2 Pure-Go sandboxed tools, 96.9% smaller schema. Add `"--mode", "classic"` only if you need Classic 68-tool mode.)*
 
 ---
 
@@ -1934,7 +1935,7 @@ Source: https://ducconit.github.io/agent-pilot/bundles/README.macos.md
 Dedicated installation bundle for **macOS (darwin-arm64 — Apple Silicon M1-M4)**, packaging the Chrome Extension, static MCP Server binary, and Agent Skill:
 
 ```text
-agent-pilot-v1.5.2-macos/
+agent-pilot-v1.6.0-macos/
 ├── extensions/            Chrome Extension (Manifest V3) — loaded unpacked in Chrome/Brave/Arc
 ├── install.sh             1-step automated installation script for macOS (clears Gatekeeper quarantine)
 ├── skills/agent-pilot/    Agent Skill + scripts/agent-pilot native binary
@@ -2007,12 +2008,12 @@ Add to your AI agent MCP configuration (e.g. `~/Library/Application Support/Clau
   "mcpServers": {
     "agent-pilot": {
       "command": "/Users/YOUR_USERNAME/.agent-pilot/bin/agent-pilot",
-      "args": ["mcp", "--mode", "code"]
+      "args": ["mcp"]
     }
   }
 }
 ```
-*(Recommended: **MCP Code Mode** `--mode code` exposes 2 Pure-Go sandboxed tools with a 96.9% smaller schema. Omit `"--mode", "code"` only if you need Classic 68-tool mode.)*
+*(**MCP Code Mode** is the default since `v1.6.0`: 2 Pure-Go sandboxed tools, 96.9% smaller schema. Add `"--mode", "classic"` only if you need Classic 68-tool mode.)*
 *(Replace `YOUR_USERNAME` with your macOS username, or run `which agent-pilot` to get the exact path)*.
 
 ---
@@ -2039,7 +2040,7 @@ Source: https://ducconit.github.io/agent-pilot/bundles/README.windows.md
 Dedicated installation bundle for **Windows 10 / Windows 11 (x86_64 / amd64)**, packaging the Chrome/Edge Extension, static MCP Server binary, and Agent Skill:
 
 ```text
-agent-pilot-v1.5.2-windows\
+agent-pilot-v1.6.0-windows\
 ├── extensions\            Chrome Extension (Manifest V3) — loaded unpacked in Chrome/Edge/Brave
 ├── install.ps1            1-step automated PowerShell installer for Windows
 ├── skills\agent-pilot\    Agent Skill + scripts\agent-pilot.exe native binary
@@ -2113,12 +2114,12 @@ Add to your AI agent MCP configuration (e.g. `%USERPROFILE%\.gemini\config\mcp_c
   "mcpServers": {
     "agent-pilot": {
       "command": "agent-pilot",
-      "args": ["mcp", "--mode", "code"]
+      "args": ["mcp"]
     }
   }
 }
 ```
-*(Recommended: **MCP Code Mode** `--mode code` exposes 2 Pure-Go sandboxed tools with a 96.9% smaller schema. Omit `"--mode", "code"` only if you need Classic 68-tool mode.)*
+*(**MCP Code Mode** is the default since `v1.6.0`: 2 Pure-Go sandboxed tools, 96.9% smaller schema. Add `"--mode", "classic"` only if you need Classic 68-tool mode.)*
 
 ---
 
@@ -2596,12 +2597,12 @@ In your MCP configuration file (`claude_desktop_config.json`, `~/.gemini/antigra
   "mcpServers": {
     "agent-pilot": {
       "command": "/Users/YOUR_USERNAME/.agent-pilot/bin/agent-pilot",
-      "args": ["mcp", "--mode", "code"]
+      "args": ["mcp"]
     }
   }
 }
 ```
-*(Recommended: **MCP Code Mode** `--mode code`; omit `"--mode", "code"` only for Classic 68-tool mode.)*
+*(Pure-Go **MCP Code Mode** is the default since `v1.6.0`; add `"--mode", "classic"` only for Classic 68-tool mode.)*
 
 ---
 
@@ -2688,7 +2689,7 @@ Windows file paths use backslashes (`\`). In JSON configuration files, unescaped
 Double every backslash in your JSON paths:
 ```json
 {
-  "command": "C:\\Users\\Username\\.local\\bin\\agent-pilot.exe"
+  "command": "C:\\Users\\Username\\.agent-pilot\\bin\\agent-pilot.exe"
 }
 ```
 Or use forward slashes, which Windows handles correctly:

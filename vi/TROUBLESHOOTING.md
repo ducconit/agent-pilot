@@ -148,12 +148,12 @@ Trong tệp cấu hình MCP (`claude_desktop_config.json`, `~/.gemini/antigravit
   "mcpServers": {
     "agent-pilot": {
       "command": "/Users/TEN_NGUOI_DUNG/.agent-pilot/bin/agent-pilot",
-      "args": ["mcp", "--mode", "code"]
+      "args": ["mcp"]
     }
   }
 }
 ```
-*(Khuyến nghị: **MCP Code Mode** `--mode code`; chỉ bỏ `"--mode", "code"` nếu cần Classic 68 tool.)*
+*(Pure-Go **MCP Code Mode** là mặc định từ `v1.6.0`; chỉ thêm `"--mode", "classic"` nếu cần Classic 68 tool.)*
 
 ---
 
@@ -240,7 +240,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 Nhân đôi dấu gạch chéo ngược trong file cấu hình JSON:
 ```json
 {
-  "command": "C:\\Users\\Username\\.local\\bin\\agent-pilot.exe"
+  "command": "C:\\Users\\Username\\.agent-pilot\\bin\\agent-pilot.exe"
 }
 ```
 Hoặc dùng dấu gạch chéo xuôi (`/`), Windows hỗ trợ hoàn toàn bình thường:

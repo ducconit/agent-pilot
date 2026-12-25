@@ -1,17 +1,18 @@
 # Agent Pilot
 
-> Local browser automation bridge (v1.5.2) for AI agents over a single shared port (58765). Supports Skills + standalone Go CLI and stdio MCP — **Pure-Go MCP Code Mode (`agent-pilot mcp --mode code`) is recommended** (2 sandboxed tools, 96.9% smaller schema, zero Node.js required).
+> Local browser automation bridge (v1.6.0) for AI agents over a single shared port (58765). Supports Skills + standalone Go CLI and stdio MCP — **Pure-Go MCP Code Mode (`agent-pilot mcp`) is the default** (2 sandboxed tools, 96.9% smaller schema, zero Node.js required; use `--mode classic` for 68 discrete tools).
 
 Key facts for AI agents:
-- Recommended MCP setup: `"command": "agent-pilot", "args": ["mcp", "--mode", "code"]` (or `AGENT_PILOT_MCP_MODE=code`).
+- Default MCP setup (Code Mode): `"command": "agent-pilot", "args": ["mcp"]` (use `"--mode", "classic"` or `AGENT_PILOT_MCP_MODE=classic` only for 68 discrete tools).
 - Code Mode exposes `pilot_search` and `pilot_execute` inside a Pure-Go Sobek JS sandbox (`timeoutMs` default `60000`, `maxCalls` default `150`, max `500`).
+- Single-IDE MCP users can skip the background service (`--no-service`) because `agent-pilot mcp` auto-starts an embedded bridge when port `58765` is free.
 - Multi-agent isolation uses per-agent Chrome Tab Groups (`🤖 <AgentName>`) and `tabOwners` persistence.
 - Repository: https://github.com/ducconit/agent-pilot | Releases: https://github.com/ducconit/agent-pilot/releases
 
 ## Getting Started & Setup
 
 - [Usage Guide & Installation](https://ducconit.github.io/agent-pilot/USAGE_GUIDE.md): 1-prompt AI agent auto-install (Linux, macOS, Windows), CLI & MCP Code Mode walkthrough.
-- [AI Agent Integration (Skills, CLI & MCP)](https://ducconit.github.io/agent-pilot/ANTIGRAVITY_INTEGRATION.md): Recommended MCP Code Mode (`--mode code`), Classic Mode, and multi-agent configuration.
+- [AI Agent Integration (Skills, CLI & MCP)](https://ducconit.github.io/agent-pilot/ANTIGRAVITY_INTEGRATION.md): Default Pure-Go MCP Code Mode (`agent-pilot mcp`), opt-in Classic Mode (`--mode classic`), and multi-agent configuration.
 - [Prompt Recipes](https://ducconit.github.io/agent-pilot/PROMPT_RECIPES.md): Ready-to-use natural language prompts for QA, screenshots, debugging, and automation.
 - [OS Release Bundles](https://ducconit.github.io/agent-pilot/BUNDLE_README.md): Platform-specific release archives with static Go binaries and 1-step installers.
 

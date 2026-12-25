@@ -3,7 +3,7 @@
 Dedicated installation bundle for **macOS (darwin-arm64 — Apple Silicon M1-M4)**, packaging the Chrome Extension, static MCP Server binary, and Agent Skill:
 
 ```text
-agent-pilot-v1.5.2-macos/
+agent-pilot-v1.6.0-macos/
 ├── extensions/            Chrome Extension (Manifest V3) — loaded unpacked in Chrome/Brave/Arc
 ├── install.sh             1-step automated installation script for macOS (clears Gatekeeper quarantine)
 ├── skills/agent-pilot/    Agent Skill + scripts/agent-pilot native binary
@@ -76,12 +76,12 @@ Add to your AI agent MCP configuration (e.g. `~/Library/Application Support/Clau
   "mcpServers": {
     "agent-pilot": {
       "command": "/Users/YOUR_USERNAME/.agent-pilot/bin/agent-pilot",
-      "args": ["mcp", "--mode", "code"]
+      "args": ["mcp"]
     }
   }
 }
 ```
-*(Recommended: **MCP Code Mode** `--mode code` exposes 2 Pure-Go sandboxed tools with a 96.9% smaller schema. Omit `"--mode", "code"` only if you need Classic 68-tool mode.)*
+*(**MCP Code Mode** is the default since `v1.6.0`: 2 Pure-Go sandboxed tools, 96.9% smaller schema. Add `"--mode", "classic"` only if you need Classic 68-tool mode.)*
 *(Replace `YOUR_USERNAME` with your macOS username, or run `which agent-pilot` to get the exact path)*.
 
 ---

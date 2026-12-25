@@ -3,7 +3,7 @@
 Gói cài đặt chuyên biệt dành cho **Ubuntu / Debian / Linux (x86_64 / amd64)**, tích hợp sẵn Chrome Extension, MCP Server tĩnh và Agent Skill:
 
 ```text
-agent-pilot-v1.5.2-linux/
+agent-pilot-v1.6.0-linux/
 ├── extensions/            Chrome Extension (Manifest V3) — nạp trực tiếp vào Chrome/Chromium
 ├── install.sh             Script cài đặt tự động 1 lệnh cho Ubuntu/Linux
 ├── skills/agent-pilot/    Agent Skill + scripts/agent-pilot native binary
@@ -89,12 +89,12 @@ Thêm cấu hình dưới đây vào tệp cấu hình MCP của AI Agent bạn 
   "mcpServers": {
     "agent-pilot": {
       "command": "/home/<ten_user_cua_ban>/.agent-pilot/bin/agent-pilot",
-      "args": ["mcp", "--mode", "code"]
+      "args": ["mcp"]
     }
   }
 }
 ```
-*(Khuyến nghị: **MCP Code Mode** `--mode code` chỉ expose 2 tool thuần Go trong sandbox, giảm 96.9% dung lượng schema. Chỉ bỏ `"--mode", "code"` nếu cần Classic 68 tool.)*
+*(**MCP Code Mode** là mặc định từ `v1.6.0`: 2 tool thuần Go trong sandbox, giảm 96.9% dung lượng schema. Chỉ thêm `"--mode", "classic"` nếu cần Classic 68 tool.)*
 
 ### Đường dẫn file cấu hình MCP trên Ubuntu / Linux:
 | AI Coding Agent | Đường dẫn file cấu hình trên Ubuntu / Linux |
