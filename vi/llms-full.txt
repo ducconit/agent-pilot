@@ -1,6 +1,6 @@
-# Agent Pilot (Tiếng Việt) — Full Documentation (v1.6.2)
+# Agent Pilot (Tiếng Việt) — Full Documentation (v1.6.3)
 
-> Cầu nối điều khiển trình duyệt cục bộ (v1.6.2) cho AI Agent trên một cổng chung (58765). Hỗ trợ Skills + Go CLI độc lập và stdio MCP — **Pure-Go MCP Code Mode (`agent-pilot mcp`) là mặc định** (2 tool trong sandbox, giảm 96.9% schema, không cần Node.js; dùng `--mode classic` nếu cần 68 tool rời).
+> Cầu nối điều khiển trình duyệt cục bộ (v1.6.3) cho AI Agent trên một cổng chung (58765). Hỗ trợ Skills + Go CLI độc lập và stdio MCP — **Pure-Go MCP Code Mode (`agent-pilot mcp`) là mặc định** (2 tool trong sandbox, giảm 96.9% schema, không cần Node.js; dùng `--mode classic` nếu cần 68 tool rời).
 
 ---
 
@@ -1485,7 +1485,7 @@ Các thao tác quản lý extension qua `browser_manage_extensions` hỗ trợ `
 {"tool":"browser_launch_pwa","arguments":{"manifestId":"https://example.test/manifest.webmanifest"}}
 ```
 
-Audit `navigation` tải lại trang; `snapshot` kiểm tra trạng thái hiện tại. Mặc định chạy accessibility, best practices và SEO; thêm `performance` vào `categories` nếu muốn. `device` chọn giả định đánh giá của Lighthouse; viewport và user agent hiện tại được giữ để audit đúng trạng thái đã cấu hình qua `browser_emulate`. Báo cáo lưu tại `~/.agent-pilot/artifacts/` trừ khi chỉ định đường dẫn. File đã tồn tại không bị ghi đè.
+Audit `navigation` tải lại trang; `snapshot` kiểm tra trạng thái hiện tại. Mặc định chạy accessibility, best practices và SEO; thêm `performance` vào `categories` nếu muốn. `device` chọn giả định đánh giá của Lighthouse; viewport và user agent hiện tại được giữ để audit đúng trạng thái đã cấu hình qua `browser_emulate`. Báo cáo lưu tại thư mục tạm của hệ điều hành (`<os.tmpdir()>/agent-pilot/artifacts/`, tự giải phóng khi khởi động lại máy) trừ khi chỉ định đường dẫn riêng để lưu lâu dài. File đã tồn tại không bị ghi đè.
 
 Quay video yêu cầu Chrome hiện hành có `Page.startScreenRecording`. Không có fallback yêu cầu cài FFmpeg.
 

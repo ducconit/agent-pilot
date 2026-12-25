@@ -52,7 +52,7 @@ Các thao tác quản lý extension qua `browser_manage_extensions` hỗ trợ `
 {"tool":"browser_launch_pwa","arguments":{"manifestId":"https://example.test/manifest.webmanifest"}}
 ```
 
-Audit `navigation` tải lại trang; `snapshot` kiểm tra trạng thái hiện tại. Mặc định chạy accessibility, best practices và SEO; thêm `performance` vào `categories` nếu muốn. `device` chọn giả định đánh giá của Lighthouse; viewport và user agent hiện tại được giữ để audit đúng trạng thái đã cấu hình qua `browser_emulate`. Báo cáo lưu tại `~/.agent-pilot/artifacts/` trừ khi chỉ định đường dẫn. File đã tồn tại không bị ghi đè.
+Audit `navigation` tải lại trang; `snapshot` kiểm tra trạng thái hiện tại. Mặc định chạy accessibility, best practices và SEO; thêm `performance` vào `categories` nếu muốn. `device` chọn giả định đánh giá của Lighthouse; viewport và user agent hiện tại được giữ để audit đúng trạng thái đã cấu hình qua `browser_emulate`. Báo cáo lưu tại thư mục tạm của hệ điều hành (`<os.tmpdir()>/agent-pilot/artifacts/`, tự giải phóng khi khởi động lại máy) trừ khi chỉ định đường dẫn riêng để lưu lâu dài. File đã tồn tại không bị ghi đè.
 
 Quay video yêu cầu Chrome hiện hành có `Page.startScreenRecording`. Không có fallback yêu cầu cài FFmpeg.
 

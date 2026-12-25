@@ -1,6 +1,6 @@
-# Agent Pilot — Full Documentation (v1.6.2)
+# Agent Pilot — Full Documentation (v1.6.3)
 
-> Local browser automation bridge (v1.6.2) for AI agents over a single shared port (58765). Supports Skills + standalone Go CLI and stdio MCP — **Pure-Go MCP Code Mode (`agent-pilot mcp`) is the default** (2 sandboxed tools, 96.9% smaller schema, zero Node.js required; use `--mode classic` for 68 discrete tools).
+> Local browser automation bridge (v1.6.3) for AI agents over a single shared port (58765). Supports Skills + standalone Go CLI and stdio MCP — **Pure-Go MCP Code Mode (`agent-pilot mcp`) is the default** (2 sandboxed tools, 96.9% smaller schema, zero Node.js required; use `--mode classic` for 68 discrete tools).
 
 ---
 
@@ -1474,6 +1474,8 @@ Extension management via `browser_manage_extensions` supports `list`, `setEnable
 {"tool":"browser_recorder_measure","arguments":{"tabId":123}}
 {"tool":"browser_analyze_heapsnapshot","arguments":{"action":"compare","baseFilePath":"/tmp/before.heapsnapshot","currentFilePath":"/tmp/after.heapsnapshot"}}
 ```
+
+> **Default artifact storage:** Omitting `path`, `filePath`, or `outputDirPath` saves screenshots, MP4 recordings, traces, Lighthouse reports, and heap snapshots to the OS temporary directory (`<os.tmpdir()>/agent-pilot/artifacts/`, reclaimed automatically on reboot so disk stays clean). Pass an explicit project or destination path only when you need to keep an artifact long-term (override the default root via `AGENT_PILOT_ARTIFACT_DIR`).
 
 ## Environment Emulation
 
