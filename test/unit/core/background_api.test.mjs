@@ -3048,6 +3048,8 @@ record(
   const specDefault = resolveAgentGroupSpec({});
   const specExplicitDefault = resolveAgentGroupSpec({ agentName: "default" });
   const specAutoMcp = resolveAgentGroupSpec({ agentId: "mcp_12345_67890" });
+  const specEphemeralMcp = resolveAgentGroupSpec({ agentId: "mcp_12345_67890:run_2" });
+  const specScopedMcp = resolveAgentGroupSpec({ agentId: "mcp_12345_67890:qa-ops" });
   const specCustomColor = resolveAgentGroupSpec({ agentName: "Cursor", agentColor: "purple" });
 
   const mockGroups54 = [];
@@ -3107,6 +3109,10 @@ record(
       specDefault.color === AGENT_GROUP_COLOR &&
       specExplicitDefault.title === AGENT_GROUP_TITLE &&
       specAutoMcp.title === AGENT_GROUP_TITLE &&
+      specEphemeralMcp.title === AGENT_GROUP_TITLE &&
+      specEphemeralMcp.isDefault === true &&
+      specScopedMcp.title === "🤖 qa-ops" &&
+      specScopedMcp.hasExplicitName === true &&
       specCustomColor.color === "purple" &&
       mockGroups54.length === 3 &&
       Boolean(grpClaude && grpCursor && grpDefault) &&

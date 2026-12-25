@@ -58,13 +58,13 @@ var mcpTools = []ToolInfo{
 	},
 	{
 		Name:        "browser_open_tab",
-		Description: "Open a browser tab in the background (reuses this agent session's existing open tab by default; pass newTab: true to open a separate parallel tab). Defaults to active: false so the user's current tab and typing are never interrupted.",
+		Description: "Open a browser tab in the background inside this agent's dedicated Chrome Tab Group ('🤖 <agentName>' or default '🤖 Agent Pilot'). Tab reuse is strictly scoped to that group across turns/sessions; if the user closed the tab or group, a fresh tab is automatically created in the same group. Pass newTab: true to open a separate parallel tab. Defaults to active: false so the user's current tab and typing are never interrupted.",
 		InputSchema: map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
 				"url":                map[string]interface{}{"type": "string", "description": "URL to load"},
 				"tabId":              map[string]interface{}{"type": "integer", "description": "Optional existing Agent Pilot tab ID to navigate and reuse instead of creating a new tab."},
-				"reuse":              map[string]interface{}{"type": "boolean", "description": "Reuse an existing open tab owned by this agent session instead of opening a new one (default: true when agentId is set)."},
+				"reuse":              map[string]interface{}{"type": "boolean", "description": "Reuse an existing idle tab inside this agent's Chrome Tab Group (default: true when agentId or agentName is set). Works across sessions and auto-recreates the tab if closed by the user."},
 				"newTab":             map[string]interface{}{"type": "boolean", "description": "Force opening a separate new tab instead of reusing this agent session's open tab (default: false)."},
 				"username":           map[string]interface{}{"type": "string", "description": "Optional HTTP Basic Auth username (automatically URL-encoded into the target URL)"},
 				"password":           map[string]interface{}{"type": "string", "description": "Optional HTTP Basic Auth password (automatically URL-encoded into the target URL, safe for special characters like && or #)"},
@@ -85,7 +85,7 @@ var mcpTools = []ToolInfo{
 	},
 	{
 		Name:        "browser_close_tab",
-		Description: "Close a tab belonging to the Agent Pilot tab group to free RAM after testing is complete.",
+		Description: "Close a tab belonging to the Agent Pilot tab group to free RAM. Keeping your agent group's primary tab open for reuse across turns/sessions is encouraged; close mainly extra parallel tabs (newTab: true) or when cleanup is explicitly requested.",
 		InputSchema: map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{

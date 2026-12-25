@@ -9,20 +9,20 @@ Two MCP server modes are supported:
 ### Code Mode workflow (default)
 
 1. Call `pilot_search({})` for the category index, or `pilot_search({ query: "network" })` / `pilot_search({ names: ["openTab", "snapshot"] })` for exact parameter docs.
-2. Run multi-step logic in `pilot_execute` and return only the filtered summary. Keep tabs in the background (do NOT pass `active: true` unless asked or measuring Web Vitals), reuse one tab across turns (`pilot.openTab({ url })` auto-reuses your session's open tab; use `pilot.navigate({ tabId, url })` for next routes; pass `newTab: true` only for parallel tabs), and close only when the entire task is complete:
+2. Run multi-step logic in `pilot_execute` and return only the filtered summary. **1 agent/subagent = 1 dedicated Chrome Tab Group** (`agentName` / `agentColor`): tab reuse is strictly scoped to that group across turns/sessions. Keep tabs in the background (do NOT pass `active: true` unless asked or measuring Web Vitals), leave your group's primary tab open so subsequent runs reuse it (if the user closes it, `pilot.openTab` recreates it automatically), and close only extra `newTab: true` tabs or isolated `contextId`s:
 
 ```js
-const tab = pilot.openTab({ url: "http://127.0.0.1:3000" }); // background, auto-reuses session tab
+const tab = pilot.openTab({ url: "http://127.0.0.1:3000", agentName: "QA-App" }); // background, auto-reuses group tab
 pilot.waitFor({ tabId: tab.id, networkIdle: true });
 const diag = pilot.getDevtoolsData({ tabId: tab.id, errorsOnly: true, includePreserved: false });
-return { tabId: tab.id, consoleErrors: diag.consoleErrors?.length || 0, failedRequests: diag.failedRequests?.length || 0 };
-// When the entire multi-turn task is finished: pilot.closeTab({ tabId: tab.id });
+return { tabId: tab.id, reused: Boolean(tab.reused), consoleErrors: diag.consoleErrors?.length || 0, failedRequests: diag.failedRequests?.length || 0 };
+// Leave the group's primary tab open for reuse; close only extra newTab:true tabs or isolated contexts.
 ```
 
 Guardrails enforced automatically: script size cap (`256 KiB`), hard timeout (`timeoutMs`, default `60000`, max `300000`), tool-call quota (`maxCalls`, default `150`, max `500`), log/output caps, `unclosedTabIds` + `failedCall` reporting on failure, and bridge secret redaction.
 
-Practical Code Mode rules (see [codemode-examples.js](../examples/codemode-examples.js) for 7 full patterns covering multi-route sweeps, Basic Auth + `fetch`, conditional snapshots, responsive viewports, `pilot.call`, Playwright export, and parallel multi-agent workers):
-- **Parallel / multi-agent pattern:** Pass a distinct `agentName` (and optional `agentColor`) on `pilot_execute` or `pilot.openTab` so each worker gets its own Chrome Tab Group and isolated tab-reuse scope without colliding with sibling agents. For heavy parallel QA/RBAC (different logins or concurrent visual captures), prefer `pilot.createContext({ name, headless: true })` per worker (and always close it in `finally`).
+Practical Code Mode rules (see [codemode-examples.js](../examples/codemode-examples.js) for 8 full patterns covering multi-route sweeps, Basic Auth + `fetch`, conditional snapshots, responsive viewports, `pilot.call`, Playwright export, isolated headless contexts, and parallel subagent tab groups):
+- **Parallel / multi-agent pattern:** Pass a distinct `agentName` (and optional `agentColor`) on `pilot_execute` or `pilot.openTab` so each worker owns its dedicated Chrome Tab Group and reuses tabs strictly inside that group without colliding with sibling agents. For heavy parallel QA/RBAC (different logins or concurrent visual captures), prefer `pilot.createContext({ name, headless: true })` per worker (and always close it in `finally`).
 - `pilot.*` calls are synchronous and return plain values, not Promises — wrap failures in `try/catch` (do not call `.catch()` or `.then()`).
 - Keep `return` compact (`< 2 KB`): slice `innerText` / error bodies inside JS and return counts, statuses, and screenshot file paths rather than raw page dumps. On >512 KB overflow, inspect `largestFields` in the error envelope to trim the exact offending key.
 - After opening a page with HTTP Basic Auth (`openTab({ url, username, password })`), call `pilot.navigate({ tabId, url })` to the credential-free URL before running relative `fetch('/...')` inside `pilot.evaluate` (Chrome rejects relative `fetch` while `location.href` still contains embedded credentials).
@@ -144,7 +144,7 @@ Use `reload` for an unpacked extension update. Do not implement reload as `setEn
 - MCP captures `clientInfo.name` during `initialize` to automatically name and color-code the session's tab group; pass `agentName` / `agentColor` on `browser_open_tab` or `browser_run_actions` to override it. `browser_list_tabs` reports `groupTitle` and `groupColor` per tab.
 - Tab ownership (`tabOwners`) is persisted in `chrome.storage.session` across service worker restarts so anonymous callers cannot hijack or bulk-close another agent's tabs.
 - Context tabs for isolated sessions use negative IDs; do not confuse context isolation with tab-group isolation.
-- Never close another agent's tab. Close tabs created by the current workflow with `browser_close_tab` or the final batch `close` action.
+- Never close another agent's tab. Keep your own group's primary tab open for reuse across turns/sessions (if the user closes it, `browser_open_tab` recreates it in the same group); close mainly extra parallel tabs (`newTab: true`), isolated contexts (`browser_close_context`), or when cleanup is explicitly requested.
 - For independent login state, create a browser context and pass its `contextId`; use a fresh snapshot after navigation.
 
 ## Setup and schema refresh

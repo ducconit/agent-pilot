@@ -79,16 +79,41 @@ export function resolveAgentGroupColor(groupTitle, preferredColor = "") {
 }
 
 /**
+ * Parse an auto-generated MCP session agentId (`mcp_<pid>_<ts>[:<suffix>]`).
+ * Returns null for non-MCP IDs (e.g. CLI `agent:<name>` or custom IDs).
+ */
+export function parseMcpAgentId(agentId) {
+  if (typeof agentId !== "string") return null;
+  const trimmed = agentId.trim();
+  const match = trimmed.match(/^(mcp_\d+_\d+)(?::(.+))?$/i);
+  if (!match) return null;
+  const suffix = (match[2] || "").trim();
+  return {
+    base: match[1],
+    suffix,
+    isEphemeralRun: /^run_\d+$/i.test(suffix)
+  };
+}
+
+/**
  * Derive { title, color, isDefault, hasExplicitName } from command/tab options.
- * Unnamed or auto-generated MCP session IDs fall back to the default group.
+ * Unnamed, auto-generated, or ephemeral `:run_<n>` MCP session IDs fall back
+ * to the default group while scoped `:subagent` IDs preserve their group name.
  */
 export function resolveAgentGroupSpec(options = {}) {
   const opts = options && typeof options === "object" ? options : {};
   let candidate = opts.agentName || opts.groupName || "";
   if (!String(candidate || "").trim()) {
     const rawAgentId = typeof opts.agentId === "string" ? opts.agentId.trim() : "";
-    if (rawAgentId && !/^mcp_\d+_\d+$/i.test(rawAgentId)) {
-      candidate = rawAgentId.toLowerCase().startsWith("agent:") ? rawAgentId.slice(6) : rawAgentId;
+    if (rawAgentId) {
+      const mcpParsed = parseMcpAgentId(rawAgentId);
+      if (mcpParsed) {
+        if (mcpParsed.suffix && !mcpParsed.isEphemeralRun) {
+          candidate = mcpParsed.suffix;
+        }
+      } else {
+        candidate = rawAgentId.toLowerCase().startsWith("agent:") ? rawAgentId.slice(6) : rawAgentId;
+      }
     }
   }
   const hasCandidate = Boolean(candidate && String(candidate).trim());

@@ -18,6 +18,7 @@ import {
   createTabWithWindowFallback,
   getWindowActiveTabMap,
   findReusableAgentTab,
+  pendingReuseTabIds,
   safelyRemoveTab,
   waitForTabComplete,
   normalizeNavigationAction,
@@ -114,75 +115,104 @@ export const tabsHandlers = {
     const makeActive = params.active === true;
     const explicitNewTab = params.newTab === true || params.reuse === false;
     const hasExplicitTab = params.tabId !== undefined && params.tabId !== null && params.tabId !== "";
-    const shouldReuse = !explicitNewTab && (hasExplicitTab || params.reuse === true || Boolean(params.agentId));
+    const hasExplicitName = Boolean(String(params.agentName || params.groupName || "").trim());
+    const shouldReuse = !explicitNewTab && (hasExplicitTab || params.reuse === true || Boolean(params.agentId) || hasExplicitName);
 
     if (shouldReuse) {
       let reuseTab = null;
+      const agentLastTabId = typeof client.getAgentLastTabId === "function"
+        ? client.getAgentLastTabId(params.agentId)
+        : client.lastAgentTabId;
       try {
         reuseTab = await findReusableAgentTab({
           tabOwners: client.tabOwners,
           agentId: params.agentId,
-          lastAgentTabId: client.lastAgentTabId,
+          agentName: params.agentName || params.groupName,
+          agentColor: params.agentColor || params.groupColor,
+          lastAgentTabId: agentLastTabId,
           requestedTabId: hasExplicitTab ? params.tabId : null,
-          allowAnonymousReuse: params.reuse === true
+          allowAnonymousReuse: params.reuse === true,
+          reserveForReuse: true
         });
       } catch (err) {
         return respond(null, err);
       }
 
       if (reuseTab && reuseTab.id) {
+        let shouldFallbackCreate = false;
         try {
           const preNavMeta = await applyPreNavigationOptions(reuseTab.id, params, client.broadcastFn);
           const updateProps = makeActive ? { url, active: true } : { url };
-          let tab = await new Promise((resolve, reject) => {
-            chrome.tabs.update(reuseTab.id, updateProps, (updated) => {
-              if (chrome.runtime?.lastError) return reject(new Error(chrome.runtime.lastError.message));
-              resolve(updated || reuseTab);
+          let tab;
+          try {
+            tab = await new Promise((resolve, reject) => {
+              chrome.tabs.update(reuseTab.id, updateProps, (updated) => {
+                if (chrome.runtime?.lastError) return reject(new Error(chrome.runtime.lastError.message));
+                resolve(updated || reuseTab);
+              });
             });
-          });
-          agentControlledTabs.add(reuseTab.id);
-          if (typeof client.recordAgentTab === "function") {
-            client.recordAgentTab(reuseTab.id, params.agentId, { isOwner: true });
-          } else {
-            client.lastAgentTabId = reuseTab.id;
-          }
-          await client.assignTabToAgentGroup(tab, {
-            agentId: params.agentId,
-            agentName: params.agentName || params.groupName,
-            agentColor: params.agentColor || params.groupColor
-          }).catch((err) => logDebug("assignTabToAgentGroup error", err));
-
-          await attachDebugger(reuseTab.id, client.broadcastFn).catch((err) => logDebug("attachDebugger error", err));
-
-          let loadWaitResult = null;
-          let loadTimeout = DEFAULT_LOAD_TIMEOUT_MS;
-          if (params.waitUntil !== false) {
-            loadTimeout = getPositiveNumber(params.loadTimeout, params.timeoutMs, params.timeout) || DEFAULT_LOAD_TIMEOUT_MS;
-            loadWaitResult = await waitForTabComplete(reuseTab.id, loadTimeout);
-            if (!attachedTabs.has(reuseTab.id)) {
-              await attachDebugger(reuseTab.id, client.broadcastFn).catch((err) => logDebug("post-load attachDebugger error", err));
+          } catch (updateErr) {
+            const msg = String(updateErr?.message || updateErr || "");
+            if (/no tab with id|tab not found|invalid tab/i.test(msg)) {
+              agentControlledTabs.delete(reuseTab.id);
+              if (typeof client.clearAgentTab === "function") {
+                client.clearAgentTab(reuseTab.id);
+              } else if (client.lastAgentTabId === reuseTab.id) {
+                client.lastAgentTabId = null;
+              }
+              shouldFallbackCreate = true;
+            } else {
+              throw updateErr;
             }
           }
 
-          const waitMeta = await runInlineWait(client, reuseTab.id, params);
+          if (!shouldFallbackCreate) {
+            agentControlledTabs.add(reuseTab.id);
+            if (typeof client.recordAgentTab === "function") {
+              client.recordAgentTab(reuseTab.id, params.agentId, { isOwner: true, forceOwner: true });
+            } else {
+              client.lastAgentTabId = reuseTab.id;
+            }
+            await client.assignTabToAgentGroup(tab, {
+              agentId: params.agentId,
+              agentName: params.agentName || params.groupName,
+              agentColor: params.agentColor || params.groupColor
+            }).catch((err) => logDebug("assignTabToAgentGroup error", err));
 
-          if (typeof chrome.tabs?.get === "function") {
-            try {
-              const refreshed = await chrome.tabs.get(reuseTab.id);
-              if (refreshed && refreshed.id) tab = refreshed;
-            } catch (_) {}
+            await attachDebugger(reuseTab.id, client.broadcastFn).catch((err) => logDebug("attachDebugger error", err));
+
+            let loadWaitResult = null;
+            let loadTimeout = DEFAULT_LOAD_TIMEOUT_MS;
+            if (params.waitUntil !== false) {
+              loadTimeout = getPositiveNumber(params.loadTimeout, params.timeoutMs, params.timeout) || DEFAULT_LOAD_TIMEOUT_MS;
+              loadWaitResult = await waitForTabComplete(reuseTab.id, loadTimeout);
+              if (!attachedTabs.has(reuseTab.id)) {
+                await attachDebugger(reuseTab.id, client.broadcastFn).catch((err) => logDebug("post-load attachDebugger error", err));
+              }
+            }
+
+            const waitMeta = await runInlineWait(client, reuseTab.id, params);
+
+            if (typeof chrome.tabs?.get === "function") {
+              try {
+                const refreshed = await chrome.tabs.get(reuseTab.id);
+                if (refreshed && refreshed.id) tab = refreshed;
+              } catch (_) {}
+            }
+            tab = { ...tab, reused: true };
+            if (preNavMeta?.initScriptIdentifier) {
+              tab.initScriptIdentifier = preNavMeta.initScriptIdentifier;
+            }
+            if (loadWaitResult?.timedOut && tab.status !== "complete") {
+              tab.loadTimedOut = true;
+              tab.loadTimeoutMs = loadTimeout;
+            }
+            return respond(mergeWaitMeta(tab, waitMeta));
           }
-          tab = { ...tab, reused: true };
-          if (preNavMeta?.initScriptIdentifier) {
-            tab.initScriptIdentifier = preNavMeta.initScriptIdentifier;
-          }
-          if (loadWaitResult?.timedOut && tab.status !== "complete") {
-            tab.loadTimedOut = true;
-            tab.loadTimeoutMs = loadTimeout;
-          }
-          return respond(mergeWaitMeta(tab, waitMeta));
         } catch (err) {
           return respond(null, err);
+        } finally {
+          pendingReuseTabIds.delete(reuseTab.id);
         }
       }
     }
@@ -260,7 +290,10 @@ export const tabsHandlers = {
   "tabs.update": async (client, params, respond) => {
     let tabId;
     try {
-      tabId = await client.getTargetTabId(params.tabId, params.agentId);
+      tabId = await client.getTargetTabId(params.tabId, params.agentId, {
+        agentName: params.agentName || params.groupName,
+        agentColor: params.agentColor || params.groupColor
+      });
     } catch (err) {
       return respond(null, err);
     }

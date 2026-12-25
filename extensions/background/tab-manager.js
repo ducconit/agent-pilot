@@ -13,6 +13,7 @@ import {
   AGENT_GROUP_TITLE,
   AGENT_GROUP_COLOR,
   isAgentGroupTitle,
+  parseMcpAgentId,
   resolveAgentGroupSpec,
   DEFAULT_LOAD_TIMEOUT_MS,
   normalizeUrl,
@@ -23,6 +24,10 @@ import { attachDebugger, sendCdpCommand } from "./cdp-connection.js";
 // Tabs currently inside assignTabToAgentGroup while Chrome creates & titles a brand-new group
 // (tabs.onUpdated fires with the new group's empty title before tabGroups.update completes).
 export const pendingGroupingTabIds = new Set();
+
+// Tabs atomically reserved by findReusableAgentTab while tabs.create updates/navigates them,
+// preventing concurrent reuse requests from double-booking the same idle tab.
+export const pendingReuseTabIds = new Set();
 
 /**
  * Get active tab ID in last focused window or any window.
@@ -71,56 +76,188 @@ export async function getWindowActiveTabMap() {
   return map;
 }
 
+function isTabBusyForReuse(tid) {
+  return Boolean(
+    pendingReuseTabIds.has(tid) ||
+    tabLockStates.get(tid)?.autoCount > 0 ||
+    tabLockQueues.has(tid)
+  );
+}
+
+async function getGroupTitleMap() {
+  const map = new Map();
+  if (!chrome.tabGroups || typeof chrome.tabGroups.query !== "function") {
+    return map;
+  }
+  try {
+    const groups = (await chrome.tabGroups.query({})) || [];
+    for (const g of groups) {
+      if (g && g.id !== undefined && g.id !== null) {
+        map.set(g.id, g.title || "");
+      }
+    }
+  } catch (err) {
+    logDebug("getGroupTitleMap query error", err);
+  }
+  return map;
+}
+
+async function getTabGroupTitle(tab, groupTitleMap) {
+  if (!tab) return null;
+  const hasGroup =
+    tab.groupId !== undefined &&
+    tab.groupId !== null &&
+    tab.groupId !== -1 &&
+    tab.groupId !== chrome.tabGroups?.TAB_GROUP_ID_NONE &&
+    tab.groupId > 0;
+  if (!hasGroup) return null;
+  if (groupTitleMap instanceof Map && groupTitleMap.has(tab.groupId)) {
+    return groupTitleMap.get(tab.groupId) || null;
+  }
+  if (chrome.tabGroups && typeof chrome.tabGroups.get === "function") {
+    try {
+      const grp = await chrome.tabGroups.get(tab.groupId);
+      return grp?.title || null;
+    } catch (err) {
+      logDebug("getTabGroupTitle get error", err);
+    }
+  }
+  return null;
+}
+
+function groupTitlesMatch(actualTitle, targetTitle, isDefault = false) {
+  if (!actualTitle || !targetTitle) return false;
+  if (actualTitle === targetTitle) return true;
+  if (isDefault && actualTitle === "Agent Pilot") return true;
+  const norm = (s) => s.toLowerCase().replace(/[\s_-]+/g, " ").trim();
+  return norm(actualTitle) === norm(targetTitle);
+}
+
+function canAdoptSameGroupTab(existingOwner, callerAgentId, hasExplicitGroup) {
+  if (!existingOwner || (callerAgentId && existingOwner === callerAgentId)) {
+    return true;
+  }
+  if (!hasExplicitGroup) {
+    return false;
+  }
+  const ownerMcp = parseMcpAgentId(existingOwner);
+  const callerMcp = parseMcpAgentId(callerAgentId);
+  if (callerMcp?.isEphemeralRun) {
+    return false;
+  }
+  if (ownerMcp && callerMcp && ownerMcp.base === callerMcp.base) {
+    return false;
+  }
+  return true;
+}
+
 /**
- * Find an existing open Agent Pilot tab that can be safely reused instead of
- * opening and closing tabs repeatedly. Never returns a tab owned by another
- * agent session.
+ * Find an existing open Agent Pilot tab that can be safely reused strictly
+ * within the caller's target Chrome Tab Group ('🤖 <AgentName>' or default
+ * '🤖 Agent Pilot'). Never pulls or hijacks a tab belonging to a different group.
  */
 export async function findReusableAgentTab(options = {}) {
   const {
     tabOwners = null,
     agentId = null,
+    agentName = null,
+    groupName = null,
+    agentColor = null,
+    groupColor = null,
     lastAgentTabId = null,
     requestedTabId = null,
-    allowAnonymousReuse = false
+    allowAnonymousReuse = false,
+    reserveForReuse = false
   } = options || {};
+
+  const tryReserve = (tab) => {
+    if (!tab || !tab.id || isTabBusyForReuse(tab.id)) return null;
+    if (reserveForReuse) {
+      pendingReuseTabIds.add(tab.id);
+    }
+    return tab;
+  };
 
   if (requestedTabId !== undefined && requestedTabId !== null && requestedTabId !== "") {
     const resolvedId = await getTargetTabId(requestedTabId, lastAgentTabId, { tabOwners, agentId });
     if (!resolvedId) return null;
     try {
       const tab = await chrome.tabs.get(resolvedId);
-      return tab && tab.id ? tab : null;
+      if (!tab || !tab.id) return null;
+      if (reserveForReuse) {
+        pendingReuseTabIds.add(tab.id);
+      }
+      return tab;
     } catch (_) {
       return null;
     }
   }
 
+  const explicitNamePassed = Boolean(String(agentName || groupName || "").trim());
+  const groupSpec = resolveAgentGroupSpec({
+    agentId,
+    agentName: agentName || groupName || "",
+    agentColor: agentColor || groupColor || ""
+  });
   const getOwner = (tid) => (tabOwners instanceof Map ? tabOwners.get(tid) : null);
-  const isTabBusy = (tid) => Boolean(tabLockStates.get(tid)?.autoCount > 0);
+  const groupTitleMap = await getGroupTitleMap();
 
-  if (agentId) {
-    if (lastAgentTabId && !isTabBusy(lastAgentTabId)) {
-      try {
-        const lastTab = await chrome.tabs.get(lastAgentTabId);
-        if (lastTab && lastTab.id && (await isTabInAgentGroup(lastTab)) && getOwner(lastTab.id) === agentId) {
-          return lastTab;
-        }
-      } catch (_) {}
+  const matchesTargetGroup = async (tab) => {
+    const title = await getTabGroupTitle(tab, groupTitleMap);
+    if (title) {
+      return groupTitlesMatch(title, groupSpec.title, groupSpec.isDefault);
     }
-    const groupTabs = await getAgentGroupTabs();
-    const owned = (groupTabs || []).filter((t) => t && t.id && getOwner(t.id) === agentId && !isTabBusy(t.id));
-    if (owned.length > 0) {
-      return owned[owned.length - 1];
+    return !explicitNamePassed && agentControlledTabs.has(tab.id);
+  };
+
+  // Priority 1: caller's last tab if it still exists, is owned by caller, idle, and in the target group
+  if (agentId && lastAgentTabId && !isTabBusyForReuse(lastAgentTabId)) {
+    try {
+      const lastTab = await chrome.tabs.get(lastAgentTabId);
+      if (
+        lastTab &&
+        lastTab.id &&
+        (await isTabInAgentGroup(lastTab)) &&
+        getOwner(lastTab.id) === agentId &&
+        (await matchesTargetGroup(lastTab))
+      ) {
+        const reserved = tryReserve(lastTab);
+        if (reserved) return reserved;
+      }
+    } catch (_) {
+      if (tabOwners instanceof Map && tabOwners.get(lastAgentTabId) === agentId) {
+        tabOwners.delete(lastAgentTabId);
+      }
     }
-    return null;
   }
 
-  if (allowAnonymousReuse) {
-    const groupTabs = await getAgentGroupTabs();
-    const unowned = (groupTabs || []).filter((t) => t && t.id && !getOwner(t.id) && !isTabBusy(t.id));
-    if (unowned.length > 0) {
-      return unowned[unowned.length - 1];
+  const groupTabs = await getAgentGroupTabs();
+
+  // Priority 2: any idle tab owned by caller inside the exact target group
+  if (agentId) {
+    for (let i = groupTabs.length - 1; i >= 0; i--) {
+      const t = groupTabs[i];
+      if (!t || !t.id || getOwner(t.id) !== agentId || isTabBusyForReuse(t.id)) continue;
+      if (!(await matchesTargetGroup(t))) continue;
+      const reserved = tryReserve(t);
+      if (reserved) return reserved;
+    }
+  }
+
+  // Priority 3: re-adopt an idle tab left behind in the same named group (or unowned in default group)
+  if (groupSpec.hasExplicitName || allowAnonymousReuse) {
+    for (let i = groupTabs.length - 1; i >= 0; i--) {
+      const t = groupTabs[i];
+      if (!t || !t.id || isTabBusyForReuse(t.id)) continue;
+      if (!(await matchesTargetGroup(t))) continue;
+      const existingOwner = getOwner(t.id);
+      if (groupSpec.hasExplicitName) {
+        if (!canAdoptSameGroupTab(existingOwner, agentId, true)) continue;
+      } else if (existingOwner) {
+        continue;
+      }
+      const reserved = tryReserve(t);
+      if (reserved) return reserved;
     }
   }
 

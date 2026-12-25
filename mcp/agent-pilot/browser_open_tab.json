@@ -1,5 +1,5 @@
 {
-  "description": "Open a browser tab in the background (reuses this agent session's existing open tab by default; pass newTab: true to open a separate parallel tab). Defaults to active: false so the user's current tab and typing are never interrupted.",
+  "description": "Open a browser tab in the background inside this agent's dedicated Chrome Tab Group ('🤖 \u003cagentName\u003e' or default '🤖 Agent Pilot'). Tab reuse is strictly scoped to that group across turns/sessions; if the user closed the tab or group, a fresh tab is automatically created in the same group. Pass newTab: true to open a separate parallel tab. Defaults to active: false so the user's current tab and typing are never interrupted.",
   "inputSchema": {
     "properties": {
       "active": {
@@ -62,7 +62,7 @@
         "type": "string"
       },
       "reuse": {
-        "description": "Reuse an existing open tab owned by this agent session instead of opening a new one (default: true when agentId is set).",
+        "description": "Reuse an existing idle tab inside this agent's Chrome Tab Group (default: true when agentId or agentName is set). Works across sessions and auto-recreates the tab if closed by the user.",
         "type": "boolean"
       },
       "sleepMs": {
@@ -166,7 +166,7 @@
         "type": "string"
       },
       "reuse": {
-        "description": "Reuse an existing open tab owned by this agent session instead of opening a new one (default: true when agentId is set).",
+        "description": "Reuse an existing idle tab inside this agent's Chrome Tab Group (default: true when agentId or agentName is set). Works across sessions and auto-recreates the tab if closed by the user.",
         "type": "boolean"
       },
       "sleepMs": {

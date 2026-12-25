@@ -1,5 +1,5 @@
 {
-  "description": "Close a tab belonging to the Agent Pilot tab group to free RAM after testing is complete.",
+  "description": "Close a tab belonging to the Agent Pilot tab group to free RAM. Keeping your agent group's primary tab open for reuse across turns/sessions is encouraged; close mainly extra parallel tabs (newTab: true) or when cleanup is explicitly requested.",
   "inputSchema": {
     "properties": {
       "contextId": {

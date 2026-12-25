@@ -136,26 +136,39 @@ function setupChromeMock({ tabs = [], groups = [], activeOverrideOnCreate = fals
   return { events, tabMap, groupMap };
 }
 
-const { safelyRemoveTab, getActiveTabId, getTargetTabId, assignTabToAgentGroup } =
+const { safelyRemoveTab, getActiveTabId, getTargetTabId, assignTabToAgentGroup, pendingReuseTabIds } =
   await import("../../../extensions/background/tab-manager.js");
 const { tabsHandlers } = await import("../../../extensions/background/agent-handlers/tabs.js");
 const { navigationHandlers } = await import("../../../extensions/background/batch-navigation.js");
-const { agentControlledTabs, tabLockStates } = await import("../../../extensions/background/constants.js");
+const { agentControlledTabs, tabLockStates, resolveAgentGroupSpec, AGENT_GROUP_TITLE } = await import("../../../extensions/background/constants.js");
 
 function makeClient(tabOwners = new Map()) {
   const client = {
     tabOwners,
+    agentLastTabIds: new Map(),
     lastAgentTabId: null,
     broadcastFn: null,
     getActiveTabId: () => getActiveTabId(),
-    getTargetTabId: (tid, aid, opts) => getTargetTabId(tid, client.lastAgentTabId, { tabOwners: client.tabOwners, agentId: aid, ...opts }),
+    getAgentLastTabId: (aid) => (aid ? client.agentLastTabIds.get(aid) || null : client.lastAgentTabId),
+    getTargetTabId: (tid, aid, opts) => getTargetTabId(tid, client.getAgentLastTabId(aid), { tabOwners: client.tabOwners, agentId: aid, ...opts }),
     assignTabToAgentGroup: (tab, opts) => assignTabToAgentGroup(tab, opts),
-    recordAgentTab: (tid, aid, { isOwner = false } = {}) => {
-      if (aid && (isOwner || !client.tabOwners.has(tid))) client.tabOwners.set(tid, aid);
+    recordAgentTab: (tid, aid, { isOwner = false, forceOwner = false } = {}) => {
+      if (aid) {
+        const existingOwner = client.tabOwners.get(tid);
+        if (existingOwner && existingOwner !== aid && !forceOwner) return;
+        if (forceOwner && existingOwner && existingOwner !== aid && client.agentLastTabIds.get(existingOwner) === tid) {
+          client.agentLastTabIds.delete(existingOwner);
+        }
+        client.agentLastTabIds.set(aid, tid);
+        if (isOwner || forceOwner || !existingOwner) client.tabOwners.set(tid, aid);
+      }
       client.lastAgentTabId = tid;
     },
     clearAgentTab: (tid) => {
       client.tabOwners.delete(tid);
+      for (const [aid, lastTid] of client.agentLastTabIds.entries()) {
+        if (lastTid === tid) client.agentLastTabIds.delete(aid);
+      }
       if (client.lastAgentTabId === tid) client.lastAgentTabId = null;
     }
   };
@@ -356,4 +369,187 @@ await test("9. assignTabToAgentGroup skips redundant chrome.tabs.group when alre
   assert.equal(events.filter((e) => e.op === "group").length, 0);
 });
 
-console.log(`\n🎉 ALL ${passed}/9 TAB LIFECYCLE TESTS PASSED!`);
+await test("10. same agentId with different agentName never hijacks another group's tab", async () => {
+  const { events, tabMap, groupMap } = setupChromeMock({
+    tabs: [
+      { id: 1, url: "https://user.test", groupId: -1, windowId: 1, active: true },
+      { id: 60, url: "https://reports.test", groupId: 12, windowId: 1, active: false }
+    ],
+    groups: [{ id: 12, title: "🤖 QA-Reports", color: "blue", windowId: 1 }]
+  });
+  agentControlledTabs.add(60);
+  const sharedAgentId = "mcp_1465307_1798197686897286223";
+  const client = makeClient(new Map([[60, sharedAgentId]]));
+  client.agentLastTabIds.set(sharedAgentId, 60);
+  client.lastAgentTabId = 60;
+
+  const res = await invokeHandler(tabsHandlers["tabs.create"], client, {
+    url: "https://sales.test",
+    agentId: sharedAgentId,
+    agentName: "QA-Sales",
+    agentColor: "purple",
+    waitUntil: false
+  });
+  assert.notEqual(res.id, 60);
+  assert.equal(res.reused, undefined);
+  assert.equal(events.filter((e) => e.op === "create").length, 1);
+  assert.equal(groupMap.get(tabMap.get(60).groupId).title, "🤖 QA-Reports");
+  assert.equal(groupMap.get(tabMap.get(res.id).groupId).title, "🤖 QA-Sales");
+});
+
+await test("11. cross-session keep-alive reuses and re-adopts idle tab in same named group", async () => {
+  const { events } = setupChromeMock({
+    tabs: [
+      { id: 1, url: "https://user.test", groupId: -1, windowId: 1, active: true },
+      { id: 70, url: "https://ops-old.test", groupId: 15, windowId: 1, active: false }
+    ],
+    groups: [{ id: 15, title: "🤖 QA-Ops", color: "green", windowId: 1 }]
+  });
+  agentControlledTabs.add(70);
+  const oldAgentId = "mcp_111_111:qa-ops";
+  const newAgentId = "mcp_222_222:qa-ops";
+  const client = makeClient(new Map([[70, oldAgentId]]));
+  client.agentLastTabIds.set(oldAgentId, 70);
+
+  const res = await invokeHandler(tabsHandlers["tabs.create"], client, {
+    url: "https://ops-new.test",
+    agentId: newAgentId,
+    agentName: "QA-Ops",
+    waitUntil: false
+  });
+  assert.equal(res.id, 70);
+  assert.equal(res.reused, true);
+  assert.equal(events.some((e) => e.op === "create"), false);
+  assert.equal(client.tabOwners.get(70), newAgentId);
+  assert.equal(client.agentLastTabIds.has(oldAgentId), false);
+  assert.equal(await client.getTargetTabId(70, newAgentId, { agentName: "QA-Ops" }), 70);
+});
+
+await test("12. user-closed tab transparently recreates a new tab in the same group (normal + mid-flight)", async () => {
+  // 12a: tab already closed before tabs.create
+  const mockA = setupChromeMock({
+    tabs: [{ id: 1, url: "https://user.test", groupId: -1, windowId: 1, active: true }],
+    groups: []
+  });
+  const clientA = makeClient(new Map([[80, "mcp_333_333:qa-ops"]]));
+  clientA.agentLastTabIds.set("mcp_333_333:qa-ops", 80);
+  const resA = await invokeHandler(tabsHandlers["tabs.create"], clientA, {
+    url: "https://ops-reborn.test",
+    agentId: "mcp_333_333:qa-ops",
+    agentName: "QA-Ops",
+    waitUntil: false
+  });
+  assert.notEqual(resA.id, 80);
+  assert.equal(resA.reused, undefined);
+  assert.equal(clientA.tabOwners.has(80), false);
+  assert.equal(mockA.groupMap.get(mockA.tabMap.get(resA.id).groupId).title, "🤖 QA-Ops");
+
+  // 12b: tab disappears mid-flight right before chrome.tabs.update
+  agentControlledTabs.clear();
+  const mockB = setupChromeMock({
+    tabs: [
+      { id: 1, url: "https://user.test", groupId: -1, windowId: 1, active: true },
+      { id: 81, url: "https://ops-vanishing.test", groupId: 18, windowId: 1, active: false }
+    ],
+    groups: [{ id: 18, title: "🤖 QA-Ops", color: "blue", windowId: 1 }]
+  });
+  agentControlledTabs.add(81);
+  const origUpdate = globalThis.chrome.tabs.update;
+  globalThis.chrome.tabs.update = (id, props, cb) => {
+    if (id === 81) {
+      mockB.tabMap.delete(81);
+      globalThis.chrome.runtime.lastError = new Error("No tab with id: 81.");
+      cb(undefined);
+      globalThis.chrome.runtime.lastError = null;
+      return undefined;
+    }
+    return origUpdate(id, props, cb);
+  };
+  const clientB = makeClient(new Map([[81, "mcp_444_444:qa-ops"]]));
+  const resB = await invokeHandler(tabsHandlers["tabs.create"], clientB, {
+    url: "https://ops-recovered.test",
+    agentId: "mcp_444_444:qa-ops",
+    agentName: "QA-Ops",
+    waitUntil: false
+  });
+  assert.notEqual(resB.id, 81);
+  assert.equal(resB.reused, undefined);
+  assert.equal(pendingReuseTabIds.has(81), false);
+  assert.equal(clientB.tabOwners.has(81), false);
+  assert.equal(mockB.groupMap.get(mockB.tabMap.get(resB.id).groupId).title, "🤖 QA-Ops");
+});
+
+await test("13. concurrent tabs.create calls targeting same group do not double-book one idle tab", async () => {
+  const { events } = setupChromeMock({
+    tabs: [
+      { id: 1, url: "https://user.test", groupId: -1, windowId: 1, active: true },
+      { id: 90, url: "https://idle.test", groupId: 21, windowId: 1, active: false }
+    ],
+    groups: [{ id: 21, title: "🤖 QA-Concurrent", color: "green", windowId: 1 }]
+  });
+  agentControlledTabs.add(90);
+  const origUpdate = globalThis.chrome.tabs.update;
+  globalThis.chrome.tabs.update = (id, props, cb) => {
+    if (id === 90) {
+      setTimeout(() => origUpdate(id, props, cb), 20);
+      return undefined;
+    }
+    return origUpdate(id, props, cb);
+  };
+  const client = makeClient(new Map([[90, "mcp_555_555:qa-concurrent"]]));
+  client.agentLastTabIds.set("mcp_555_555:qa-concurrent", 90);
+
+  const [r1, r2] = await Promise.all([
+    invokeHandler(tabsHandlers["tabs.create"], client, {
+      url: "https://first-concurrent.test",
+      agentId: "mcp_555_555:qa-concurrent",
+      agentName: "QA-Concurrent",
+      waitUntil: false
+    }),
+    invokeHandler(tabsHandlers["tabs.create"], client, {
+      url: "https://second-concurrent.test",
+      agentId: "mcp_555_555:qa-concurrent",
+      agentName: "QA-Concurrent",
+      waitUntil: false
+    })
+  ]);
+  assert.notEqual(r1.id, r2.id);
+  const reusedCount = [r1, r2].filter((r) => r.reused === true).length;
+  assert.equal(reusedCount, 1);
+  assert.equal(events.filter((e) => e.op === "create").length, 1);
+  assert.equal(pendingReuseTabIds.size, 0);
+});
+
+await test("14. ephemeral :run_N worker does not steal base worker tab and falls back to default group", async () => {
+  const { events } = setupChromeMock({
+    tabs: [
+      { id: 1, url: "https://user.test", groupId: -1, windowId: 1, active: true },
+      { id: 95, url: "https://base.test", groupId: 25, windowId: 1, active: false }
+    ],
+    groups: [{ id: 25, title: "🤖 antigravity-client", color: "purple", windowId: 1 }]
+  });
+  agentControlledTabs.add(95);
+  const baseId = "mcp_123_456";
+  const ephemeralId = "mcp_123_456:run_2";
+  const client = makeClient(new Map([[95, baseId]]));
+  client.agentLastTabIds.set(baseId, 95);
+
+  const res = await invokeHandler(tabsHandlers["tabs.create"], client, {
+    url: "https://ephemeral.test",
+    agentId: ephemeralId,
+    agentName: "antigravity-client",
+    waitUntil: false
+  });
+  assert.notEqual(res.id, 95);
+  assert.equal(res.reused, undefined);
+  assert.equal(events.filter((e) => e.op === "create").length, 1);
+  assert.equal(client.tabOwners.get(95), baseId);
+  assert.equal(client.tabOwners.get(res.id), ephemeralId);
+
+  const ephemeralSpec = resolveAgentGroupSpec({ agentId: ephemeralId });
+  assert.equal(ephemeralSpec.title, AGENT_GROUP_TITLE);
+  assert.equal(ephemeralSpec.isDefault, true);
+  assert.equal(ephemeralSpec.hasExplicitName, false);
+});
+
+console.log(`\n🎉 ALL ${passed}/14 TAB LIFECYCLE TESTS PASSED!`);

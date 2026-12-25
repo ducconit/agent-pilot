@@ -125,19 +125,24 @@ export const commandMethods = {
     return this.lastAgentTabId || null;
   },
 
-  recordAgentTab(tabId, agentId = null, { isOwner = false } = {}) {
+  recordAgentTab(tabId, agentId = null, { isOwner = false, forceOwner = false } = {}) {
     if (!tabId) return;
     if (!(this.agentLastTabIds instanceof Map)) this.agentLastTabIds = new Map();
     if (!(this.tabOwners instanceof Map)) this.tabOwners = new Map();
 
     if (agentId && typeof agentId === "string") {
       const existingOwner = this.tabOwners.get(tabId);
-      if (existingOwner && existingOwner !== agentId) {
+      if (existingOwner && existingOwner !== agentId && !forceOwner) {
         // Tab is already owned by another active agent; do not overwrite ownership or hijack its affinity
         return;
       }
+      if (forceOwner && existingOwner && existingOwner !== agentId) {
+        if (this.agentLastTabIds.get(existingOwner) === tabId) {
+          this.agentLastTabIds.delete(existingOwner);
+        }
+      }
       this.agentLastTabIds.set(agentId, tabId);
-      if (isOwner || !existingOwner) {
+      if (isOwner || forceOwner || !existingOwner) {
         this.tabOwners.set(tabId, agentId);
       }
       const currentGlobalOwner = this.lastAgentTabId ? this.tabOwners.get(this.lastAgentTabId) : null;
