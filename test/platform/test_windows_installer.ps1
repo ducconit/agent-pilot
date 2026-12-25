@@ -1,4 +1,4 @@
-# Test Suite for Windows Installer (install-windows.ps1)
+﻿# Test Suite for Windows Installer (install-windows.ps1)
 # Verifies syntax, AST, encoding, and runtime execution across various environments.
 
 $ErrorActionPreference = "Stop"
@@ -116,12 +116,18 @@ $env:Path = "/usr/bin:/bin"
 $testOut = & $TestedInstaller
 Write-Host "  ✓ Test A passed: completed without exceptions." -ForegroundColor Green
 
-# Verify binary was copied to mock install directory
-$ExpectedInstalledBin = Join-Path $MockLocalAppData "Programs/agent-pilot/agent-pilot.exe"
+# Verify binary and extension were installed to unified mock ~/.agent-pilot directory
+$ExpectedInstalledBin = Join-Path $MockUserProfile ".agent-pilot/bin/agent-pilot.exe"
 if (-not (Test-Path $ExpectedInstalledBin)) {
     throw "Expected binary at $ExpectedInstalledBin was not found after Test A!"
 }
 Write-Host "  ✓ Binary successfully installed to destination: $ExpectedInstalledBin" -ForegroundColor Green
+
+$ExpectedInstalledExt = Join-Path $MockUserProfile ".agent-pilot/extensions"
+if (-not (Test-Path $ExpectedInstalledExt)) {
+    throw "Expected extensions directory at $ExpectedInstalledExt was not found after Test A!"
+}
+Write-Host "  ✓ Extensions successfully synced to destination: $ExpectedInstalledExt" -ForegroundColor Green
 
 # Test Case B: Re-installation (testing file overwrite when already installed & in PATH)
 Write-Host "  [Test B] Re-installation / Upgrade simulation..." -ForegroundColor Cyan

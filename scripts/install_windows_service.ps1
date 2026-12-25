@@ -10,14 +10,24 @@ try {
 
 $binaryPath = (Get-Command agent-pilot.exe -ErrorAction SilentlyContinue).Source
 if (-not $binaryPath) {
-    $LocalAppData = $env:LOCALAPPDATA
-    if ([string]::IsNullOrWhiteSpace($LocalAppData)) {
-        $LocalAppData = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
+    $UserProfileDir = $env:USERPROFILE
+    if ([string]::IsNullOrWhiteSpace($UserProfileDir)) {
+        $UserProfileDir = [Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile)
     }
-    if ([string]::IsNullOrWhiteSpace($LocalAppData)) {
-        $LocalAppData = Join-Path $env:USERPROFILE "AppData\Local"
+    $UnifiedBin = Join-Path $UserProfileDir ".agent-pilot\bin\agent-pilot.exe"
+    if (Test-Path $UnifiedBin) {
+        $binaryPath = $UnifiedBin
+    } else {
+        $LocalAppData = $env:LOCALAPPDATA
+        if ([string]::IsNullOrWhiteSpace($LocalAppData)) {
+            $LocalAppData = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
+        }
+        if ([string]::IsNullOrWhiteSpace($LocalAppData)) {
+            $LocalAppData = Join-Path $env:USERPROFILE "AppData\Local"
+        }
+        $LegacyBin = Join-Path $LocalAppData "Programs\agent-pilot\agent-pilot.exe"
+        $binaryPath = if (Test-Path $LegacyBin) { $LegacyBin } else { $UnifiedBin }
     }
-    $binaryPath = Join-Path $LocalAppData "Programs\agent-pilot\agent-pilot.exe"
 }
 
 if (-not (Test-Path $binaryPath)) {
