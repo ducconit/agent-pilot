@@ -6,9 +6,17 @@
         "description": "Optional isolated context; context tab IDs are negative",
         "type": "string"
       },
+      "idleMs": {
+        "description": "Quiet period in milliseconds required for networkIdle (default: 500)",
+        "type": "integer"
+      },
       "ms": {
         "description": "Alias for waitMs: milliseconds to sleep",
         "type": "integer"
+      },
+      "networkIdle": {
+        "description": "Wait until zero non-streaming HTTP requests remain in flight for idleMs",
+        "type": "boolean"
       },
       "selector": {
         "description": "Optional CSS selector or @ref to wait for",
@@ -53,9 +61,17 @@
         "description": "Optional isolated context; context tab IDs are negative",
         "type": "string"
       },
+      "idleMs": {
+        "description": "Quiet period in milliseconds required for networkIdle (default: 500)",
+        "type": "integer"
+      },
       "ms": {
         "description": "Alias for waitMs: milliseconds to sleep",
         "type": "integer"
+      },
+      "networkIdle": {
+        "description": "Wait until zero non-streaming HTTP requests remain in flight for idleMs",
+        "type": "boolean"
       },
       "selector": {
         "description": "Optional CSS selector or @ref to wait for",

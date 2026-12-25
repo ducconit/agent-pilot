@@ -33,6 +33,22 @@ var errUsage = errors.New("usage")
 // subcommands fall back to this default.
 var cobraDefaultHelp = (&cobra.Command{}).HelpFunc()
 
+// cliOutputFormat stores the process-level --format json|text flag stripped
+// before subcommand parsers run so every command honours --format json cleanly.
+var cliOutputFormat string
+
+func setCLIOutputFormat(format string) {
+	cliOutputFormat = strings.ToLower(strings.TrimSpace(format))
+}
+
+func getCLIOutputFormat() string {
+	return cliOutputFormat
+}
+
+func isCLIJSONOutput() bool {
+	return cliOutputFormat == "json"
+}
+
 // Run executes the CLI with the given arguments (os.Args[1:]).
 func Run(args []string) {
 	defer bridge.CloseDevtoolsHost()
@@ -40,6 +56,7 @@ func Run(args []string) {
 	config.SetInstanceIDOverride("")
 	config.SetAgentIDOverride("")
 	config.SetAgentNameOverride("")
+	setCLIOutputFormat("")
 	root := newRootCommand()
 	root.SetArgs(normalizeLegacyFlags(args))
 	if err := root.Execute(); err != nil {
@@ -90,6 +107,7 @@ func newLeafCommand(name string, aliases []string, run func(args []string) error
 		DisableFlagParsing: true,
 		Args:               cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			setCLIOutputFormat("")
 			if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
 				return cmd.Help()
 			}
@@ -111,6 +129,10 @@ func newLeafCommand(name string, aliases []string, run func(args []string) error
 			if opts.AgentName != "" {
 				config.SetAgentNameOverride(opts.AgentName)
 			}
+			filteredArgs, outFormat := extractGlobalOutputFormat(filteredArgs)
+			if outFormat != "" {
+				setCLIOutputFormat(outFormat)
+			}
 			return run(filteredArgs)
 		},
 	}
@@ -126,6 +148,45 @@ func newLeafCommand(name string, aliases []string, run func(args []string) error
 	cmd.Flags().String("agent-name", "", "Display name for this agent's Chrome Tab Group (overrides AGENT_PILOT_AGENT_NAME)")
 	cmd.Flags().String("agent", "", "Alias for --agent-name")
 	return cmd
+}
+
+// extractGlobalOutputFormat strips `--format json|text` (and `-format`, `=`)
+// while leaving image formats such as `--format webp|png|jpeg` untouched for
+// screenshot. Stops scanning after `--`.
+func extractGlobalOutputFormat(args []string) ([]string, string) {
+	filtered := make([]string, 0, len(args))
+	var format string
+	endFlags := false
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if endFlags {
+			filtered = append(filtered, arg)
+			continue
+		}
+		if arg == "--" {
+			endFlags = true
+			filtered = append(filtered, arg)
+			continue
+		}
+		if arg == "--format" || arg == "-format" {
+			if i+1 < len(args) {
+				val := strings.ToLower(strings.TrimSpace(args[i+1]))
+				if val == "json" || val == "text" {
+					format = val
+					i++
+					continue
+				}
+			}
+		} else if strings.HasPrefix(arg, "--format=") || strings.HasPrefix(arg, "-format=") {
+			val := strings.ToLower(strings.TrimSpace(strings.SplitN(arg, "=", 2)[1]))
+			if val == "json" || val == "text" {
+				format = val
+				continue
+			}
+		}
+		filtered = append(filtered, arg)
+	}
+	return filtered, format
 }
 
 type processBridgeOptions struct {
@@ -277,6 +338,8 @@ func newRootCommand() *cobra.Command {
 		newResizeCommand(),
 		newNetworkCommand(),
 		newConsoleCommand(),
+		newCheckCommand(),
+		newDownloadCommand(),
 		newTraceCommand(),
 		newMetricsCommand(),
 		newHeapCommand(),
@@ -311,6 +374,7 @@ var legacyLongFlags = []string{
 	"arrow", "arrows", "callout", "callouts", "badge", "badges", "box", "boxes", "rect",
 	"circle", "circles", "ellipse", "icon", "icons", "redact", "redactions", "spotlight", "dim",
 	"caption", "caption-pos", "caption-position", "position", "pos", "desc", "description", "highlight", "highlight-selector",
+	"errors-only", "exclude-static", "summary", "network-idle", "idle-ms", "all-nav", "include-static",
 }
 
 // normalizeLegacyFlags rewrites any token that is exactly "-<name>" or starts

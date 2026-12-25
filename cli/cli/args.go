@@ -147,14 +147,29 @@ func parseEvalArgsWithOptions(args []string) (string, interface{}, map[string]in
 		} else if strings.HasPrefix(arg, "-f=") || strings.HasPrefix(arg, "--file=") || strings.HasPrefix(arg, "--source-path=") {
 			parts := strings.SplitN(arg, "=", 2)
 			fileArg = parts[1]
-		} else if arg == "-o" || arg == "--output" || arg == "--out" || arg == "--file-path" {
+		} else if arg == "-o" || arg == "--o" || arg == "--output" || arg == "--out" || arg == "--file-path" {
 			if i+1 < len(args) {
 				outFileArg = args[i+1]
 				i++
 			}
-		} else if strings.HasPrefix(arg, "-o=") || strings.HasPrefix(arg, "--output=") || strings.HasPrefix(arg, "--out=") || strings.HasPrefix(arg, "--file-path=") {
+		} else if strings.HasPrefix(arg, "-o=") || strings.HasPrefix(arg, "--o=") || strings.HasPrefix(arg, "--output=") || strings.HasPrefix(arg, "--out=") || strings.HasPrefix(arg, "--file-path=") {
 			parts := strings.SplitN(arg, "=", 2)
 			outFileArg = parts[1]
+		} else if (arg == "--format" || arg == "-format") && i+1 < len(args) {
+			next := strings.ToLower(strings.TrimSpace(args[i+1]))
+			if next == "json" || next == "text" {
+				setCLIOutputFormat(next)
+				i++
+			} else {
+				positional = append(positional, arg)
+			}
+		} else if strings.HasPrefix(arg, "--format=") || strings.HasPrefix(arg, "-format=") {
+			val := strings.ToLower(strings.TrimSpace(strings.SplitN(arg, "=", 2)[1]))
+			if val == "json" || val == "text" {
+				setCLIOutputFormat(val)
+			} else {
+				positional = append(positional, arg)
+			}
 		} else if arg == "--arg" {
 			if i+1 < len(args) {
 				evalArgs = append(evalArgs, args[i+1])
@@ -522,6 +537,11 @@ func (a FlexibleCmdArgs) Bool(flagName string) bool {
 }
 
 func parseWaitArgs(args []string) (string, string, string, int, interface{}, error) {
+	sel, text, state, timeout, _, _, tab, err := parseWaitArgsWithOptions(args)
+	return sel, text, state, timeout, tab, err
+}
+
+func parseWaitArgsWithOptions(args []string) (string, string, string, int, int, bool, interface{}, error) {
 	allowedFlags := []FlagDef{
 		{Name: "tab", Aliases: []string{"t"}},
 		{Name: "timeout"},
@@ -529,25 +549,33 @@ func parseWaitArgs(args []string) (string, string, string, int, interface{}, err
 		{Name: "state"},
 		{Name: "text"},
 		{Name: "selector", Aliases: []string{"sel", "s"}},
+		{Name: "network-idle", Aliases: []string{"idle"}, IsBool: true},
+		{Name: "idle-ms"},
 	}
 	cmdArgs, err := parseCmdArgs(args, allowedFlags)
 	if err != nil {
-		return "", "", "", 0, nil, err
+		return "", "", "", 0, 0, false, nil, err
 	}
 	tab, err := cmdArgs.TabID()
 	if err != nil {
-		return "", "", "", 0, nil, err
+		return "", "", "", 0, 0, false, nil, err
 	}
 	timeout, err := cmdArgs.Int("timeout", config.DefaultWaitTimeoutMs)
 	if err != nil || timeout <= 0 {
 		val := cmdArgs.Flags["timeout"]
-		return "", "", "", 0, nil, fmt.Errorf("giá trị timeout không hợp lệ: %s", val)
+		return "", "", "", 0, 0, false, nil, fmt.Errorf("giá trị timeout không hợp lệ: %s", val)
 	}
 	sleepMs, err := cmdArgs.Int("sleep", 0)
 	if err != nil || sleepMs < 0 {
 		val := cmdArgs.Flags["sleep"]
-		return "", "", "", 0, nil, fmt.Errorf("giá trị sleep/ms không hợp lệ: %s", val)
+		return "", "", "", 0, 0, false, nil, fmt.Errorf("giá trị sleep/ms không hợp lệ: %s", val)
 	}
+	idleMs, err := cmdArgs.Int("idle-ms", 500)
+	if err != nil || idleMs <= 0 {
+		val := cmdArgs.Flags["idle-ms"]
+		return "", "", "", 0, 0, false, nil, fmt.Errorf("giá trị idle-ms không hợp lệ: %s", val)
+	}
+	networkIdle := cmdArgs.Bool("network-idle")
 	state := cmdArgs.String("state", "visible")
 	text := cmdArgs.String("text", "")
 	selector := cmdArgs.String("selector", "")
@@ -576,10 +604,12 @@ func parseWaitArgs(args []string) (string, string, string, int, interface{}, err
 		}
 	}
 
-	if selector == "" && text == "" && sleepMs > 0 {
+	if networkIdle && selector == "" && text == "" {
+		state = "network-idle"
+	} else if selector == "" && text == "" && sleepMs > 0 {
 		state = "sleep"
 		timeout = sleepMs
 	}
 
-	return selector, text, state, timeout, tab, nil
+	return selector, text, state, timeout, idleMs, networkIdle, tab, nil
 }

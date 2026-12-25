@@ -27,7 +27,7 @@ import {
 import { captureTabScreenshot } from "./screenshot-service.js";
 import { assertContentReceiverAvailable } from "./page-receiver.js";
 import { getPositiveNumber } from "./batch-validation.js";
-import { collectDevtoolsData } from "./agent-handlers/devtools.js";
+import { collectDevtoolsData, waitForNetworkIdle } from "./agent-handlers/devtools.js";
 import { evaluateInTab } from "./agent-handlers/page-input.js";
 
 export const observationHandlers = {
@@ -113,6 +113,21 @@ async function waitForSelectorAction(ctx, act) {
 async function waitForAction(ctx, act) {
   const targetTabId = await resolveStepTabId(ctx, act);
   if (!targetTabId) throw new Error("No active tab for wait_for");
+  if (act.networkIdle && !act.selector && !act.text) {
+    const res = await waitForNetworkIdle(targetTabId, {
+      idleMs: getPositiveNumber(act.idleMs) || 500,
+      timeoutMs: getPositiveNumber(act.timeoutMs, act.timeout) || DEFAULTS.WAIT_FOR_TIMEOUT_MS,
+      broadcastFn: ctx.bridgeClient?.broadcastFn
+    });
+    if (!res || !res.success) {
+      const reason = res?.error || "Wait for network idle timed out";
+      await attachWaitFailureDiagnostic(ctx, targetTabId, act, reason);
+      throw new Error(reason);
+    }
+    ctx.stepResult.success = true;
+    ctx.stepResult.waited = res;
+    return;
+  }
   let res;
   try {
     res = await sendTabMessageWithRetry(targetTabId, {
@@ -140,7 +155,7 @@ async function waitForAction(ctx, act) {
  * content-script `wait_for`, matching the historical overload.
  */
 async function sleepAction(ctx, act) {
-  if (act.selector || act.text) {
+  if (act.selector || act.text || act.networkIdle) {
     return await waitForAction(ctx, act);
   }
   const ms = getPositiveNumber(act.ms, act.duration) || TIMEOUTS.BATCH_SLEEP_MS;

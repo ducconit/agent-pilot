@@ -9,7 +9,7 @@ The `agent-pilot` standalone binary is a zero-dependency CLI written in Go for c
 - **Default Port**: `58765` (WebSocket: `ws://127.0.0.1:58765`, HTTP: `http://127.0.0.1:58765`). Override with `--port` / `--bridge-port` or `AGENT_PILOT_PORT`.
 - **Instance Pinning (`--instance-id`)**: Pin dispatch to a specific connected Chrome process (or set `AGENT_PILOT_INSTANCE_ID`). An unknown explicit instance fails closed.
 - **Target Tab (`--tab <id>`) & Per-Agent Group Isolation (`🤖 <AgentName>` / `🤖 Agent Pilot`)**: Commands strictly target tabs belonging to the default `🤖 Agent Pilot` tab group or a self-named per-agent group (`🤖 <AgentName>`). Pass `--agent "<name>"` / `--agent-name "<name>"` (or `AGENT_PILOT_AGENT_NAME`) to isolate your agent's tabs into a deterministic color-coded group; pass `--agent-id "<id>"` (or `AGENT_PILOT_AGENT_ID`, auto-derived as `agent:<lower>` when `--agent` is set) for `tabOwners` ownership enforcement and owner-scoped `close --all`. Commands never hijack the user's personal active tab outside agent groups. Specify `--tab <id>` to explicitly target a specific tab, and always run `agent-pilot close` when finished testing to free RAM.
-- **Output Format**: Commands output user-friendly icons (`✅`, `❌`, `🌐`) by default. `open`, `navigate`, `click`, `close`, and `emulate` accept `--format json` for machine-readable output without Go map formatting; `batch` and DevTools commands already emit JSON.
+- **Output Format**: Commands output user-friendly icons (`✅`, `❌`, `🌐`) by default. Global `--format json` is supported across all CLI commands (for `screenshot`, `--format png|jpeg|webp` selects the image format while `--format json` switches stdout to compact JSON). `batch` and DevTools commands already emit JSON.
 
 ### 1.1 CDP Requirement Matrix (Mandatory vs Optional)
 
@@ -200,9 +200,10 @@ agent-pilot inspect "#product-card"
 agent-pilot wait "#dashboard-ready" --state visible --timeout 5000
 agent-pilot wait --text "Payment Successful" --timeout 5000
 
-# Pure sleep for a fixed duration (ms) or wait for document.readyState === "complete"
+# Pure sleep for a fixed duration (ms), wait for network idle, or wait for document.readyState === "complete"
 agent-pilot wait 1500
 agent-pilot wait --ms 1500
+agent-pilot wait --network-idle --idle-ms 500 --timeout 10000 --tab 12345
 agent-pilot wait
 ```
 
@@ -253,6 +254,10 @@ agent-pilot evaluate "document.querySelector('h1').innerText" --tab 12345
 # Evaluate a function with @ref / CSS selector arguments resolved to live DOM Elements, or read/save via disk
 agent-pilot evaluate "(btn, label) => ({ text: btn.innerText, label })" --arg "@1" --arg "primary" --tab 12345
 agent-pilot evaluate -f ./scripts/extract-table.js -o /tmp/table-data.json --tab 12345
+
+# Download a file inside the tab's authenticated browser session (cookies/CSRF included; max 20 MiB)
+agent-pilot download "#export-excel" -o /tmp/report.xlsx --tab 12345
+agent-pilot download "http://127.0.0.1:3000/export.xlsx" -o /tmp/report.xlsx --format json --tab 12345
 ```
 
 ---
@@ -375,8 +380,11 @@ agent-pilot heap gc [--tab 12345]
 # All-in-one DevTools snapshot (Console errors, failed Network requests, Web Vitals, DOM health, diagnostics)
 agent-pilot devtools [--tab 12345]
 
+# Ultra-compact combined error check (console errors + failed non-static API requests, skips perf metrics)
+agent-pilot check --tab 12345 [--all-nav] [--include-static] [--limit 25]
+
 # Filter network requests to the current navigation only (or a specific navigationId)
-agent-pilot network list --current-nav --tab 12345
+agent-pilot network list --current-nav --errors-only --exclude-static --summary --tab 12345
 agent-pilot network list --nav-id 2 --tab 12345
 
 # Virtual WebAuthn / Passkey authenticator management (tab-scoped CDP WebAuthn domain)
@@ -426,6 +434,10 @@ Execute an ordered sequence of browser actions in a single atomic network round-
 ```bash
 agent-pilot batch ./workflows/login-flow.json
 agent-pilot batch ./skills/agent-pilot/examples/step-recording-booking-flow.json
+# Or read JSON directly from stdin without creating a temp file:
+agent-pilot batch - --format json <<'EOF'
+{ "actions": [ { "type": "open", "url": "http://127.0.0.1:3000" }, { "type": "wait_for", "networkIdle": true }, { "type": "close" } ] }
+EOF
 ```
 
 ### Batch Script Format (`flow.json`):

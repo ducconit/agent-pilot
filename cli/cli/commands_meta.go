@@ -11,6 +11,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -59,18 +60,33 @@ func newBatchCommand() *cobra.Command {
 		if parseErr != nil {
 			return fmt.Errorf("❌ Tham số batch không hợp lệ: %v", parseErr)
 		}
-		if len(cmdArgs.Positional) < 1 {
-			fmt.Println("Sử dụng: agent-pilot batch <path-to-script.json> [--format json]")
-			return errUsage
-		}
-		if cmdArgs.Bool("help") || cmdArgs.Positional[0] == "help" {
-			fmt.Println("Sử dụng: agent-pilot batch <path-to-script.json> [--format json]")
+		if len(cmdArgs.Positional) == 1 && cmdArgs.Positional[0] == "help" || cmdArgs.Bool("help") {
+			fmt.Println("Sử dụng: agent-pilot batch <path-to-script.json|-> [--format json]")
 			return nil
 		}
-		filePath := cmdArgs.Positional[0]
-		raw, err := os.ReadFile(filePath)
-		if err != nil {
-			return fmt.Errorf("❌ Không thể đọc file: %v", err)
+		var raw []byte
+		var err error
+		if len(cmdArgs.Positional) == 1 && cmdArgs.Positional[0] == "-" {
+			raw, err = io.ReadAll(io.LimitReader(os.Stdin, config.MaxAPIBodyBytes))
+			if err != nil {
+				return fmt.Errorf("❌ Lỗi đọc batch JSON từ stdin: %v", err)
+			}
+		} else if len(cmdArgs.Positional) == 0 {
+			stat, statErr := os.Stdin.Stat()
+			if statErr == nil && (stat.Mode()&os.ModeCharDevice) == 0 {
+				raw, err = io.ReadAll(io.LimitReader(os.Stdin, config.MaxAPIBodyBytes))
+				if err != nil {
+					return fmt.Errorf("❌ Lỗi đọc batch JSON từ stdin: %v", err)
+				}
+			} else {
+				fmt.Println("Sử dụng: agent-pilot batch <path-to-script.json|-> [--format json]")
+				return errUsage
+			}
+		} else {
+			raw, err = os.ReadFile(cmdArgs.Positional[0])
+			if err != nil {
+				return fmt.Errorf("❌ Không thể đọc file: %v", err)
+			}
 		}
 
 		var payload map[string]interface{}
@@ -101,7 +117,7 @@ func newBatchCommand() *cobra.Command {
 		if mErr != nil {
 			fmt.Printf("✅ Kết quả thực thi Batch: %v\n", res)
 		} else {
-			if strings.EqualFold(cmdArgs.String("format", ""), "json") {
+			if strings.EqualFold(cmdArgs.String("format", ""), "json") || isCLIJSONOutput() {
 				fmt.Println(string(resJSON))
 			} else {
 				fmt.Printf("✅ Kết quả thực thi Batch:\n%s\n", string(resJSON))
@@ -223,7 +239,7 @@ func execVersionCommand(args []string) error {
 		fmt.Println("Sử dụng: agent-pilot version [--json|--short|--format json]")
 		return nil
 	}
-	if cmdArgs.Bool("json") || strings.EqualFold(cmdArgs.String("format", ""), "json") {
+	if cmdArgs.Bool("json") || strings.EqualFold(cmdArgs.String("format", ""), "json") || isCLIJSONOutput() {
 		payload := map[string]string{
 			"version": version.Raw(),
 			"display": version.String(),

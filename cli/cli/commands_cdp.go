@@ -99,6 +99,9 @@ func newNetworkCommand() *cobra.Command {
 			{Name: "current-nav", Aliases: []string{"no-preserved"}, IsBool: true},
 			{Name: "nav-id", Aliases: []string{"navigation-id"}},
 			{Name: "headers", Aliases: []string{"include-headers"}, IsBool: true},
+			{Name: "errors-only", Aliases: []string{"errors", "failed"}, IsBool: true},
+			{Name: "exclude-static", Aliases: []string{"no-static", "api-only"}, IsBool: true},
+			{Name: "summary", Aliases: []string{"compact"}, IsBool: true},
 			{Name: "tab", Aliases: []string{"t"}},
 		})
 		if err != nil {
@@ -131,6 +134,15 @@ func newNetworkCommand() *cobra.Command {
 		if cmdArgs.Bool("headers") {
 			extra["includeHeaders"] = true
 		}
+		if cmdArgs.Bool("errors-only") {
+			extra["errorsOnly"] = true
+		}
+		if cmdArgs.Bool("exclude-static") {
+			extra["excludeStatic"] = true
+		}
+		if cmdArgs.Bool("summary") {
+			extra["detail"] = "summary"
+		}
 		if len(cmdArgs.Positional) > 1 && (cmdArgs.Positional[0] == "get" || cmdArgs.Positional[0] == "body") {
 			if err := ExecGetNetworkResponseBody(cmdArgs.Positional[1], tabID); err != nil {
 				fmt.Fprintf(os.Stderr, "❌ Error: %v\n", err)
@@ -152,7 +164,45 @@ func newNetworkCommand() *cobra.Command {
 	f.Bool("current-nav", false, "Only show requests from the current navigation")
 	f.Int("nav-id", 0, "Filter requests by navigationId")
 	f.Bool("headers", false, "Include full HTTP request and response headers")
+	f.Bool("errors-only", false, "Only show failed or HTTP >=400 requests")
+	f.Bool("exclude-static", false, "Exclude static assets (images, CSS, fonts, media)")
+	f.Bool("summary", false, "Return compact request summaries to save tokens")
 	f.IntP("tab", "t", 0, "Target tab ID")
+	return cmd
+}
+
+func newCheckCommand() *cobra.Command {
+	cmd := newLeafCommand("check", []string{"health-check", "diagnostics"}, func(args []string) error {
+		cmdArgs, err := parseCmdArgs(args, []FlagDef{
+			{Name: "tab", Aliases: []string{"t"}},
+			{Name: "all-nav", IsBool: true},
+			{Name: "include-static", IsBool: true},
+			{Name: "limit"},
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "❌ Error: %v\n", err)
+			return errUsage
+		}
+		tabID, err := cmdArgs.TabID()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "❌ Error: %v\n", err)
+			return errUsage
+		}
+		limit, err := cmdArgs.Int("limit", 25)
+		if err != nil || limit <= 0 {
+			return fmt.Errorf("❌ Error: Giới hạn (limit) phải là số nguyên dương: %v", cmdArgs.Flags["limit"])
+		}
+		if err := ExecCheck(tabID, !cmdArgs.Bool("all-nav"), !cmdArgs.Bool("include-static"), limit); err != nil {
+			fmt.Fprintf(os.Stderr, "❌ Error: %v\n", err)
+			return errUsage
+		}
+		return nil
+	})
+	f := cmd.Flags()
+	f.IntP("tab", "t", 0, "Target tab ID")
+	f.Bool("all-nav", false, "Include console and network entries from previous navigations")
+	f.Bool("include-static", false, "Include static asset failures (images, CSS, fonts, media)")
+	f.Int("limit", 25, "Maximum number of entries per category")
 	return cmd
 }
 

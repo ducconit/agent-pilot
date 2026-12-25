@@ -24,6 +24,9 @@ func ExecCdpStatus(tabID interface{}) error {
 		return err
 	}
 	resMap, _ := res.(map[string]interface{})
+	if isCLIJSONOutput() {
+		return printCommandResult("json", "", res)
+	}
 	attached, _ := resMap["attached"].(bool)
 	if attached {
 		fmt.Printf("🟢 CDP attached (trusted input available) — tab %v\n", formatDisplayValue(resMap["tabId"]))
@@ -46,6 +49,9 @@ func ExecHandleDialog(accept bool, promptText string, tabID interface{}) error {
 	res, err := bridge.DispatchCommand("page.handleDialog", params, config.DefaultBridgePort())
 	if err != nil {
 		return err
+	}
+	if isCLIJSONOutput() {
+		return printCommandResult("json", "", res)
 	}
 	fmt.Printf("✅ Dialog handled (accept=%v): %v\n", accept, normalizeJSONNumbersForDisplay(res))
 	return nil
@@ -83,6 +89,9 @@ func ExecResizePage(width, height int, tabID interface{}) error {
 	res, err := bridge.DispatchCommand("emulation.resize", params, config.DefaultBridgePort())
 	if err != nil {
 		return err
+	}
+	if isCLIJSONOutput() {
+		return printCommandResult("json", "", res)
 	}
 	fmt.Printf("✅ Viewport resized to %dx%d: %v\n", width, height, normalizeJSONNumbersForDisplay(res))
 	return nil
@@ -131,6 +140,21 @@ func ExecGetNetworkResponseBody(requestId string, tabID interface{}) error {
 		"requestId": requestId,
 	}
 	return dispatchAndPrintJSON("network.getResponseBody", params, tabID)
+}
+
+func ExecCheck(tabID interface{}, currentNavOnly, excludeStatic bool, limit int) error {
+	if limit <= 0 {
+		limit = 25
+	}
+	params := map[string]interface{}{
+		"type":             "errors",
+		"detail":           "summary",
+		"errorsOnly":       true,
+		"excludeStatic":    excludeStatic,
+		"includePreserved": !currentNavOnly,
+		"limit":            limit,
+	}
+	return dispatchAndPrintJSON("devtools.getData", params, tabID)
 }
 
 func ExecListConsoleLogs(level string, limit int, clearLogs bool, tabID interface{}) error {

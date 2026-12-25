@@ -6,6 +6,22 @@
         "description": "Optional isolated context; context tab IDs are negative",
         "type": "string"
       },
+      "detail": {
+        "description": "Response verbosity: 'summary' returns compact entries without initiator/headers metadata",
+        "enum": [
+          "summary",
+          "full"
+        ],
+        "type": "string"
+      },
+      "errorsOnly": {
+        "description": "Only return failed or HTTP \u003e=400 requests",
+        "type": "boolean"
+      },
+      "excludeStatic": {
+        "description": "Exclude static assets (images, CSS, fonts, media)",
+        "type": "boolean"
+      },
       "filterUrl": {
         "description": "Filter requests matching URL substring",
         "type": "string"
@@ -47,6 +63,22 @@
       "contextId": {
         "description": "Optional isolated context; context tab IDs are negative",
         "type": "string"
+      },
+      "detail": {
+        "description": "Response verbosity: 'summary' returns compact entries without initiator/headers metadata",
+        "enum": [
+          "summary",
+          "full"
+        ],
+        "type": "string"
+      },
+      "errorsOnly": {
+        "description": "Only return failed or HTTP \u003e=400 requests",
+        "type": "boolean"
+      },
+      "excludeStatic": {
+        "description": "Exclude static assets (images, CSS, fonts, media)",
+        "type": "boolean"
       },
       "filterUrl": {
         "description": "Filter requests matching URL substring",

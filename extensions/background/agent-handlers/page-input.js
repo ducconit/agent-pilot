@@ -23,6 +23,7 @@ import {
 } from "../cdp-manager.js";
 import { sendTabMessageWithRetry } from "../tab-manager.js";
 import { getPositiveNumber } from "../batch-validation.js";
+import { waitForNetworkIdle } from "./devtools.js";
 
 const DEFAULT_EVAL_SCRIPTING_TIMEOUT_MS = 10000;
 const DEFAULT_EVAL_CDP_TIMEOUT_MS = 10000;
@@ -596,6 +597,18 @@ export const pageInputHandlers = {
       timeoutMs = getPositiveNumber(params.timeoutMs, params.timeout) || DEFAULTS.WAIT_FOR_TIMEOUT_MS;
     } catch (err) {
       return respond(null, err);
+    }
+    if (params.networkIdle && !params.selector && !params.text) {
+      let idleMs = 500;
+      try {
+        idleMs = getPositiveNumber(params.idleMs) || 500;
+      } catch (err) {
+        return respond(null, err);
+      }
+      waitForNetworkIdle(tabId, { idleMs, timeoutMs, broadcastFn: client.broadcastFn })
+        .then(res => respond(res))
+        .catch(err => respond(null, err));
+      return;
     }
     let sleepMs = 0;
     try {

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -555,5 +557,167 @@ func TestAgentNameDerivesAgentIDAndIsolatesCloseAll(t *testing.T) {
 	}
 	if p, _ := received[1]["params"].(map[string]interface{}); p["tabId"] != float64(201) {
 		t.Fatalf("expected tabId=201, got: %#v", p)
+	}
+}
+
+func TestP0P1CLICommands(t *testing.T) {
+	var received []map[string]interface{}
+	fakeExcelBytes := []byte("PK\x03\x04fake-xlsx-content")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/health":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"status":"ok"}`))
+		case "/api":
+			var req map[string]interface{}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			received = append(received, req)
+			w.Header().Set("Content-Type", "application/json")
+			method, _ := req["method"].(string)
+			switch method {
+			case "page.evaluate":
+				params, _ := req["params"].(map[string]interface{})
+				expr, _ := params["expression"].(string)
+				if strings.Contains(expr, "content-disposition") {
+					resp := map[string]interface{}{
+						"success": true,
+						"result": map[string]interface{}{
+							"ok":          true,
+							"status":      200,
+							"url":         "https://example.test/report.xlsx",
+							"contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+							"filename":    "report.xlsx",
+							"bytes":       len(fakeExcelBytes),
+							"base64":      base64.StdEncoding.EncodeToString(fakeExcelBytes),
+						},
+					}
+					_ = json.NewEncoder(w).Encode(resp)
+					return
+				}
+				_, _ = w.Write([]byte(`{"success":true,"result":{"value":2}}`))
+			case "page.waitFor":
+				_, _ = w.Write([]byte(`{"success":true,"result":{"success":true,"state":"network-idle","idleMs":400,"waitedMs":420}}`))
+			default:
+				_, _ = w.Write([]byte(`{"success":true,"result":{"summary":{"ok":true,"consoleErrors":0,"failedNetworkRequests":0}}}`))
+			}
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	parsedURL, _ := url.Parse(server.URL)
+	port, _ := strconv.Atoi(parsedURL.Port())
+
+	origStdout := os.Stdout
+	defer func() {
+		os.Stdout = origStdout
+		setCLIOutputFormat("")
+	}()
+
+	runCmd := func(args ...string) (string, error) {
+		rPipe, wPipe, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		os.Stdout = wPipe
+		root := newRootCommand()
+		root.SetArgs(normalizeLegacyFlags(append(args, "--port", strconv.Itoa(port))))
+		execErr := root.Execute()
+		_ = wPipe.Close()
+		os.Stdout = origStdout
+		outBytes, _ := io.ReadAll(rPipe)
+		_ = rPipe.Close()
+		return string(outBytes), execErr
+	}
+
+	tmpDir := t.TempDir()
+
+	// 1. evaluate -o writes file and returns compact metadata instead of dumping payload
+	evalOut := filepath.Join(tmpDir, "eval.json")
+	received = nil
+	out, err := runCmd("evaluate", "(() => ({value: 2}))()", "-o", evalOut, "--tab", "123")
+	if err != nil {
+		t.Fatalf("evaluate -o failed: %v", err)
+	}
+	if _, statErr := os.Stat(evalOut); statErr != nil {
+		t.Fatalf("expected eval output file %s to be written: %v (stdout=%s)", evalOut, statErr, out)
+	}
+	if !strings.Contains(out, `"saved": true`) {
+		t.Fatalf("expected compact saved metadata, got: %s", out)
+	}
+
+	// 2. evaluate --tab 123 --format json "(() => 1+1)()" must not treat --format as JS
+	received = nil
+	out, err = runCmd("evaluate", "--tab", "123", "--format", "json", "(() => 1+1)()")
+	if err != nil {
+		t.Fatalf("evaluate --format json failed: %v (stdout=%s)", err, out)
+	}
+	if p, _ := received[0]["params"].(map[string]interface{}); p["expression"] != "(() => 1+1)()" {
+		t.Fatalf("expected expression '(() => 1+1)()', got: %#v", p)
+	}
+
+	// 3. wait "hello" --format json returns clean JSON
+	received = nil
+	out, err = runCmd("wait", "hello", "--format", "json", "--tab", "123")
+	if err != nil {
+		t.Fatalf("wait --format json failed: %v", err)
+	}
+	if !strings.HasPrefix(strings.TrimSpace(out), "{") {
+		t.Fatalf("expected JSON output from wait --format json, got: %s", out)
+	}
+
+	// 4. wait --network-idle --idle-ms 400 --tab 123
+	received = nil
+	out, err = runCmd("wait", "--network-idle", "--idle-ms", "400", "--tab", "123")
+	if err != nil {
+		t.Fatalf("wait --network-idle failed: %v", err)
+	}
+	if p, _ := received[0]["params"].(map[string]interface{}); p["networkIdle"] != true || p["idleMs"] != float64(400) {
+		t.Fatalf("expected networkIdle=true idleMs=400, got: %#v", p)
+	}
+	if !strings.Contains(out, "network-idle") {
+		t.Fatalf("expected clean network-idle summary, got: %s", out)
+	}
+
+	// 5. console errors --format json
+	received = nil
+	if _, err := runCmd("console", "errors", "--format", "json", "--tab", "123"); err != nil {
+		t.Fatalf("console errors --format json failed: %v", err)
+	}
+
+	// 6. network list --current-nav --errors-only --exclude-static --summary --format json
+	received = nil
+	if _, err := runCmd("network", "list", "--current-nav", "--errors-only", "--exclude-static", "--summary", "--format", "json", "--tab", "123"); err != nil {
+		t.Fatalf("network list flags failed: %v", err)
+	}
+	if p, _ := received[0]["params"].(map[string]interface{}); p["errorsOnly"] != true || p["excludeStatic"] != true || p["detail"] != "summary" || p["includePreserved"] != false {
+		t.Fatalf("unexpected network list params: %#v", p)
+	}
+
+	// 7. check --tab 123 dispatches devtools.getData type=errors detail=summary
+	received = nil
+	if _, err := runCmd("check", "--tab", "123"); err != nil {
+		t.Fatalf("check failed: %v", err)
+	}
+	if received[0]["method"] != "devtools.getData" {
+		t.Fatalf("expected devtools.getData, got %#v", received[0])
+	}
+	if p, _ := received[0]["params"].(map[string]interface{}); p["type"] != "errors" || p["detail"] != "summary" || p["errorsOnly"] != true || p["excludeStatic"] != true {
+		t.Fatalf("unexpected check params: %#v", p)
+	}
+
+	// 8. download writes raw binary and never dumps base64
+	dlOut := filepath.Join(tmpDir, "report.xlsx")
+	received = nil
+	out, err = runCmd("download", "https://example.test/report.xlsx", "-o", dlOut, "--format", "json", "--tab", "123")
+	if err != nil {
+		t.Fatalf("download failed: %v", err)
+	}
+	gotBytes, readErr := os.ReadFile(dlOut)
+	if readErr != nil || !bytes.Equal(gotBytes, fakeExcelBytes) {
+		t.Fatalf("downloaded file mismatch: err=%v got=%q", readErr, gotBytes)
+	}
+	if strings.Contains(out, base64.StdEncoding.EncodeToString(fakeExcelBytes)) || !strings.Contains(out, `"saved": true`) {
+		t.Fatalf("expected compact metadata without base64, got: %s", out)
 	}
 }

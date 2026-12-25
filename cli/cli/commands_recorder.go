@@ -108,7 +108,13 @@ func newRecorderCommand() *cobra.Command {
 		if operation == "recorder.measure" {
 			measureResult, measureErr := bridge.RunRecorderMeasure(tabID, params, config.DefaultBridgePort(), bridge.DispatchCommand)
 			result = measureResult
-			format := parsed.String("format", "json")
+			format := parsed.String("format", "")
+			if format == "" {
+				format = getCLIOutputFormat()
+			}
+			if format == "" {
+				format = "json"
+			}
 			if err := printCommandResult(format, "✅ Recorder measure: %v\n", result); err != nil {
 				return err
 			}
@@ -123,7 +129,13 @@ func newRecorderCommand() *cobra.Command {
 				return dispatchErr
 			}
 		}
-		format := parsed.String("format", "json")
+		format := parsed.String("format", "")
+		if format == "" {
+			format = getCLIOutputFormat()
+		}
+		if format == "" {
+			format = "json"
+		}
 		if operation == "flow.export" && bridge.RecorderResultFailure(result) == nil {
 			// The CLI export is intentionally a directly importable Chrome
 			// Recorder JSON document. MCP keeps the richer envelope containing

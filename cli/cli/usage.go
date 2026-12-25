@@ -37,11 +37,13 @@ THAO TÁC TRỰC TIẾP TRÊN TRÌNH DUYỆT (DÀNH CHO TESTER / QC / SCRIPT / A
   key <key1> [key2...]          Gửi phím đơn, tổ hợp phím hoặc chuỗi nhiều phím (Ctrl+A, Ctrl+V, 1, 2, 3, Enter...)
   upload <sel> <file1...>       Tải file từ máy lên ô nhập liệu file input qua CDP
   dialog <accept|dismiss>       Tự động xử lý hộp thoại alert, confirm, prompt
-  wait <selector|text>          Chờ selector hoặc text xuất hiện với timeout
+  wait <selector|text|ms>       Chờ selector, text, sleep hoặc --network-idle [--idle-ms 500]
   emulate [tùy chọn]            Giả lập mạng (slow-3g, offline), CPU throttling, theme (dark/light)
   resize <width> <height>       Thay đổi kích thước khung nhìn viewport
-  network [list|get <id>]       Xem danh sách request HTTP hoặc lấy response body
+  network [list|get <id>]       Xem request HTTP (--errors-only, --exclude-static, --summary, --current-nav)
   console [list|errors|clear]   Xem lịch sử Console logs và Page errors (Runtime exceptions)
+  check [--tab <id>]            Gộp console errors + failed API network requests trong 1 lệnh gọn
+  download <url|sel> -o <path>  Tải file kèm cookie/session của tab về đĩa (tối đa 20 MiB)
   trace <start|stop>            Ghi raw trace đầy đủ, bottlenecks và DevTools insights
   devtools <operation>          CSS, Lighthouse, audit drill-down, video, context riêng, worker, AX
   metrics                       Lấy chỉ số chuyên sâu (Core Web Vitals: LCP/CLS/FCP/TTFB/TBT, DOM Health, Heap)
@@ -58,7 +60,7 @@ THAO TÁC TRỰC TIẾP TRÊN TRÌNH DUYỆT (DÀNH CHO TESTER / QC / SCRIPT / A
   busy [on|off]                 Bật/tắt viền phát sáng và chỉ báo trạng thái AI Agent trên tab
   evaluate <script>             Thực thi mã JavaScript (-f <file>, stdin, hoặc string; Alias: eval)
   tabs                          Liệt kê danh sách tất cả các tab đang mở (Alias: list, ls)
-  batch <script.json>           Thực thi chuỗi hành động automation từ file JSON
+  batch <script.json|->         Thực thi chuỗi hành động automation từ file JSON hoặc stdin (-)
   recorder <operation>          Ghi, phát lại và quản lý luồng thao tác (start, stop, replay, export, import, measure)
   feedback [list|wait]          Xem danh sách hoặc chờ phản hồi từ người dùng
 
@@ -86,7 +88,7 @@ TÙY CHỌN BỔ SUNG:
   --enter                       Bấm Enter sau khi gõ xong
   -f, --file <path>             Đường dẫn file script JS cho lệnh eval
   --max <n>                     Số lượng phần tử tối đa cho snapshot (Mặc định: 80)
-  --format <text|json>          Định dạng xuất cho snapshot (Mặc định: text)
+  --format <text|json>          Định dạng xuất toàn cục cho mọi lệnh (png|jpeg|webp cho screenshot)
   --submit <selector>           Phần tử nút submit sau khi fill form
   --version, -v                 Hiển thị thông tin phiên bản Agent Pilot CLI
   --help, -h                    Hiển thị hướng dẫn sử dụng này

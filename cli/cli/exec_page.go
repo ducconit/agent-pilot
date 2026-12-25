@@ -62,9 +62,15 @@ func mergeExtraParams(params map[string]interface{}, extra ...map[string]interfa
 // useful to scripts and agents.
 func commandOutputFormat(extra ...map[string]interface{}) string {
 	for _, m := range extra {
-		if value, ok := m["format"].(string); ok && strings.EqualFold(strings.TrimSpace(value), "json") {
-			return "json"
+		if value, ok := m["format"].(string); ok && strings.TrimSpace(value) != "" {
+			if strings.EqualFold(strings.TrimSpace(value), "json") {
+				return "json"
+			}
+			return "text"
 		}
+	}
+	if isCLIJSONOutput() {
+		return "json"
 	}
 	return "text"
 }
@@ -115,6 +121,9 @@ func ExecType(selector, text string, clear, enter bool, tabID interface{}, extra
 	if err != nil {
 		return err
 	}
+	if isCLIJSONOutput() {
+		return printCommandResult("json", "", res)
+	}
 	fmt.Printf("✅ Typed text '%s' into '%s': %v\n", text, selector, normalizeJSONNumbersForDisplay(res))
 	return nil
 }
@@ -132,6 +141,9 @@ func ExecScroll(deltaX, deltaY float64, tabID interface{}, extra ...map[string]i
 	res, err := bridge.DispatchCommand("page.scroll", params, config.DefaultBridgePort())
 	if err != nil {
 		return err
+	}
+	if isCLIJSONOutput() {
+		return printCommandResult("json", "", res)
 	}
 	fmt.Printf("✅ Scrolled (dx=%v, dy=%v): %v\n", deltaX, deltaY, normalizeJSONNumbersForDisplay(res))
 	return nil
@@ -248,7 +260,12 @@ func ExecClose(tabID interface{}, extra ...map[string]interface{}) error {
 	if strings.EqualFold(commandOutputFormat(extra...), "json") {
 		return printCommandResult("json", "", res)
 	}
-	fmt.Printf("✅ Closed tab: %s%v\n", extractTabTag(res), normalizeJSONNumbersForDisplay(res))
+	tag := strings.TrimSpace(extractTabTag(res))
+	if tag != "" {
+		fmt.Printf("✅ Closed tab: %s\n", tag)
+	} else {
+		fmt.Println("✅ Closed tab")
+	}
 	return nil
 }
 
@@ -263,7 +280,12 @@ func ExecCloseMultiple(tabIDs []int, format string) error {
 		}
 		results = append(results, res)
 		if !strings.EqualFold(format, "json") {
-			fmt.Printf("✅ Closed tab: %s%v\n", extractTabTag(res), normalizeJSONNumbersForDisplay(res))
+			tag := strings.TrimSpace(extractTabTag(res))
+			if tag != "" {
+				fmt.Printf("✅ Closed tab: %s\n", tag)
+			} else {
+				fmt.Printf("✅ Closed tab: [Tab #%d]\n", id)
+			}
 		}
 	}
 	if strings.EqualFold(format, "json") {
@@ -407,6 +429,13 @@ func ExecScreenshotWithOptions(mode, selector, clipStr, outputPath string, tabID
 		return err
 	}
 
+	if isCLIJSONOutput() {
+		return printCommandResult("json", "", map[string]interface{}{
+			"saved": true,
+			"path":  savedPath,
+			"bytes": byteCount,
+		})
+	}
 	fmt.Printf("📸 Screenshot saved to %s (%d bytes)\n", savedPath, byteCount)
 	return nil
 }
@@ -424,6 +453,9 @@ func ExecInspect(selector string, tabID interface{}, extra ...map[string]interfa
 	if err != nil {
 		return err
 	}
+	if isCLIJSONOutput() {
+		return printCommandResult("json", "", res)
+	}
 	resMap, _ := res.(map[string]interface{})
 	fmt.Printf("🎯 Element details for '%s':\n", selector)
 	for k, v := range resMap {
@@ -437,7 +469,7 @@ func ExecListTabs(jsonOutput ...bool) error {
 	if err != nil {
 		return err
 	}
-	if len(jsonOutput) > 0 && jsonOutput[0] {
+	if (len(jsonOutput) > 0 && jsonOutput[0]) || isCLIJSONOutput() {
 		payload, marshalErr := json.Marshal(res)
 		if marshalErr != nil {
 			return marshalErr
@@ -492,6 +524,9 @@ func ExecBusy(busy bool, action string, tabID interface{}) error {
 	if err != nil {
 		return err
 	}
+	if isCLIJSONOutput() {
+		return printCommandResult("json", "", res)
+	}
 	fmt.Printf("✅ Agent busy indicator set to %v (%s): %v\n", busy, action, normalizeJSONNumbersForDisplay(res))
 	return nil
 }
@@ -516,6 +551,9 @@ func ExecSession(subcmd string, name string, tabID interface{}) error {
 	res, err := bridge.DispatchCommand(method, params, config.DefaultBridgePort())
 	if err != nil {
 		return err
+	}
+	if isCLIJSONOutput() {
+		return printCommandResult("json", "", res)
 	}
 	if method == "session.start" {
 		desc := name
@@ -626,6 +664,9 @@ func ExecFillForm(fields []map[string]interface{}, submitSelector string, pressE
 	if err != nil {
 		return err
 	}
+	if isCLIJSONOutput() {
+		return printCommandResult("json", "", res)
+	}
 	jsonB, err := json.MarshalIndent(res, "", "  ")
 	if err != nil {
 		fmt.Printf("✅ Form filled: %v\n", res)
@@ -647,6 +688,9 @@ func ExecHover(selector string, tabID interface{}, extra ...map[string]interface
 	if err != nil {
 		return err
 	}
+	if isCLIJSONOutput() {
+		return printCommandResult("json", "", res)
+	}
 	fmt.Printf("✅ Hovered on %s: %v\n", selector, normalizeJSONNumbersForDisplay(res))
 	return nil
 }
@@ -658,6 +702,9 @@ func ExecDrag(params map[string]interface{}, tabID interface{}) error {
 	res, err := bridge.DispatchCommand("page.drag", params, config.DefaultBridgePort())
 	if err != nil {
 		return err
+	}
+	if isCLIJSONOutput() {
+		return printCommandResult("json", "", res)
 	}
 	fmt.Printf("✅ Drag dispatched: %v\n", normalizeJSONNumbersForDisplay(res))
 	return nil
@@ -691,6 +738,10 @@ func ExecPressKey(key, selector string, tabID interface{}, extra ...map[string]i
 }
 
 func ExecWaitFor(selector, text, state string, timeoutMs int, tabID interface{}) error {
+	return ExecWaitForWithOptions(selector, text, state, timeoutMs, 500, false, tabID)
+}
+
+func ExecWaitForWithOptions(selector, text, state string, timeoutMs, idleMs int, networkIdle bool, tabID interface{}) error {
 	params := map[string]interface{}{}
 	if selector != "" {
 		params["selector"] = selector
@@ -698,7 +749,15 @@ func ExecWaitFor(selector, text, state string, timeoutMs int, tabID interface{})
 	if text != "" {
 		params["text"] = text
 	}
-	if state == "sleep" && selector == "" && text == "" {
+	if networkIdle && selector == "" && text == "" {
+		params["networkIdle"] = true
+		if idleMs > 0 {
+			params["idleMs"] = idleMs
+		}
+		if timeoutMs > 0 {
+			params["timeoutMs"] = timeoutMs
+		}
+	} else if state == "sleep" && selector == "" && text == "" {
 		if timeoutMs > 0 {
 			params["waitMs"] = timeoutMs
 			params["timeoutMs"] = timeoutMs
@@ -723,7 +782,28 @@ func ExecWaitFor(selector, text, state string, timeoutMs int, tabID interface{})
 			return fmt.Errorf("%v", resMap["error"])
 		}
 	}
-	fmt.Printf("✅ Wait successful: %v\n", normalizeJSONNumbersForDisplay(res))
+	if isCLIJSONOutput() {
+		return printCommandResult("json", "", res)
+	}
+	if resMap, ok := res.(map[string]interface{}); ok {
+		waited := normalizeJSONNumbersForDisplay(resMap["waitedMs"])
+		st, _ := resMap["state"].(string)
+		switch {
+		case st == "network-idle":
+			fmt.Printf("✅ Wait successful (network-idle, %vms)\n", waited)
+			return nil
+		case st == "slept":
+			fmt.Printf("✅ Wait successful (slept %vms)\n", waited)
+			return nil
+		case text != "":
+			fmt.Printf("✅ Wait successful (text %q, %vms)\n", text, waited)
+			return nil
+		case selector != "":
+			fmt.Printf("✅ Wait successful (selector %q, %vms)\n", selector, waited)
+			return nil
+		}
+	}
+	fmt.Println("✅ Wait successful")
 	return nil
 }
 
@@ -747,6 +827,9 @@ func ExecUploadFile(selector string, files []string, tabID interface{}, extra ..
 	res, err := bridge.DispatchCommand("page.uploadFile", params, config.DefaultBridgePort())
 	if err != nil {
 		return err
+	}
+	if isCLIJSONOutput() {
+		return printCommandResult("json", "", res)
 	}
 	fmt.Printf("✅ Files uploaded to %s: %v\n", selector, normalizeJSONNumbersForDisplay(res))
 	return nil

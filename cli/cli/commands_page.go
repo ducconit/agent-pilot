@@ -214,7 +214,13 @@ func runCloseCommand(args []string) error {
 		fmt.Fprintf(os.Stderr, "❌ Error: %v\n", err)
 		return errUsage
 	}
-	format := cmdArgs.String("format", "text")
+	format := cmdArgs.String("format", "")
+	if format == "" {
+		format = getCLIOutputFormat()
+	}
+	if format == "" {
+		format = "text"
+	}
 	if cmdArgs.Bool("all") {
 		if err := ExecCloseAll(format); err != nil {
 			return fmt.Errorf("❌ Error: %w", err)
@@ -680,13 +686,13 @@ func newKeyCommand() *cobra.Command {
 
 func newWaitCommand() *cobra.Command {
 	cmd := newLeafCommand("wait", []string{"wait-for", "sleep"}, func(args []string) error {
-		sel, text, state, timeout, targetTab, err := parseWaitArgs(args)
+		sel, text, state, timeout, idleMs, networkIdle, targetTab, err := parseWaitArgsWithOptions(args)
 		if err != nil {
 			fmt.Printf("❌ %v\n", err)
-			fmt.Println("Sử dụng: agent-pilot wait [selector|text|ms] [--text <text>] [--state <visible|attached|hidden>] [--timeout <ms>] [--sleep <ms>] [--tab <id>]")
+			fmt.Println("Sử dụng: agent-pilot wait [selector|text|ms] [--text <text>] [--state <visible|attached|hidden>] [--network-idle [--idle-ms <ms>]] [--timeout <ms>] [--sleep <ms>] [--tab <id>]")
 			return errUsage
 		}
-		if err := ExecWaitFor(sel, text, state, timeout, targetTab); err != nil {
+		if err := ExecWaitForWithOptions(sel, text, state, timeout, idleMs, networkIdle, targetTab); err != nil {
 			fmt.Fprintf(os.Stderr, "❌ Error: %v\n", err)
 			return errUsage
 		}
@@ -700,6 +706,8 @@ func newWaitCommand() *cobra.Command {
 	f.String("state", "visible", "Wait state: visible|attached|hidden")
 	f.String("text", "", "Text to wait for")
 	f.StringP("selector", "s", "", "Element selector to wait for")
+	f.Bool("network-idle", false, "Wait until no non-streaming network requests are in flight")
+	f.Int("idle-ms", 500, "Quiet period in ms required for --network-idle")
 	return cmd
 }
 
@@ -827,7 +835,13 @@ func newSnapshotCommand() *cobra.Command {
 			fmt.Fprintf(os.Stderr, "❌ Error: invalid --max value\n")
 			return errUsage
 		}
-		format := cmdArgs.String("format", "text")
+		format := cmdArgs.String("format", "")
+		if format == "" {
+			format = getCLIOutputFormat()
+		}
+		if format == "" {
+			format = "text"
+		}
 		extra := map[string]interface{}{}
 		if cmdArgs.Bool("screenshot") {
 			extra["includeScreenshot"] = true

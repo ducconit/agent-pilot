@@ -24,6 +24,11 @@ import {
 import { sendCdpCommand } from "../cdp-manager.js";
 import { extractPerformanceHeaders } from "../cdp-events.js";
 import {
+  isStaticNetworkEntry,
+  isFailedNetworkEntry,
+  compactNetworkEntry
+} from "./devtools.js";
+import {
   extensionProtocolUnavailable,
   isSelfExtension,
   normalizeExtensionAction,
@@ -161,11 +166,18 @@ export const systemHandlers = {
     if (params.resourceType) {
       requests = requests.filter(r => r.type && r.type.toLowerCase() === params.resourceType.toLowerCase());
     }
+    if (params.excludeStatic) {
+      requests = requests.filter(r => !isStaticNetworkEntry(r));
+    }
+    if (params.errorsOnly) {
+      requests = requests.filter(r => isFailedNetworkEntry(r));
+    }
     const rawLimit = Number(params.limit);
     const limit = (!isNaN(rawLimit) && rawLimit > 0)
       ? Math.max(1, Math.min(Math.floor(rawLimit), NETWORK_LIST_LIMIT_MAX))
       : NETWORK_LIST_LIMIT_DEFAULT;
     const includeHeaders = Boolean(params.includeHeaders);
+    const useSummary = params.summary === true || String(params.detail || "").toLowerCase() === "summary";
     const sliced = requests.slice(-limit);
     let totalTransferBytes = 0;
     const statusCounts = {};
@@ -184,6 +196,9 @@ export const systemHandlers = {
       byType[typeKey].count += 1;
       byType[typeKey].transferKB = Math.round((byType[typeKey].transferKB + bytes / 1024) * 10) / 10;
 
+      if (useSummary) {
+        return compactNetworkEntry({ ...r, transferKB });
+      }
       const perfHeaders = r.headers ? extractPerformanceHeaders(r.headers) : {};
       const item = {
         ...r,

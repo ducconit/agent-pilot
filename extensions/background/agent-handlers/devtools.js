@@ -29,17 +29,95 @@ function compactConsoleEntry(entry) {
   };
 }
 
-function compactNetworkEntry(entry) {
-  return {
+export function isStaticNetworkEntry(entry) {
+  if (!entry) return false;
+  const rType = String(entry.type || "").toLowerCase();
+  if (STATIC_RESOURCE_TYPES.has(rType)) return true;
+  const url = entry.url || "";
+  return url.startsWith("data:") || STATIC_URL_RE.test(url);
+}
+
+export function isFailedNetworkEntry(entry) {
+  if (!entry) return false;
+  return (
+    entry.status === "failed" ||
+    Boolean(entry.errorText) ||
+    (typeof entry.status === "number" && entry.status >= 400)
+  );
+}
+
+export function compactNetworkEntry(entry) {
+  const out = {
     id: entry.id,
-    navigationId: entry.navigationId,
     method: entry.method,
     status: entry.status,
-    statusText: entry.statusText,
     type: entry.type,
     url: entry.url,
-    finished: entry.finished,
-    errorText: entry.errorText
+    finished: entry.finished
+  };
+  if (entry.durationMs !== undefined) out.durationMs = entry.durationMs;
+  if (entry.transferKB !== undefined) out.transferKB = entry.transferKB;
+  if (entry.errorText !== undefined) out.errorText = entry.errorText;
+  return out;
+}
+
+const NETWORK_IDLE_POLL_MS = 50;
+const NETWORK_IDLE_MAX_AGE_MS = 30000;
+const NETWORK_IDLE_IGNORED_TYPES = new Set(["websocket", "eventsource"]);
+
+/**
+ * Poll the tab's CDP network buffer until zero in-flight requests remain
+ * continuously for `idleMs`. Ignores long-lived WebSocket/EventSource streams
+ * and stale entries older than 30s.
+ */
+export async function waitForNetworkIdle(tabId, { idleMs = 500, timeoutMs = 10000, broadcastFn = null } = {}) {
+  if (!attachedTabs.has(tabId)) {
+    await attachDebugger(tabId, broadcastFn).catch((err) => {
+      console.warn("[AgentPilot] Auto attach debugger failed for network-idle:", err);
+    });
+  }
+  const clampedIdle = Math.max(100, Math.min(Number(idleMs) || 500, 10000));
+  const clampedTimeout = Math.max(100, Number(timeoutMs) || 10000);
+  const start = Date.now();
+  let idleSince = null;
+  let lastPending = 0;
+
+  while (Date.now() - start <= clampedTimeout) {
+    const buffer = getBuffer(tabId);
+    const currentNavId = buffer.navigationId || 1;
+    const now = Date.now();
+    let pending = 0;
+    for (const req of buffer.network.values()) {
+      if ((req.navigationId || 1) !== currentNavId) continue;
+      const rType = String(req.type || "").toLowerCase();
+      if (NETWORK_IDLE_IGNORED_TYPES.has(rType)) continue;
+      const wallTime = Number(req.wallTime) || 0;
+      if (wallTime > 0 && now - wallTime >= NETWORK_IDLE_MAX_AGE_MS) continue;
+      if (req.status === "pending" || (!req.finished && req.status !== "failed" && !req.errorText)) {
+        pending += 1;
+      }
+    }
+    lastPending = pending;
+    if (pending === 0) {
+      if (idleSince === null) {
+        idleSince = now;
+      } else if (now - idleSince >= clampedIdle) {
+        return {
+          success: true,
+          state: "network-idle",
+          idleMs: clampedIdle,
+          waitedMs: now - start
+        };
+      }
+    } else {
+      idleSince = null;
+    }
+    await new Promise((r) => setTimeout(r, NETWORK_IDLE_POLL_MS));
+  }
+
+  return {
+    success: false,
+    error: `Timed out waiting for network idle after ${clampedTimeout}ms (${lastPending} pending)`
   };
 }
 
@@ -88,12 +166,17 @@ export async function collectDevtoolsData(tabId, params = {}, broadcastFn = null
       requestedType = "console";
     } else if (params.network === true && params.console === false && !params.performance) {
       requestedType = "network";
+    } else if (params.console === true && params.network === true && params.performance === false) {
+      requestedType = "errors";
     } else if (params.performance === true && params.console === false && params.network === false) {
       requestedType = "performance";
     } else {
       requestedType = "all";
     }
   }
+  const wantConsole = requestedType === "all" || requestedType === "console" || requestedType === "errors";
+  const wantNetwork = requestedType === "all" || requestedType === "network" || requestedType === "errors";
+  const wantPerformance = requestedType === "all" || requestedType === "performance";
   const limit = Math.min(Math.max(Number(params.limit) || LIMITS.DEVTOOLS_FETCH_DEFAULT, 1), LIMITS.DEVTOOLS_FETCH_MAX);
   const filterOrigin = params.filterOrigin !== false;
   const errorsOnly = Boolean(params.errorsOnly);
@@ -105,7 +188,7 @@ export async function collectDevtoolsData(tabId, params = {}, broadcastFn = null
   let networkData = undefined;
   let performanceData = undefined;
 
-  if (requestedType === "all" || requestedType === "console") {
+  if (wantConsole) {
     let logs = buffer.console;
     if (hasNavFilter) {
       logs = logs.filter((item) => (item.navigationId || 1) === targetNavId);
@@ -139,7 +222,7 @@ export async function collectDevtoolsData(tabId, params = {}, broadcastFn = null
     }
   }
 
-  if (requestedType === "all" || requestedType === "network") {
+  if (wantNetwork) {
     let reqs = Array.from(buffer.network.values());
     if (hasNavFilter) {
       reqs = reqs.filter((item) => (item.navigationId || 1) === targetNavId);
@@ -151,20 +234,10 @@ export async function collectDevtoolsData(tabId, params = {}, broadcastFn = null
       });
     }
     if (excludeStatic) {
-      reqs = reqs.filter(item => {
-        const rType = String(item.type || "").toLowerCase();
-        if (STATIC_RESOURCE_TYPES.has(rType)) return false;
-        const url = item.url || "";
-        if (url.startsWith("data:") || STATIC_URL_RE.test(url)) return false;
-        return true;
-      });
+      reqs = reqs.filter(item => !isStaticNetworkEntry(item));
     }
     if (errorsOnly) {
-      reqs = reqs.filter(item =>
-        item.status === "failed" ||
-        Boolean(item.errorText) ||
-        (typeof item.status === "number" && item.status >= 400)
-      );
+      reqs = reqs.filter(item => isFailedNetworkEntry(item));
     }
     reqs = reqs.slice(-limit);
     if (!includeHeaders) {
@@ -179,7 +252,7 @@ export async function collectDevtoolsData(tabId, params = {}, broadcastFn = null
     }
   }
 
-  if (requestedType === "all" || requestedType === "performance") {
+  if (wantPerformance) {
     try {
       const perfDetails = await getPerformanceMetrics(tabId, params);
       const metricsMap = perfDetails.metrics || {};
@@ -229,6 +302,9 @@ export async function collectDevtoolsData(tabId, params = {}, broadcastFn = null
   if (networkData !== undefined) {
     summary.networkRequests = networkData.length;
     summary.failedNetworkRequests = failedNetworkRequests;
+  }
+  if (consoleData !== undefined || networkData !== undefined) {
+    summary.ok = (consoleErrorCount || 0) === 0 && (failedNetworkRequests || 0) === 0;
   }
   if (performanceData !== undefined) {
     summary.jsHeapUsedMB = performanceData?.jsHeapUsedMB;

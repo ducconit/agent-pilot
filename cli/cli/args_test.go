@@ -621,3 +621,58 @@ func TestExtractProcessOptionsAgentID(t *testing.T) {
 		t.Fatal("expected empty --agent to fail")
 	}
 }
+
+func TestParseEvalArgsWithDoubleDashOAndFormat(t *testing.T) {
+	outPath := "/tmp/eval_test_o.json"
+	// Simulate normalizeLegacyFlags turning `-o` into `--o`
+	args := normalizeLegacyFlags([]string{"--tab", "123", "--format", "json", "(() => 1+1)()", "-o", outPath})
+	script, tab, extra, err := parseEvalArgsWithOptions(args)
+	if err != nil {
+		t.Fatalf("parseEvalArgsWithOptions failed: %v", err)
+	}
+	if script != "(() => 1+1)()" {
+		t.Fatalf("unexpected script: %q", script)
+	}
+	if tab != 123 {
+		t.Fatalf("expected tab 123, got %v", tab)
+	}
+	if extra["filePath"] != outPath {
+		t.Fatalf("expected filePath=%q, got %#v", outPath, extra["filePath"])
+	}
+	if !isCLIJSONOutput() {
+		t.Fatal("expected cliOutputFormat=json")
+	}
+	setCLIOutputFormat("")
+
+	// Also support `--o=<path>`
+	argsEq := normalizeLegacyFlags([]string{"1+1", "-o=" + outPath})
+	_, _, extraEq, err := parseEvalArgsWithOptions(argsEq)
+	if err != nil || extraEq["filePath"] != outPath {
+		t.Fatalf("expected filePath=%q for -o=, got extra=%#v err=%v", outPath, extraEq, err)
+	}
+}
+
+func TestExtractGlobalOutputFormat(t *testing.T) {
+	args1, fmt1 := extractGlobalOutputFormat([]string{"--tab", "5", "--format", "json", "hello"})
+	if fmt1 != "json" || len(args1) != 3 || args1[0] != "--tab" || args1[2] != "hello" {
+		t.Fatalf("unexpected json strip: fmt=%q args=%#v", fmt1, args1)
+	}
+	args2, fmt2 := extractGlobalOutputFormat([]string{"-o", "/tmp/a.webp", "--format", "webp"})
+	if fmt2 != "" || len(args2) != 4 {
+		t.Fatalf("expected image format webp untouched: fmt=%q args=%#v", fmt2, args2)
+	}
+	args3, fmt3 := extractGlobalOutputFormat([]string{"--", "--format", "json"})
+	if fmt3 != "" || len(args3) != 3 {
+		t.Fatalf("expected flags after -- untouched: fmt=%q args=%#v", fmt3, args3)
+	}
+}
+
+func TestParseWaitArgsNetworkIdle(t *testing.T) {
+	sel, text, state, timeout, idleMs, networkIdle, tab, err := parseWaitArgsWithOptions([]string{"--network-idle", "--idle-ms", "300", "--timeout", "8000", "--tab", "42"})
+	if err != nil {
+		t.Fatalf("parseWaitArgsWithOptions failed: %v", err)
+	}
+	if sel != "" || text != "" || state != "network-idle" || !networkIdle || idleMs != 300 || timeout != 8000 || tab != 42 {
+		t.Fatalf("unexpected wait network-idle parse: sel=%q text=%q state=%q timeout=%d idleMs=%d networkIdle=%v tab=%v", sel, text, state, timeout, idleMs, networkIdle, tab)
+	}
+}

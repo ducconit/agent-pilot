@@ -3118,6 +3118,72 @@ record(
   );
 }
 
+// 55. P0/P1 optimization handlers: network.listRequests filters/summary, devtools.getData type=errors, page.waitFor networkIdle
+{
+  const tabId55 = 5501;
+  attachedTabs.add(tabId55);
+  devtoolsBuffers.set(tabId55, {
+    navigationId: 2,
+    console: [
+      { id: "c1", msgid: 1, navigationId: 2, type: "log", text: "ok log", timestamp: 100 },
+      { id: "c2", msgid: 2, navigationId: 2, type: "error", text: "boom error", timestamp: 101 }
+    ],
+    network: new Map([
+      ["r1", { id: "r1", navigationId: 2, method: "GET", url: "https://example.test/app.css", type: "Stylesheet", status: 404, finished: true, wallTime: Date.now() }],
+      ["r2", { id: "r2", navigationId: 2, method: "GET", url: "https://example.test/api/ok", type: "Fetch", status: 200, finished: true, durationMs: 25, encodedDataLength: 2048, initiator: { type: "script" }, wallTime: Date.now() }],
+      ["r3", { id: "r3", navigationId: 2, method: "POST", url: "https://example.test/api/fail", type: "XHR", status: 500, finished: true, durationMs: 80, encodedDataLength: 512, initiator: { type: "script" }, errorText: "", wallTime: Date.now() }]
+    ])
+  });
+  const client55 = {
+    getTargetTabId: async (id) => id || tabId55,
+    broadcastFn: () => {}
+  };
+  const callHandler = (name, params) => new Promise((resolve, reject) => {
+    AGENT_COMMAND_HANDLERS[name](client55, params, (res, err) => err ? reject(err) : resolve(res));
+  });
+
+  const netFiltered = await callHandler("network.listRequests", {
+    tabId: tabId55,
+    includePreserved: false,
+    excludeStatic: true,
+    errorsOnly: true,
+    detail: "summary"
+  });
+  const dtErrors = await callHandler("devtools.getData", {
+    tabId: tabId55,
+    type: "errors",
+    detail: "summary",
+    errorsOnly: true,
+    excludeStatic: true,
+    includePreserved: false
+  });
+  const idleRes = await callHandler("page.waitFor", {
+    tabId: tabId55,
+    networkIdle: true,
+    idleMs: 100,
+    timeoutMs: 1000
+  });
+  // Cleanup synthetic tab entry
+  devtoolsBuffers.delete(tabId55);
+  attachedTabs.delete(tabId55);
+
+  const req0 = netFiltered?.requests?.[0];
+  recorder.record(
+    "network.listRequests filters/summary, devtools.getData type=errors & page.waitFor networkIdle",
+    netFiltered?.matchingCount === 1 &&
+      req0?.id === "r3" &&
+      req0?.initiator === undefined &&
+      req0?.durationMs === 80 &&
+      dtErrors?.performance === undefined &&
+      dtErrors?.summary?.ok === false &&
+      dtErrors?.summary?.consoleErrors === 1 &&
+      dtErrors?.summary?.failedNetworkRequests === 1 &&
+      idleRes?.success === true &&
+      idleRes?.state === "network-idle",
+    `netCount=${netFiltered?.matchingCount}, req0=${JSON.stringify(req0)}, dtSummary=${JSON.stringify(dtErrors?.summary)}, idle=${JSON.stringify(idleRes)}`
+  );
+}
+
 } catch (err) {
   console.error("❌ Exception during test:", err);
   process.exitCode = 1;

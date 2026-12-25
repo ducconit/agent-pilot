@@ -22,9 +22,14 @@ agent-pilot service status
 agent-pilot open http://127.0.0.1:3000
 
 # Multi-agent isolation: name your own color-coded tab group (🤖 <AgentName>; default 🤖 Agent Pilot)
-agent-pilot open http://127.0.0.1:3000 --agent "Codex" --format json
+export AGENT_PILOT_PORT=58765 AGENT_PILOT_INSTANCE_ID=browser_... AGENT_PILOT_AGENT_NAME=Codex
+agent-pilot open http://127.0.0.1:3000 --format json
+agent-pilot check --tab 123                                     # console errors + failed API requests
+agent-pilot wait --network-idle --idle-ms 500 --tab 123
+agent-pilot download "#export-link" -o /tmp/report.xlsx --tab 123
 agent-pilot snapshot --screenshot --tab 123 -o /tmp/som.png --format json
 agent-pilot screenshot -i --som-color amber -o /tmp/som.png --tab 123
+agent-pilot screenshot --mode full --format webp --quality 75 -o /tmp/full.webp --tab 123
 
 # Machine-readable interaction output (add --include-snapshot to get a snapshot in the same round-trip)
 agent-pilot open http://127.0.0.1:3000 --include-snapshot --format json
@@ -109,6 +114,10 @@ Put a complete test in a JSON file and run it once:
 
 ```bash
 agent-pilot batch flow.json --format json
+# Or stream JSON via stdin without creating a temp file:
+agent-pilot batch - --format json <<'EOF'
+{"actions":[{"type":"open","url":"http://127.0.0.1:3000"},{"type":"wait_for","networkIdle":true},{"type":"close"}]}
+EOF
 ```
 
 Batch `actions` must contain objects. For DevTools use `{ "type": "performance_metrics" }`, `{ "type": "performance_trace", "action": "start" }`, `{ "type": "performance_trace", "action": "stop" }`, or `{ "type": "heap_snapshot" }`; unsupported heap capture reports `HEAPPROFILER_UNAVAILABLE` rather than a fake fallback.
@@ -140,8 +149,9 @@ Use inline `waitMs`, `waitForSelector`, `waitForText`, or `includeSnapshot` (`--
 
 ```bash
 agent-pilot devtools status --tab 123
+agent-pilot check --tab 123
 agent-pilot console errors --tab 123
-agent-pilot network list --current-nav --tab 123
+agent-pilot network list --current-nav --errors-only --exclude-static --summary --tab 123
 agent-pilot webauthn add --protocol ctap2 --transport internal --tab 123
 agent-pilot webauthn credentials --id <authenticatorId> --tab 123
 agent-pilot metrics --bring-to-front --gc --tab 123
