@@ -1,6 +1,6 @@
-# Agent Pilot (Tiếng Việt) — Full Documentation (v1.5.1)
+# Agent Pilot (Tiếng Việt) — Full Documentation (v1.5.2)
 
-> Cầu nối điều khiển trình duyệt cục bộ (v1.5.1) cho AI Agent trên một cổng chung (58765). Hỗ trợ Skills + Go CLI độc lập và stdio MCP — **khuyến nghị dùng Pure-Go MCP Code Mode (`agent-pilot mcp --mode code`)** (2 tool trong sandbox, giảm 96.9% schema, không cần Node.js).
+> Cầu nối điều khiển trình duyệt cục bộ (v1.5.2) cho AI Agent trên một cổng chung (58765). Hỗ trợ Skills + Go CLI độc lập và stdio MCP — **khuyến nghị dùng Pure-Go MCP Code Mode (`agent-pilot mcp --mode code`)** (2 tool trong sandbox, giảm 96.9% schema, không cần Node.js).
 
 ---
 
@@ -1052,7 +1052,7 @@ Hãy tự cài đặt Agent Pilot trên Windows (PowerShell) và cấu hình s�
 Khi chạy `npm run pack:bundle` (hoặc `npm run pack:bundle:ubuntu`, `npm run pack:bundle:macos`, `npm run pack:bundle:windows`), hệ thống tạo ra 3 gói `.zip` tại `dist/bundles/` với cấu trúc:
 
 ```text
-agent-pilot-v1.5.1-<os>/
+agent-pilot-v1.5.2-<os>/
 ├── extensions/            Chrome Extension (Manifest V3) — nạp trực tiếp vào Chrome (Load unpacked)
 ├── install.sh / .ps1      Script cài đặt 1 lệnh theo đúng hệ điều hành
 ├── skills/agent-pilot/    Agent Skill + scripts/agent-pilot(.exe) native CLI/MCP
@@ -1081,7 +1081,7 @@ Apache-2.0 License · Tác giả **DNT** ([@ducconit](https://github.com/ducconi
 Source: https://ducconit.github.io/agent-pilot/vi/ARCHITECTURE.md
 
 # 🏛️ Tài Liệu Kiến Trúc Hệ Thống Agent Pilot
-**Phiên bản**: v1.5.1
+**Phiên bản**: v1.5.2
 **Mục tiêu**: Cung cấp giao diện kiểm soát trình duyệt hoàn chỉnh cho AI Coding Agent (Antigravity First), độ trễ thấp, không chiếm quyền focus, hỗ trợ CDP và phản hồi trực quan (Visual Feedback)
 **Tác giả duy trì**: DNT ([github.com/ducconit](https://github.com/ducconit))
 
@@ -1843,7 +1843,7 @@ Source: https://ducconit.github.io/agent-pilot/vi/bundles/README.ubuntu.md
 Gói cài đặt chuyên biệt dành cho **Ubuntu / Debian / Linux (x86_64 / amd64)**, tích hợp sẵn Chrome Extension, MCP Server tĩnh và Agent Skill:
 
 ```text
-agent-pilot-v1.5.1-linux/
+agent-pilot-v1.5.2-linux/
 ├── extensions/            Chrome Extension (Manifest V3) — nạp trực tiếp vào Chrome/Chromium
 ├── install.sh             Script cài đặt tự động 1 lệnh cho Ubuntu/Linux
 ├── skills/agent-pilot/    Agent Skill + scripts/agent-pilot native binary
@@ -1994,7 +1994,7 @@ Source: https://ducconit.github.io/agent-pilot/vi/bundles/README.macos.md
 Gói cài đặt chuyên biệt dành cho **macOS (darwin-arm64 — Apple Silicon M1-M4)**, tích hợp sẵn Chrome Extension, MCP Server tĩnh và Agent Skill:
 
 ```text
-agent-pilot-v1.5.1-macos/
+agent-pilot-v1.5.2-macos/
 ├── extensions/            Chrome Extension (Manifest V3) — nạp trực tiếp vào Chrome/Brave/Arc
 ├── install.sh             Script cài đặt tự động 1 lệnh cho macOS (tự gỡ Gatekeeper quarantine)
 ├── skills/agent-pilot/    Agent Skill + scripts/agent-pilot native binary
@@ -2140,7 +2140,7 @@ Source: https://ducconit.github.io/agent-pilot/vi/bundles/README.windows.md
 Gói cài đặt chuyên biệt dành cho **Windows 10 / Windows 11 (x86_64 / amd64)**, tích hợp sẵn Chrome Extension, MCP Server tĩnh và Agent Skill:
 
 ```text
-agent-pilot-v1.5.1-windows\
+agent-pilot-v1.5.2-windows\
 ├── extensions\            Chrome Extension (Manifest V3) — nạp trực tiếp vào Chrome/Edge/Brave
 ├── install.ps1            Script PowerShell cài đặt tự động 1 lệnh cho Windows
 ├── skills\agent-pilot\    Agent Skill + scripts\agent-pilot.exe native binary

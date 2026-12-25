@@ -67,7 +67,7 @@ Install Agent Pilot on Windows (PowerShell) and configure MCP Code Mode (`--mode
 Running `npm run pack:bundle` produces standalone release `.zip` archives under `dist/bundles/`:
 
 ```text
-agent-pilot-v1.5.1-<os>/
+agent-pilot-v1.5.2-<os>/
 ├── extensions/            Chrome Extension (Manifest V3) — loaded unpacked in Chrome
 ├── install.sh / .ps1      1-step platform installer script
 ├── skills/agent-pilot/    Agent Skill + scripts/agent-pilot(.exe) native CLI/MCP

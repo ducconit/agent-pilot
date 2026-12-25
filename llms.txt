@@ -1,6 +1,6 @@
 # Agent Pilot
 
-> Local browser automation bridge (v1.5.1) for AI agents over a single shared port (58765). Supports Skills + standalone Go CLI and stdio MCP — **Pure-Go MCP Code Mode (`agent-pilot mcp --mode code`) is recommended** (2 sandboxed tools, 96.9% smaller schema, zero Node.js required).
+> Local browser automation bridge (v1.5.2) for AI agents over a single shared port (58765). Supports Skills + standalone Go CLI and stdio MCP — **Pure-Go MCP Code Mode (`agent-pilot mcp --mode code`) is recommended** (2 sandboxed tools, 96.9% smaller schema, zero Node.js required).
 
 Key facts for AI agents:
 - Recommended MCP setup: `"command": "agent-pilot", "args": ["mcp", "--mode", "code"]` (or `AGENT_PILOT_MCP_MODE=code`).

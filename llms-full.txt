@@ -1,6 +1,6 @@
-# Agent Pilot — Full Documentation (v1.5.1)
+# Agent Pilot — Full Documentation (v1.5.2)
 
-> Local browser automation bridge (v1.5.1) for AI agents over a single shared port (58765). Supports Skills + standalone Go CLI and stdio MCP — **Pure-Go MCP Code Mode (`agent-pilot mcp --mode code`) is recommended** (2 sandboxed tools, 96.9% smaller schema, zero Node.js required).
+> Local browser automation bridge (v1.5.2) for AI agents over a single shared port (58765). Supports Skills + standalone Go CLI and stdio MCP — **Pure-Go MCP Code Mode (`agent-pilot mcp --mode code`) is recommended** (2 sandboxed tools, 96.9% smaller schema, zero Node.js required).
 
 ---
 
@@ -1048,7 +1048,7 @@ Install Agent Pilot on Windows (PowerShell) and configure MCP Code Mode (`--mode
 Running `npm run pack:bundle` produces standalone release `.zip` archives under `dist/bundles/`:
 
 ```text
-agent-pilot-v1.5.1-<os>/
+agent-pilot-v1.5.2-<os>/
 ├── extensions/            Chrome Extension (Manifest V3) — loaded unpacked in Chrome
 ├── install.sh / .ps1      1-step platform installer script
 ├── skills/agent-pilot/    Agent Skill + scripts/agent-pilot(.exe) native CLI/MCP
@@ -1077,7 +1077,7 @@ Apache-2.0 License · Maintained by **DNT** ([@ducconit](https://github.com/ducc
 Source: https://ducconit.github.io/agent-pilot/ARCHITECTURE.md
 
 # 🏛️ Agent Pilot System Architecture
-**Version**: v1.5.1<br/>
+**Version**: v1.5.2<br/>
 **Mission**: Provide a comprehensive, ultra-low latency, focus-preserving browser control interface for AI Coding Agents (Antigravity-First), featuring dual-engine DOM/CDP execution and rich visual feedback.<br/>
 **Maintainer**: DNT ([github.com/ducconit](https://github.com/ducconit))
 
@@ -1836,7 +1836,7 @@ Source: https://ducconit.github.io/agent-pilot/bundles/README.ubuntu.md
 Dedicated installation bundle for **Ubuntu / Debian / Linux (x86_64 / amd64)**, packaging the Chrome Extension, static MCP Server binary, and Agent Skill:
 
 ```text
-agent-pilot-v1.5.1-linux/
+agent-pilot-v1.5.2-linux/
 ├── extensions/            Chrome Extension (Manifest V3) — loaded unpacked in Chrome/Chromium
 ├── install.sh             1-step automated installation script for Ubuntu/Linux
 ├── skills/agent-pilot/    Agent Skill + scripts/agent-pilot native binary
@@ -1934,7 +1934,7 @@ Source: https://ducconit.github.io/agent-pilot/bundles/README.macos.md
 Dedicated installation bundle for **macOS (darwin-arm64 — Apple Silicon M1-M4)**, packaging the Chrome Extension, static MCP Server binary, and Agent Skill:
 
 ```text
-agent-pilot-v1.5.1-macos/
+agent-pilot-v1.5.2-macos/
 ├── extensions/            Chrome Extension (Manifest V3) — loaded unpacked in Chrome/Brave/Arc
 ├── install.sh             1-step automated installation script for macOS (clears Gatekeeper quarantine)
 ├── skills/agent-pilot/    Agent Skill + scripts/agent-pilot native binary
@@ -2039,7 +2039,7 @@ Source: https://ducconit.github.io/agent-pilot/bundles/README.windows.md
 Dedicated installation bundle for **Windows 10 / Windows 11 (x86_64 / amd64)**, packaging the Chrome/Edge Extension, static MCP Server binary, and Agent Skill:
 
 ```text
-agent-pilot-v1.5.1-windows\
+agent-pilot-v1.5.2-windows\
 ├── extensions\            Chrome Extension (Manifest V3) — loaded unpacked in Chrome/Edge/Brave
 ├── install.ps1            1-step automated PowerShell installer for Windows
 ├── skills\agent-pilot\    Agent Skill + scripts\agent-pilot.exe native binary
