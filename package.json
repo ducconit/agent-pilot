@@ -1,8 +1,16 @@
 {
   "name": "agent-pilot",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Agent Pilot - Universal AI Agent Browser Controller (Antigravity First)",
   "type": "module",
+  "bin": {
+    "agent-pilot": "./bin/agent-pilot.mjs"
+  },
+  "files": [
+    "bin/",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
     "test": "node test/runner.mjs core",
     "test:unit": "node test/runner.mjs unit",
@@ -78,14 +86,12 @@
     "url": "https://github.com/ducconit/agent-pilot/issues"
   },
   "homepage": "https://github.com/ducconit/agent-pilot#readme",
-  "dependencies": {
-    "lighthouse": "^13.5.0",
-    "puppeteer-core": "^25.10.0",
-    "ws": "^8.18.0"
-  },
   "devDependencies": {
+    "lighthouse": "^13.5.0",
     "mermaid": "^11.17.2",
+    "puppeteer-core": "^25.10.0",
     "vitepress": "^1.6.4",
-    "vitepress-plugin-mermaid": "^2.0.17"
+    "vitepress-plugin-mermaid": "^2.0.17",
+    "ws": "^8.18.0"
   }
 }
