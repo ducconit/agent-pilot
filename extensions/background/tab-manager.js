@@ -12,6 +12,8 @@ import {
   getTabLockState,
   AGENT_GROUP_TITLE,
   AGENT_GROUP_COLOR,
+  isAgentGroupTitle,
+  resolveAgentGroupSpec,
   DEFAULT_LOAD_TIMEOUT_MS,
   normalizeUrl,
   logDebug
@@ -44,7 +46,7 @@ export async function getAgentGroupIds() {
   try {
     const groups = await chrome.tabGroups.query({});
     const agentGroups = (groups || []).filter(
-      (g) => g && (g.title === AGENT_GROUP_TITLE || g.title === "Agent Pilot")
+      (g) => g && isAgentGroupTitle(g.title)
     );
     return new Set(agentGroups.map((g) => g.id));
   } catch (err) {
@@ -74,7 +76,7 @@ export async function isTabInAgentGroup(tabOrId) {
     if (chrome.tabGroups?.get) {
       try {
         const group = await chrome.tabGroups.get(tab.groupId);
-        if (group && (group.title === AGENT_GROUP_TITLE || group.title === "Agent Pilot")) {
+        if (group && isAgentGroupTitle(group.title)) {
           agentControlledTabs.add(tab.id);
           return true;
         }
@@ -236,9 +238,11 @@ export async function getTargetTabId(requestedTabId, lastAgentTabId = null, opti
 }
 
 /**
- * Automatically assign tab to native Chrome Tab Group '🤖 Agent Pilot'
+ * Automatically assign tab to its named Chrome Tab Group ('🤖 <AgentName>')
+ * or to the default '🤖 Agent Pilot' group when unnamed.
+ * Preserves an existing named agent group when called without an explicit name.
  */
-export async function assignTabToAgentGroup(tabOrId) {
+export async function assignTabToAgentGroup(tabOrId, options = {}) {
   if (!chrome.tabs || !chrome.tabs.group || !tabOrId) return;
   try {
     let tab = typeof tabOrId === "object" ? tabOrId : null;
@@ -255,18 +259,35 @@ export async function assignTabToAgentGroup(tabOrId) {
       return;
     }
 
+    const { title: targetTitle, color: targetColor, isDefault, hasExplicitName } = resolveAgentGroupSpec(options);
     const windowId = tab.windowId;
-    let targetGroupId = null;
+    let groups = [];
 
     if (chrome.tabGroups && chrome.tabGroups.query) {
       try {
-        const groups = await chrome.tabGroups.query({ windowId });
-        const existing = groups.find((g) => g.title === AGENT_GROUP_TITLE || g.title === "Agent Pilot");
-        if (existing) targetGroupId = existing.id;
+        groups = (await chrome.tabGroups.query({ windowId })) || [];
       } catch (err) {
         logDebug("assignTabToAgentGroup tabGroups.query error", err);
       }
     }
+
+    // Preserve an existing named agent group when caller did not specify a name.
+    if (tab.groupId && tab.groupId > 0 && !hasExplicitName) {
+      const currentGroup = groups.find((g) => g && g.id === tab.groupId);
+      if (currentGroup && isAgentGroupTitle(currentGroup.title)) {
+        if (chrome.action && chrome.action.setBadgeText) {
+          chrome.action.setBadgeText({ text: "AI", tabId: tab.id }).catch((err) => logDebug("setBadgeText error", err));
+          chrome.action.setBadgeBackgroundColor({ color: "#10b981", tabId: tab.id }).catch((err) => logDebug("setBadgeBackgroundColor error", err));
+          chrome.action.setTitle({ title: `${currentGroup.title} đang điều khiển tab này`, tabId: tab.id }).catch((err) => logDebug("action.setTitle error", err));
+        }
+        return;
+      }
+    }
+
+    const existing = groups.find((g) =>
+      g && (g.title === targetTitle || (isDefault && g.title === "Agent Pilot"))
+    );
+    const targetGroupId = existing ? existing.id : null;
 
     const groupId = await chrome.tabs.group({
       tabIds: [tab.id],
@@ -275,8 +296,8 @@ export async function assignTabToAgentGroup(tabOrId) {
 
     if (chrome.tabGroups && chrome.tabGroups.update && (!targetGroupId || groupId !== targetGroupId)) {
       await chrome.tabGroups.update(groupId, {
-        title: AGENT_GROUP_TITLE,
-        color: AGENT_GROUP_COLOR
+        title: targetTitle,
+        color: targetColor
       }).catch((err) => logDebug("tabGroups.update error", err));
     }
 
@@ -284,7 +305,7 @@ export async function assignTabToAgentGroup(tabOrId) {
     if (chrome.action && chrome.action.setBadgeText) {
       chrome.action.setBadgeText({ text: "AI", tabId: tab.id }).catch((err) => logDebug("setBadgeText error", err));
       chrome.action.setBadgeBackgroundColor({ color: "#10b981", tabId: tab.id }).catch((err) => logDebug("setBadgeBackgroundColor error", err));
-      chrome.action.setTitle({ title: "🤖 Tab đang được AI Agent điều khiển", tabId: tab.id }).catch((err) => logDebug("action.setTitle error", err));
+      chrome.action.setTitle({ title: `${targetTitle} đang điều khiển tab này`, tabId: tab.id }).catch((err) => logDebug("action.setTitle error", err));
     }
   } catch (err) {
     console.warn("[AgentPilot] Tab grouping note:", err?.message || err);
@@ -294,10 +315,10 @@ export async function assignTabToAgentGroup(tabOrId) {
 /**
  * Mark a tab as actively controlled by Agent and ensure Chrome Tab Grouping & toolbar badge
  */
-export async function markTabAsAgentControlled(tabId) {
+export async function markTabAsAgentControlled(tabId, options = {}) {
   if (!tabId) return;
   agentControlledTabs.add(tabId);
-  await assignTabToAgentGroup(tabId).catch((err) => logDebug("markTabAsAgentControlled assignTabToAgentGroup error", err));
+  await assignTabToAgentGroup(tabId, options).catch((err) => logDebug("markTabAsAgentControlled assignTabToAgentGroup error", err));
 }
 
 const contentScriptEnsures = new Map();

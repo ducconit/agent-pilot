@@ -54,7 +54,7 @@ removes the tab before `screenshot` executes.
 
 ## Core safety rules
 
-1. Agent Pilot only controls tabs in the `🤖 Agent Pilot` Chrome tab group. If there is no controlled tab, open one first; an empty `browser_list_tabs` result is expected in that state.
+1. Agent Pilot only controls tabs in the default `🤖 Agent Pilot` Chrome tab group or a self-named per-agent group (`🤖 <AgentName>`). Pass `--agent "<name>"` / `--agent-name "<name>"` (or `AGENT_PILOT_AGENT_NAME`) on CLI, or `agentName` on MCP (auto-detected from MCP `initialize` `clientInfo.name`) to isolate your agent's tabs into its own color-coded group; omitting the name uses the default `🤖 Agent Pilot` group. If there is no controlled tab, open one first; an empty `browser_list_tabs` result is expected in that state.
 2. Capture the `tabId` returned by `open`/`browser_open_tab` and pass it explicitly to later operations. This prevents cross-agent tab hijacking.
 3. Close tabs created for a test when finished. Use CLI `close` (`close --tab <id>`, `close <id1> <id2>...`, or `close --all`), MCP `browser_close_tab`, or a final `close` batch action.
 4. Use extension `reload` to reload an unpacked extension. Do not disable/enable it as a reload workaround because that can drop the bridge connection.

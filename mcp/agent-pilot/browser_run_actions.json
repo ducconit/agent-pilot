@@ -21,6 +21,25 @@
         },
         "type": "array"
       },
+      "agentColor": {
+        "description": "Optional Chrome Tab Group color for this agent's group.",
+        "enum": [
+          "grey",
+          "blue",
+          "red",
+          "yellow",
+          "green",
+          "pink",
+          "purple",
+          "cyan",
+          "orange"
+        ],
+        "type": "string"
+      },
+      "agentName": {
+        "description": "Optional display name for this agent's dedicated Chrome Tab Group (e.g. 'Claude Code', 'Cursor'). Defaults to '🤖 Agent Pilot'.",
+        "type": "string"
+      },
       "contextId": {
         "description": "Optional isolated context; context tab IDs are negative",
         "type": "string"
@@ -64,6 +83,25 @@
           "type": "object"
         },
         "type": "array"
+      },
+      "agentColor": {
+        "description": "Optional Chrome Tab Group color for this agent's group.",
+        "enum": [
+          "grey",
+          "blue",
+          "red",
+          "yellow",
+          "green",
+          "pink",
+          "purple",
+          "cyan",
+          "orange"
+        ],
+        "type": "string"
+      },
+      "agentName": {
+        "description": "Optional display name for this agent's dedicated Chrome Tab Group (e.g. 'Claude Code', 'Cursor'). Defaults to '🤖 Agent Pilot'.",
+        "type": "string"
       },
       "contextId": {
         "description": "Optional isolated context; context tab IDs are negative",

@@ -600,4 +600,24 @@ func TestExtractProcessOptionsAgentID(t *testing.T) {
 	if _, _, err := extractProcessOptions([]string{"--agent-id", "   "}); err == nil {
 		t.Fatal("expected empty --agent-id to fail")
 	}
+
+	args3, opts3, err := extractProcessOptions([]string{"--agent", "Claude Code", "open", "https://example.com"})
+	if err != nil {
+		t.Fatalf("extractProcessOptions --agent failed: %v", err)
+	}
+	if opts3.AgentName != "Claude Code" || len(args3) != 2 || args3[0] != "open" {
+		t.Fatalf("unexpected --agent result: opts=%+v args=%#v", opts3, args3)
+	}
+
+	args4, opts4, err := extractProcessOptions([]string{"-agent-name=Cursor", "tabs"})
+	if err != nil {
+		t.Fatalf("extractProcessOptions -agent-name failed: %v", err)
+	}
+	if opts4.AgentName != "Cursor" || len(args4) != 1 || args4[0] != "tabs" {
+		t.Fatalf("unexpected -agent-name result: opts=%+v args=%#v", opts4, args4)
+	}
+
+	if _, _, err := extractProcessOptions([]string{"--agent", "   "}); err == nil {
+		t.Fatal("expected empty --agent to fail")
+	}
 }

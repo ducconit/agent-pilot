@@ -176,7 +176,10 @@ export const commandMethods = {
       agentId
     });
     if (tabId) {
-      this.markTabAsAgentControlled(tabId, agentId).catch((err) => console.debug("[AgentPilot] markTabAsAgentControlled error", err));
+      this.markTabAsAgentControlled(tabId, agentId, {
+        agentName: options?.agentName || options?.groupName || null,
+        agentColor: options?.agentColor || options?.groupColor || null
+      }).catch((err) => console.debug("[AgentPilot] markTabAsAgentControlled error", err));
     }
     return tabId;
   },
@@ -196,7 +199,7 @@ export const commandMethods = {
   async markTabAsAgentControlled(tabId, agentId = null, options = {}) {
     if (!tabId) return;
     this.recordAgentTab(tabId, agentId, options);
-    return await markTabAsAgentControlled(tabId);
+    return await markTabAsAgentControlled(tabId, { ...options, agentId });
   },
 
   async ensureContentScript(tabId) {
@@ -207,8 +210,8 @@ export const commandMethods = {
     return await sendTabMessageWithRetry(tabId, message, maxRetries, delayMs);
   },
 
-  async assignTabToAgentGroup(tab) {
-    return await assignTabToAgentGroup(tab);
+  async assignTabToAgentGroup(tab, options = {}) {
+    return await assignTabToAgentGroup(tab, options);
   },
 
   async setTabLock(tabId, busy, action = "") {

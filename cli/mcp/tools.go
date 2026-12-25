@@ -43,6 +43,15 @@ var mcpTools = []ToolInfo{
 					"type":        "boolean",
 					"description": "Omit raw Base64 data from screenshot steps to prevent memory bloat",
 				},
+				"agentName": map[string]interface{}{
+					"type":        "string",
+					"description": "Optional display name for this agent's dedicated Chrome Tab Group (e.g. 'Claude Code', 'Cursor'). Defaults to '🤖 Agent Pilot'.",
+				},
+				"agentColor": map[string]interface{}{
+					"type":        "string",
+					"enum":        []string{"grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange"},
+					"description": "Optional Chrome Tab Group color for this agent's group.",
+				},
 			},
 			"required": []string{"actions"},
 		},
@@ -65,6 +74,8 @@ var mcpTools = []ToolInfo{
 				"sleepMs":            map[string]interface{}{"type": "integer", "description": "Alias for waitMs: milliseconds to sleep after opening tab"},
 				"waitForSelector":    map[string]interface{}{"type": "string", "description": "Optional CSS selector or @ref to wait for after opening tab"},
 				"waitForText":        map[string]interface{}{"type": "string", "description": "Optional text to wait for on the page after opening tab"},
+				"agentName":          map[string]interface{}{"type": "string", "description": "Optional display name for this agent's dedicated Chrome Tab Group (e.g. 'Claude Code', 'Cursor'). Defaults to '🤖 Agent Pilot'."},
+				"agentColor":         map[string]interface{}{"type": "string", "enum": []string{"grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange"}, "description": "Optional Chrome Tab Group color for this agent's group."},
 			},
 			"required": []string{"url"},
 		},
@@ -81,7 +92,7 @@ var mcpTools = []ToolInfo{
 	},
 	{
 		Name:        "browser_list_tabs",
-		Description: "List open tabs managed by Agent Pilot (inside the '🤖 Agent Pilot' tab group). Personal user tabs outside this group are isolated to prevent focus theft — call browser_open_tab to open a new Agent Pilot tab if empty.",
+		Description: "List open tabs managed by Agent Pilot (inside the default '🤖 Agent Pilot' tab group or per-agent named '🤖 <AgentName>' groups). Personal user tabs outside these groups are isolated to prevent focus theft — call browser_open_tab to open a new Agent Pilot tab if empty.",
 		InputSchema: map[string]interface{}{
 			"type":       "object",
 			"properties": map[string]interface{}{},

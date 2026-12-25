@@ -88,3 +88,21 @@ func TestAgentIDOverridePrecedenceAndClear(t *testing.T) {
 		t.Fatalf("cleared agent ID = %q, want env-agent", got)
 	}
 }
+
+func TestAgentNameOverridePrecedenceAndClear(t *testing.T) {
+	t.Setenv(AgentNameEnvVar, "Claude Code")
+	SetAgentNameOverride("")
+	t.Cleanup(func() { SetAgentNameOverride("") })
+
+	if got := DefaultAgentName(); got != "Claude Code" {
+		t.Fatalf("environment agent name = %q, want Claude Code", got)
+	}
+	SetAgentNameOverride(" Cursor ")
+	if got := DefaultAgentName(); got != "Cursor" {
+		t.Fatalf("override agent name = %q, want Cursor", got)
+	}
+	SetAgentNameOverride("")
+	if got := DefaultAgentName(); got != "Claude Code" {
+		t.Fatalf("cleared agent name = %q, want Claude Code", got)
+	}
+}

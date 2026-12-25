@@ -16,10 +16,92 @@ export const memoryBaselines = new Map(); // tabId -> { timestamp, metrics, heap
 export const beforeUnloadPolicies = new Map(); // tabId -> "accept" | "decline"
 
 // Chrome Native Tab Group styling constants
+export const AGENT_GROUP_PREFIX = "🤖 ";
 export const AGENT_GROUP_TITLE = "🤖 Agent Pilot";
 export const AGENT_GROUP_COLOR = "cyan";
+export const AGENT_GROUP_COLORS = Object.freeze(["blue", "purple", "green", "orange", "pink", "yellow", "red", "grey"]);
+export const VALID_TAB_GROUP_COLORS = new Set(["grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange"]);
 export const NO_TARGET_TAB_ERROR =
-  `No target tab found in the '${AGENT_GROUP_TITLE}' tab group. Personal/ungrouped browser tabs are isolated for security. Call browser_open_tab (or 'agent-pilot open <url>') to open a tab in the Agent Pilot group first, or move the target tab into the '${AGENT_GROUP_TITLE}' group.`;
+  `No target tab found in the '${AGENT_GROUP_TITLE}' tab group (or a named '${AGENT_GROUP_PREFIX}<AgentName>' group). Personal/ungrouped browser tabs are isolated for security. Call browser_open_tab (or 'agent-pilot open <url>') to open a tab in an Agent Pilot group first, or move the target tab into an Agent Pilot group.`;
+
+/**
+ * Return true if a Chrome Tab Group title belongs to Agent Pilot
+ * (either the default group or a self-named '🤖 <AgentName>' group).
+ */
+export function isAgentGroupTitle(title) {
+  if (typeof title !== "string") return false;
+  if (title === AGENT_GROUP_TITLE || title === "Agent Pilot") return true;
+  if (title.startsWith(AGENT_GROUP_PREFIX) && title.slice(AGENT_GROUP_PREFIX.length).trim().length > 0) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Normalize an agent-supplied group name into a Chrome Tab Group title.
+ * Empty / "default" / "agent pilot" values resolve to AGENT_GROUP_TITLE.
+ */
+export function formatAgentGroupTitle(rawName) {
+  if (typeof rawName !== "string") return AGENT_GROUP_TITLE;
+  let cleaned = rawName.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+  if (cleaned.startsWith("🤖")) {
+    cleaned = cleaned.slice("🤖".length).trim();
+  }
+  if (cleaned.length > 40) {
+    cleaned = cleaned.slice(0, 40).trim();
+  }
+  const lower = cleaned.toLowerCase();
+  if (!cleaned || lower === "default" || lower === "agent pilot") {
+    return AGENT_GROUP_TITLE;
+  }
+  return `${AGENT_GROUP_PREFIX}${cleaned}`;
+}
+
+/**
+ * Resolve a Chrome Tab Group color deterministically for named agent groups.
+ * Default group always uses cyan; explicit valid preferredColor takes precedence.
+ */
+export function resolveAgentGroupColor(groupTitle, preferredColor = "") {
+  const pref = typeof preferredColor === "string" ? preferredColor.trim().toLowerCase() : "";
+  if (pref && VALID_TAB_GROUP_COLORS.has(pref)) {
+    return pref;
+  }
+  if (!groupTitle || groupTitle === AGENT_GROUP_TITLE || groupTitle === "Agent Pilot") {
+    return AGENT_GROUP_COLOR;
+  }
+  const key = groupTitle.toLowerCase();
+  let hash = 2166136261;
+  for (let i = 0; i < key.length; i++) {
+    hash ^= key.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return AGENT_GROUP_COLORS[(hash >>> 0) % AGENT_GROUP_COLORS.length];
+}
+
+/**
+ * Derive { title, color, isDefault, hasExplicitName } from command/tab options.
+ * Unnamed or auto-generated MCP session IDs fall back to the default group.
+ */
+export function resolveAgentGroupSpec(options = {}) {
+  const opts = options && typeof options === "object" ? options : {};
+  let candidate = opts.agentName || opts.groupName || "";
+  if (!String(candidate || "").trim()) {
+    const rawAgentId = typeof opts.agentId === "string" ? opts.agentId.trim() : "";
+    if (rawAgentId && !/^mcp_\d+_\d+$/i.test(rawAgentId)) {
+      candidate = rawAgentId.toLowerCase().startsWith("agent:") ? rawAgentId.slice(6) : rawAgentId;
+    }
+  }
+  const hasCandidate = Boolean(candidate && String(candidate).trim());
+  const title = formatAgentGroupTitle(candidate);
+  const isDefault = title === AGENT_GROUP_TITLE;
+  const color = resolveAgentGroupColor(title, opts.agentColor || opts.groupColor || "");
+  return {
+    title,
+    color,
+    isDefault,
+    hasExplicitName: hasCandidate && !isDefault
+  };
+}
 
 // Timeout & Capacity constants
 export const CDP_PROTOCOL_VERSION = "1.3";

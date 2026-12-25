@@ -59,16 +59,34 @@ export const tabsHandlers = {
   "tabs.listAll": async (client, _params, respond) => {
     try {
       const tabs = await client.getAgentGroupTabs();
-      const list = (tabs || []).map((t) => ({
-        tabId: t.id,
-        title: t.title,
-        url: t.url,
-        active: t.active,
-        windowId: t.windowId,
-        isAgentTab: true,
-        ownerAgentId: client.tabOwners instanceof Map ? (client.tabOwners.get(t.id) || null) : null,
-        groupId: t.groupId
-      }));
+      const groupMeta = new Map();
+      if (chrome.tabGroups?.query) {
+        try {
+          const groups = await chrome.tabGroups.query({});
+          for (const g of groups || []) {
+            if (g && g.id !== undefined) {
+              groupMeta.set(g.id, { title: g.title || null, color: g.color || null });
+            }
+          }
+        } catch (err) {
+          logDebug("tabs.listAll tabGroups.query error", err);
+        }
+      }
+      const list = (tabs || []).map((t) => {
+        const meta = t.groupId ? groupMeta.get(t.groupId) : null;
+        return {
+          tabId: t.id,
+          title: t.title,
+          url: t.url,
+          active: t.active,
+          windowId: t.windowId,
+          isAgentTab: true,
+          ownerAgentId: client.tabOwners instanceof Map ? (client.tabOwners.get(t.id) || null) : null,
+          groupId: t.groupId,
+          groupTitle: meta?.title || null,
+          groupColor: meta?.color || null
+        };
+      });
       respond(list);
     } catch (err) {
       respond(null, err);
@@ -110,7 +128,11 @@ export const tabsHandlers = {
         } else {
           client.lastAgentTabId = tab.id;
         }
-        await client.assignTabToAgentGroup(tab).catch((err) => logDebug("assignTabToAgentGroup error", err));
+        await client.assignTabToAgentGroup(tab, {
+          agentId: params.agentId,
+          agentName: params.agentName || params.groupName,
+          agentColor: params.agentColor || params.groupColor
+        }).catch((err) => logDebug("assignTabToAgentGroup error", err));
 
         if (!makeActive && activeTabBefore && activeTabBefore !== tab.id) {
           const currentActive = await client.getActiveTabId();
@@ -184,7 +206,11 @@ export const tabsHandlers = {
         } else {
           client.lastAgentTabId = tabId;
         }
-        await client.assignTabToAgentGroup(tabId).catch((err) => logDebug("assignTabToAgentGroup error", err));
+        await client.assignTabToAgentGroup(tabId, {
+          agentId: params.agentId,
+          agentName: params.agentName || params.groupName,
+          agentColor: params.agentColor || params.groupColor
+        }).catch((err) => logDebug("assignTabToAgentGroup error", err));
         await attachDebugger(tabId, client.broadcastFn).catch((err) => logDebug("attachDebugger error", err));
 
         if (params.waitUntil !== false) {
@@ -231,7 +257,11 @@ export const tabsHandlers = {
             } else {
               client.lastAgentTabId = tab.id;
             }
-            await client.assignTabToAgentGroup(tab).catch((err) => logDebug("assignTabToAgentGroup error", err));
+            await client.assignTabToAgentGroup(tab, {
+          agentId: params.agentId,
+          agentName: params.agentName || params.groupName,
+          agentColor: params.agentColor || params.groupColor
+        }).catch((err) => logDebug("assignTabToAgentGroup error", err));
             await attachDebugger(tab.id, client.broadcastFn).catch((err) => logDebug("attachDebugger error", err));
 
             let loadWaitResult = null;

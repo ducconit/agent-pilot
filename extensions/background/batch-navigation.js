@@ -70,6 +70,8 @@ async function openAction(ctx, act) {
 
   ctx.currentTabId = tab.id;
   const agentId = act.agentId || ctx.params?.agentId || null;
+  const agentName = act.agentName || act.groupName || ctx.params?.agentName || ctx.params?.groupName || null;
+  const agentColor = act.agentColor || act.groupColor || ctx.params?.agentColor || ctx.params?.groupColor || null;
   if (bridgeClient) {
     if (typeof bridgeClient.recordAgentTab === "function") {
       bridgeClient.recordAgentTab(tab.id, agentId, { isOwner: true });
@@ -78,7 +80,7 @@ async function openAction(ctx, act) {
     }
   }
   agentControlledTabs.add(tab.id);
-  await assignTabToAgentGroup(tab).catch((err) => logDebug("batch assignTabToAgentGroup", err));
+  await assignTabToAgentGroup(tab, { agentId, agentName, agentColor }).catch((err) => logDebug("batch assignTabToAgentGroup", err));
 
   if (!makeActive && activeTabBefore && activeTabBefore !== tab.id) {
     const curActive = await getActiveTabId();

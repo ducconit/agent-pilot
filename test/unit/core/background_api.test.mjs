@@ -3029,6 +3029,95 @@ record(
   );
 }
 
+// 54. Self-named per-agent Chrome Tab Groups with default fallback
+{
+  const { isAgentGroupTitle, resolveAgentGroupSpec, AGENT_GROUP_TITLE, AGENT_GROUP_COLOR } = await import("../../../extensions/background/constants.js");
+  const { assignTabToAgentGroup } = await import("../../../extensions/background/tab-manager.js");
+
+  const titleChecks =
+    isAgentGroupTitle("🤖 Agent Pilot") &&
+    isAgentGroupTitle("Agent Pilot") &&
+    isAgentGroupTitle("🤖 Claude Code") &&
+    isAgentGroupTitle("🤖 Cursor") &&
+    !isAgentGroupTitle("Personal Work") &&
+    !isAgentGroupTitle("Work Tasks") &&
+    !isAgentGroupTitle("") &&
+    !isAgentGroupTitle("🤖 ");
+
+  const specClaude = resolveAgentGroupSpec({ agentName: "Claude Code" });
+  const specDefault = resolveAgentGroupSpec({});
+  const specExplicitDefault = resolveAgentGroupSpec({ agentName: "default" });
+  const specAutoMcp = resolveAgentGroupSpec({ agentId: "mcp_12345_67890" });
+  const specCustomColor = resolveAgentGroupSpec({ agentName: "Cursor", agentColor: "purple" });
+
+  const mockGroups54 = [];
+  let nextGroupId54 = 10;
+  const mockTabs54 = {
+    1: { id: 1, windowId: 1, url: "https://example.com/a", groupId: -1 },
+    2: { id: 2, windowId: 1, url: "https://example.com/b", groupId: -1 },
+    3: { id: 3, windowId: 1, url: "https://example.com/c", groupId: -1 },
+    4: { id: 4, windowId: 1, url: "https://example.com/d", groupId: -1 }
+  };
+
+  const prevChrome54 = globalThis.chrome;
+  globalThis.chrome = {
+    tabGroups: {
+      query: async () => mockGroups54.slice(),
+      update: async (id, props) => {
+        const g = mockGroups54.find((x) => x.id === id);
+        if (g) Object.assign(g, props);
+      }
+    },
+    tabs: {
+      get: async (id) => mockTabs54[id],
+      group: async ({ tabIds, groupId }) => {
+        let gid = groupId;
+        if (!gid) {
+          gid = nextGroupId54++;
+          mockGroups54.push({ id: gid, title: "", color: "grey", windowId: 1 });
+        }
+        for (const tid of tabIds) {
+          if (mockTabs54[tid]) mockTabs54[tid].groupId = gid;
+        }
+        return gid;
+      }
+    },
+    runtime: { lastError: null }
+  };
+
+  await assignTabToAgentGroup(mockTabs54[1], { agentName: "Claude Code" });
+  await assignTabToAgentGroup(mockTabs54[2], { agentName: "Cursor" });
+  await assignTabToAgentGroup(mockTabs54[3], { agentName: "Claude Code" });
+  await assignTabToAgentGroup(mockTabs54[4], {});
+  // Re-calling on tab 1 without agentName must preserve its existing '🤖 Claude Code' group
+  await assignTabToAgentGroup(mockTabs54[1], {});
+
+  globalThis.chrome = prevChrome54;
+
+  const grpClaude = mockGroups54.find((g) => g.title === "🤖 Claude Code");
+  const grpCursor = mockGroups54.find((g) => g.title === "🤖 Cursor");
+  const grpDefault = mockGroups54.find((g) => g.title === AGENT_GROUP_TITLE);
+
+  record(
+    "54. Self-named per-agent Chrome Tab Groups isolate names/colors, default when unnamed, and preserve existing group",
+    titleChecks &&
+      specClaude.title === "🤖 Claude Code" &&
+      specClaude.color !== AGENT_GROUP_COLOR &&
+      specDefault.title === AGENT_GROUP_TITLE &&
+      specDefault.color === AGENT_GROUP_COLOR &&
+      specExplicitDefault.title === AGENT_GROUP_TITLE &&
+      specAutoMcp.title === AGENT_GROUP_TITLE &&
+      specCustomColor.color === "purple" &&
+      mockGroups54.length === 3 &&
+      Boolean(grpClaude && grpCursor && grpDefault) &&
+      mockTabs54[1].groupId === grpClaude.id &&
+      mockTabs54[3].groupId === grpClaude.id &&
+      mockTabs54[2].groupId === grpCursor.id &&
+      mockTabs54[4].groupId === grpDefault.id,
+    `groups=${mockGroups54.map((g) => `${g.title}:${g.color}`).join(", ")}, tabGroups=${Object.values(mockTabs54).map((t) => `${t.id}->${t.groupId}`).join(",")}`
+  );
+}
+
 } catch (err) {
   console.error("❌ Exception during test:", err);
   process.exitCode = 1;

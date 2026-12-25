@@ -13,6 +13,7 @@ import {
   BRIDGE,
   getSecretFilterEnabled,
   setSecretFilterEnabled,
+  isAgentGroupTitle,
   cleanupTabResources
 } from "./background/constants.js";
 
@@ -238,7 +239,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
     } else if (chrome.tabGroups?.get) {
       try {
         const grp = await chrome.tabGroups.get(changeInfo.groupId);
-        if (!grp || (grp.title !== "🤖 Agent Pilot" && grp.title !== "Agent Pilot")) {
+        if (!grp || !isAgentGroupTitle(grp.title)) {
           agentControlledTabs.delete(tabId);
           if (agentBridge && typeof agentBridge.clearAgentTab === "function") {
             agentBridge.clearAgentTab(tabId);

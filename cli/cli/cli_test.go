@@ -487,3 +487,73 @@ func TestAgentIDInjectionAndCloseAllOwnershipIsolation(t *testing.T) {
 		t.Fatalf("expected tabId=102 and agentId=agent-a, got: %#v", p)
 	}
 }
+
+func TestAgentNameDerivesAgentIDAndIsolatesCloseAll(t *testing.T) {
+	var received []map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Errorf("decode request: %v", err)
+			return
+		}
+		received = append(received, req)
+		w.Header().Set("Content-Type", "application/json")
+		method, _ := req["method"].(string)
+		switch method {
+		case "tabs.listAll":
+			_, _ = w.Write([]byte(`{"success":true,"result":[{"tabId":201,"title":"Claude Tab","ownerAgentId":"agent:claude code","groupTitle":"🤖 Claude Code"},{"tabId":202,"title":"Cursor Tab","ownerAgentId":"agent:cursor","groupTitle":"🤖 Cursor"}]}`))
+		case "tabs.remove":
+			params, _ := req["params"].(map[string]interface{})
+			_, _ = fmt.Fprintf(w, `{"success":true,"result":{"success":true,"closedTabId":%v}}`, params["tabId"])
+		default:
+			_, _ = w.Write([]byte(`{"success":true,"result":{"id":201}}`))
+		}
+	}))
+	defer server.Close()
+
+	u, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatalf("parse server url: %v", err)
+	}
+	port, err := strconv.Atoi(u.Port())
+	if err != nil {
+		t.Fatalf("parse port: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = config.SetBridgePortOverride(0)
+		config.SetAgentIDOverride("")
+		config.SetAgentNameOverride("")
+	})
+
+	runCmd := func(args ...string) error {
+		config.SetAgentIDOverride("")
+		config.SetAgentNameOverride("")
+		root := newRootCommand()
+		root.SetArgs(normalizeLegacyFlags(append(args, "--port", strconv.Itoa(port))))
+		return root.Execute()
+	}
+
+	// 1. `open --agent "Claude Code"` injects both agentName and derived agentId
+	received = nil
+	if err := runCmd("open", "https://example.com", "--agent", "Claude Code"); err != nil {
+		t.Fatalf("open --agent failed: %v", err)
+	}
+	if len(received) != 1 {
+		t.Fatalf("expected 1 request, got %d", len(received))
+	}
+	if p, _ := received[0]["params"].(map[string]interface{}); p["agentName"] != "Claude Code" || p["agentId"] != "agent:claude code" {
+		t.Fatalf("expected agentName='Claude Code' and agentId='agent:claude code', got: %#v", p)
+	}
+
+	// 2. `close --all --agent "Claude Code"` closes only Claude's tab (201)
+	received = nil
+	if err := runCmd("close", "--all", "--agent", "Claude Code"); err != nil {
+		t.Fatalf("close --all --agent failed: %v", err)
+	}
+	if len(received) != 2 || received[1]["method"] != "tabs.remove" {
+		t.Fatalf("expected only tab 201 to be closed, got: %#v", received)
+	}
+	if p, _ := received[1]["params"].(map[string]interface{}); p["tabId"] != float64(201) {
+		t.Fatalf("expected tabId=201, got: %#v", p)
+	}
+}

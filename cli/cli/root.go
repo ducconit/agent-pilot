@@ -39,6 +39,7 @@ func Run(args []string) {
 	_ = config.SetBridgePortOverride(0)
 	config.SetInstanceIDOverride("")
 	config.SetAgentIDOverride("")
+	config.SetAgentNameOverride("")
 	root := newRootCommand()
 	root.SetArgs(normalizeLegacyFlags(args))
 	if err := root.Execute(); err != nil {
@@ -107,6 +108,9 @@ func newLeafCommand(name string, aliases []string, run func(args []string) error
 			if opts.AgentID != "" {
 				config.SetAgentIDOverride(opts.AgentID)
 			}
+			if opts.AgentName != "" {
+				config.SetAgentNameOverride(opts.AgentName)
+			}
 			return run(filteredArgs)
 		},
 	}
@@ -119,6 +123,8 @@ func newLeafCommand(name string, aliases []string, run func(args []string) error
 	cmd.Flags().Int("port", 0, "Alias for --bridge-port")
 	cmd.Flags().String("instance-id", "", "Browser instance ID to target")
 	cmd.Flags().String("agent-id", "", "Logical agent session ID for multi-agent tab isolation (overrides AGENT_PILOT_AGENT_ID)")
+	cmd.Flags().String("agent-name", "", "Display name for this agent's Chrome Tab Group (overrides AGENT_PILOT_AGENT_NAME)")
+	cmd.Flags().String("agent", "", "Alias for --agent-name")
 	return cmd
 }
 
@@ -126,6 +132,7 @@ type processBridgeOptions struct {
 	Port       int
 	InstanceID string
 	AgentID    string
+	AgentName  string
 }
 
 // extractBridgeOptions removes process-level bridge and instance selectors
@@ -190,6 +197,22 @@ func extractProcessOptions(args []string) ([]string, processBridgeOptions, error
 			opts.AgentID = strings.TrimSpace(strings.SplitN(arg, "=", 2)[1])
 			if opts.AgentID == "" {
 				return nil, processBridgeOptions{}, fmt.Errorf("agent ID không được để trống")
+			}
+			continue
+		} else if arg == "--agent-name" || arg == "-agent-name" || arg == "--agent" || arg == "-agent" {
+			if i+1 >= len(args) {
+				return nil, processBridgeOptions{}, fmt.Errorf("cờ %s yêu cầu một giá trị", arg)
+			}
+			i++
+			opts.AgentName = strings.TrimSpace(args[i])
+			if opts.AgentName == "" {
+				return nil, processBridgeOptions{}, fmt.Errorf("agent name không được để trống")
+			}
+			continue
+		} else if strings.HasPrefix(arg, "--agent-name=") || strings.HasPrefix(arg, "-agent-name=") || strings.HasPrefix(arg, "--agent=") || strings.HasPrefix(arg, "-agent=") {
+			opts.AgentName = strings.TrimSpace(strings.SplitN(arg, "=", 2)[1])
+			if opts.AgentName == "" {
+				return nil, processBridgeOptions{}, fmt.Errorf("agent name không được để trống")
 			}
 			continue
 		} else {
@@ -281,7 +304,7 @@ var legacyLongFlags = []string{
 	"max", "format", "mode", "o", "output", "clip", "text", "state", "timeout",
 	"wait", "sleep", "wait-ms", "sleep-ms", "wait-for", "wait-text", "ms",
 	"dx", "dy", "styles", "include-styles", "submit",
-	"action", "name", "network", "cpu", "theme", "filter", "method", "type", "bridge-port", "instance-id", "agent-id",
+	"action", "name", "network", "cpu", "theme", "filter", "method", "type", "bridge-port", "instance-id", "agent-id", "agent-name", "agent",
 	"limit", "categories", "enabled", "path", "force", "agy", "antigravity",
 	"gc", "port", "step", "step-id", "operation", "index", "title", "url", "steps",
 	"level", "load-timeout", "version", "json", "short", "all", "delay", "delay-ms", "repeat",

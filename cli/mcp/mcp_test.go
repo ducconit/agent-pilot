@@ -669,3 +669,34 @@ func TestRichNavigationEvaluateWebAuthnAndDevtoolsSchemas(t *testing.T) {
 		t.Fatalf("expected missing url error for browser_navigate with action=url, got: isErr=%v, out=%s", isErr, out)
 	}
 }
+
+func TestMCPSessionAgentNameAutoDetectionAndOverride(t *testing.T) {
+	mcpSessionMu.Lock()
+	origName := mcpSessionAgentName
+	mcpSessionAgentName = ""
+	mcpSessionMu.Unlock()
+	t.Cleanup(func() {
+		mcpSessionMu.Lock()
+		mcpSessionAgentName = origName
+		mcpSessionMu.Unlock()
+	})
+
+	// 1. Unnamed session leaves agentName unset (falls back to default tab group)
+	pEmpty := prepareSessionArgs(map[string]interface{}{})
+	if _, hasName := pEmpty["agentName"]; hasName {
+		t.Fatalf("expected unnamed session to omit agentName, got: %#v", pEmpty["agentName"])
+	}
+
+	// 2. initialize captures clientInfo.name
+	SetSessionAgentName("Cursor IDE")
+	pAuto := prepareSessionArgs(map[string]interface{}{})
+	if pAuto["agentName"] != "Cursor IDE" {
+		t.Fatalf("expected auto-detected agentName='Cursor IDE', got: %#v", pAuto["agentName"])
+	}
+
+	// 3. Explicit per-call agentName overrides detected name
+	pOverride := prepareSessionArgs(map[string]interface{}{"agentName": "Reviewer Bot"})
+	if pOverride["agentName"] != "Reviewer Bot" {
+		t.Fatalf("expected explicit agentName='Reviewer Bot', got: %#v", pOverride["agentName"])
+	}
+}

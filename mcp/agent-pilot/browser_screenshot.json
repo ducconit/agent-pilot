@@ -2,6 +2,10 @@
   "description": "Capture high-resolution PNG screenshot via CDP hardware acceleration (supports background tabs). Defaults to capturing the full visible screen viewport (mode: 'visible'). Supports optional step/title/description banner annotation and element highlight box directly on the PNG without touching page DOM. Supports pre-capture waitMs/waitForSelector/waitForText. Saves to local PNG file by default; set base64: true to return raw base64 dataUrl.",
   "inputSchema": {
     "properties": {
+      "annotateInteractive": {
+        "description": "Overlay Set-of-Marks interactive badges (@1, @2, etc.) and bounding boxes on all interactive elements without touching page DOM",
+        "type": "boolean"
+      },
       "arrows": {
         "description": "Optional arrows drawn onto screenshot (e.g. ['@1-\u003e@2|red:Next', '@3|amber:Click'])",
         "items": {
@@ -164,6 +168,17 @@
       "sleepMs": {
         "description": "Alias for waitMs: milliseconds to sleep before capturing screenshot",
         "type": "integer"
+      },
+      "somColor": {
+        "description": "Color theme for Set-of-Marks badges (default: amber)",
+        "enum": [
+          "amber",
+          "cyan",
+          "green",
+          "red",
+          "purple"
+        ],
+        "type": "string"
       },
       "spotlight": {
         "description": "Dim the background outside highlighted/annotated elements to focus reader attention (default: false)",
@@ -214,6 +229,10 @@
   "name": "browser_screenshot",
   "parameters": {
     "properties": {
+      "annotateInteractive": {
+        "description": "Overlay Set-of-Marks interactive badges (@1, @2, etc.) and bounding boxes on all interactive elements without touching page DOM",
+        "type": "boolean"
+      },
       "arrows": {
         "description": "Optional arrows drawn onto screenshot (e.g. ['@1-\u003e@2|red:Next', '@3|amber:Click'])",
         "items": {
@@ -376,6 +395,17 @@
       "sleepMs": {
         "description": "Alias for waitMs: milliseconds to sleep before capturing screenshot",
         "type": "integer"
+      },
+      "somColor": {
+        "description": "Color theme for Set-of-Marks badges (default: amber)",
+        "enum": [
+          "amber",
+          "cyan",
+          "green",
+          "red",
+          "purple"
+        ],
+        "type": "string"
       },
       "spotlight": {
         "description": "Dim the background outside highlighted/annotated elements to focus reader attention (default: false)",

@@ -9,6 +9,7 @@ import (
 	"log"
 	"net"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -86,10 +87,19 @@ func DispatchCommand(method string, params map[string]interface{}, port int) (in
 			params["instanceId"] = instanceID
 		}
 	}
+	if _, hasName := params["agentName"]; !hasName {
+		if agentName := config.DefaultAgentName(); agentName != "" {
+			cloneParams()
+			params["agentName"] = agentName
+		}
+	}
 	if _, hasAgent := params["agentId"]; !hasAgent {
 		if agentID := config.DefaultAgentID(); agentID != "" {
 			cloneParams()
 			params["agentId"] = agentID
+		} else if rawName, ok := params["agentName"].(string); ok && strings.TrimSpace(rawName) != "" {
+			cloneParams()
+			params["agentId"] = "agent:" + strings.ToLower(strings.TrimSpace(rawName))
 		}
 	}
 	if port <= 0 {

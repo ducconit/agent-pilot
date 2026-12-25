@@ -34,6 +34,7 @@ const (
 	APIKeyEnvVar     = "AGENT_PILOT_API_KEY"
 	InstanceIDEnvVar = "AGENT_PILOT_INSTANCE_ID"
 	AgentIDEnvVar    = "AGENT_PILOT_AGENT_ID"
+	AgentNameEnvVar  = "AGENT_PILOT_AGENT_NAME"
 	APIKeyHeader     = "X-Agent-Pilot-Key"
 	APITokenScheme   = "Bearer"
 	WSAuthTimeout    = 5 * time.Second
@@ -124,6 +125,11 @@ var agentIDOverride struct {
 	value string
 }
 
+var agentNameOverride struct {
+	sync.RWMutex
+	value string
+}
+
 // BridgeAPIKey returns the optional API key configured for the local bridge.
 // Reading the environment at request time makes tests and long-running service
 // wrappers predictable without ever persisting or logging the secret.
@@ -202,4 +208,25 @@ func SetAgentIDOverride(agentID string) {
 	agentIDOverride.Lock()
 	agentIDOverride.value = strings.TrimSpace(agentID)
 	agentIDOverride.Unlock()
+}
+
+// DefaultAgentName resolves the optional display name for this agent's Chrome
+// Tab Group ('🤖 <AgentName>'). An explicit CLI override takes precedence over
+// AGENT_PILOT_AGENT_NAME; empty falls back to the default '🤖 Agent Pilot' group.
+func DefaultAgentName() string {
+	agentNameOverride.RLock()
+	value := agentNameOverride.value
+	agentNameOverride.RUnlock()
+	if value != "" {
+		return value
+	}
+	return strings.TrimSpace(os.Getenv(AgentNameEnvVar))
+}
+
+// SetAgentNameOverride selects the display name for this agent's Chrome Tab
+// Group for the current CLI process. An empty value clears the override.
+func SetAgentNameOverride(name string) {
+	agentNameOverride.Lock()
+	agentNameOverride.value = strings.TrimSpace(name)
+	agentNameOverride.Unlock()
 }

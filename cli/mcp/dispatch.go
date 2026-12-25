@@ -21,9 +21,31 @@ import (
 var (
 	mcpSessionMu         sync.Mutex
 	mcpSessionAgentID    = fmt.Sprintf("mcp_%d_%d", os.Getpid(), time.Now().UnixNano())
+	mcpSessionAgentName  string
 	mcpSessionLastTabID  int
 	mcpSessionInstanceID string
 )
+
+// SetSessionAgentName records the logical display name reported by the MCP
+// client (e.g. from initialize clientInfo.name) for Chrome Tab Group naming.
+func SetSessionAgentName(name string) {
+	cleaned := strings.TrimSpace(name)
+	if cleaned == "" || strings.EqualFold(cleaned, "unknown") {
+		return
+	}
+	mcpSessionMu.Lock()
+	mcpSessionAgentName = cleaned
+	mcpSessionMu.Unlock()
+}
+
+func mcpSessionName() string {
+	if configured := config.DefaultAgentName(); configured != "" {
+		return configured
+	}
+	mcpSessionMu.Lock()
+	defer mcpSessionMu.Unlock()
+	return mcpSessionAgentName
+}
 
 func mcpSessionInstance() string {
 	mcpSessionMu.Lock()
@@ -45,6 +67,11 @@ func prepareSessionArgs(raw map[string]interface{}) map[string]interface{} {
 
 	if _, hasAgent := cloned["agentId"]; !hasAgent && agentID != "" {
 		cloned["agentId"] = agentID
+	}
+	if _, hasName := cloned["agentName"]; !hasName {
+		if name := mcpSessionName(); name != "" {
+			cloned["agentName"] = name
+		}
 	}
 	if _, hasHint := cloned["agentLastTabId"]; !hasHint && lastTabID != 0 {
 		cloned["agentLastTabId"] = lastTabID

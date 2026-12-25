@@ -10,6 +10,10 @@
         "description": "Output format: 'text' (default, compact tree) or 'json'",
         "type": "string"
       },
+      "includeScreenshot": {
+        "description": "Also capture and return a Set-of-Marks annotated screenshot alongside the snapshot text",
+        "type": "boolean"
+      },
       "maxElements": {
         "description": "Maximum number of interactive elements to include (default: 80)",
         "type": "integer"
@@ -51,6 +55,10 @@
       "format": {
         "description": "Output format: 'text' (default, compact tree) or 'json'",
         "type": "string"
+      },
+      "includeScreenshot": {
+        "description": "Also capture and return a Set-of-Marks annotated screenshot alongside the snapshot text",
+        "type": "boolean"
       },
       "maxElements": {
         "description": "Maximum number of interactive elements to include (default: 80)",

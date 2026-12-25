@@ -208,6 +208,11 @@ func handleMCPRequest(req *JSONRPCRequest) {
 
 	switch req.Method {
 	case "initialize":
+		if clientInfo, ok := req.Params["clientInfo"].(map[string]interface{}); ok {
+			if name, ok := clientInfo["name"].(string); ok && strings.TrimSpace(name) != "" {
+				SetSessionAgentName(name)
+			}
+		}
 		sendMCPResponse(req.ID, map[string]interface{}{
 			"protocolVersion": "2024-11-05",
 			"serverInfo": map[string]interface{}{

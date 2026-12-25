@@ -288,6 +288,11 @@ func ExecCloseAll(format string) error {
 		}
 	}
 	myAgentID := config.DefaultAgentID()
+	if myAgentID == "" {
+		if agentName := config.DefaultAgentName(); agentName != "" {
+			myAgentID = "agent:" + strings.ToLower(strings.TrimSpace(agentName))
+		}
+	}
 	tabIDs := make([]int, 0, len(tabs))
 	seen := make(map[int]struct{}, len(tabs))
 	for _, t := range tabs {
@@ -460,7 +465,11 @@ func ExecListTabs(jsonOutput ...bool) error {
 				if f, ok := tm["tabId"].(float64); ok {
 					tabIDStr = fmt.Sprintf("%.0f", f)
 				}
-				fmt.Printf("  %d. [Tab #%s] %s%s\n     URL: %v\n", i+1, tabIDStr, tm["title"], activeTag, tm["url"])
+				groupTag := ""
+				if gt, ok := tm["groupTitle"].(string); ok && gt != "" {
+					groupTag = "[" + gt + "] "
+				}
+				fmt.Printf("  %d. %s[Tab #%s] %s%s\n     URL: %v\n", i+1, groupTag, tabIDStr, tm["title"], activeTag, tm["url"])
 			}
 		}
 	} else {
