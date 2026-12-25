@@ -16,6 +16,9 @@ import {
 import { attachDebugger } from "../cdp-manager.js";
 import {
   createTabWithWindowFallback,
+  getWindowActiveTabMap,
+  findReusableAgentTab,
+  safelyRemoveTab,
   waitForTabComplete,
   normalizeNavigationAction,
   applyPreNavigationOptions,
@@ -109,7 +112,83 @@ export const tabsHandlers = {
   "tabs.create": async (client, params, respond) => {
     const url = normalizeUrl(params.url || "https://google.com", params);
     const makeActive = params.active === true;
-    // Remember the previously active tab so a background-created tab never steals focus
+    const explicitNewTab = params.newTab === true || params.reuse === false;
+    const hasExplicitTab = params.tabId !== undefined && params.tabId !== null && params.tabId !== "";
+    const shouldReuse = !explicitNewTab && (hasExplicitTab || params.reuse === true || Boolean(params.agentId));
+
+    if (shouldReuse) {
+      let reuseTab = null;
+      try {
+        reuseTab = await findReusableAgentTab({
+          tabOwners: client.tabOwners,
+          agentId: params.agentId,
+          lastAgentTabId: client.lastAgentTabId,
+          requestedTabId: hasExplicitTab ? params.tabId : null,
+          allowAnonymousReuse: params.reuse === true
+        });
+      } catch (err) {
+        return respond(null, err);
+      }
+
+      if (reuseTab && reuseTab.id) {
+        try {
+          const preNavMeta = await applyPreNavigationOptions(reuseTab.id, params, client.broadcastFn);
+          const updateProps = makeActive ? { url, active: true } : { url };
+          let tab = await new Promise((resolve, reject) => {
+            chrome.tabs.update(reuseTab.id, updateProps, (updated) => {
+              if (chrome.runtime?.lastError) return reject(new Error(chrome.runtime.lastError.message));
+              resolve(updated || reuseTab);
+            });
+          });
+          agentControlledTabs.add(reuseTab.id);
+          if (typeof client.recordAgentTab === "function") {
+            client.recordAgentTab(reuseTab.id, params.agentId, { isOwner: true });
+          } else {
+            client.lastAgentTabId = reuseTab.id;
+          }
+          await client.assignTabToAgentGroup(tab, {
+            agentId: params.agentId,
+            agentName: params.agentName || params.groupName,
+            agentColor: params.agentColor || params.groupColor
+          }).catch((err) => logDebug("assignTabToAgentGroup error", err));
+
+          await attachDebugger(reuseTab.id, client.broadcastFn).catch((err) => logDebug("attachDebugger error", err));
+
+          let loadWaitResult = null;
+          let loadTimeout = DEFAULT_LOAD_TIMEOUT_MS;
+          if (params.waitUntil !== false) {
+            loadTimeout = getPositiveNumber(params.loadTimeout, params.timeoutMs, params.timeout) || DEFAULT_LOAD_TIMEOUT_MS;
+            loadWaitResult = await waitForTabComplete(reuseTab.id, loadTimeout);
+            if (!attachedTabs.has(reuseTab.id)) {
+              await attachDebugger(reuseTab.id, client.broadcastFn).catch((err) => logDebug("post-load attachDebugger error", err));
+            }
+          }
+
+          const waitMeta = await runInlineWait(client, reuseTab.id, params);
+
+          if (typeof chrome.tabs?.get === "function") {
+            try {
+              const refreshed = await chrome.tabs.get(reuseTab.id);
+              if (refreshed && refreshed.id) tab = refreshed;
+            } catch (_) {}
+          }
+          tab = { ...tab, reused: true };
+          if (preNavMeta?.initScriptIdentifier) {
+            tab.initScriptIdentifier = preNavMeta.initScriptIdentifier;
+          }
+          if (loadWaitResult?.timedOut && tab.status !== "complete") {
+            tab.loadTimedOut = true;
+            tab.loadTimeoutMs = loadTimeout;
+          }
+          return respond(mergeWaitMeta(tab, waitMeta));
+        } catch (err) {
+          return respond(null, err);
+        }
+      }
+    }
+
+    // Remember the previously active tab per window so a background-created tab never steals focus
+    const activeByWindow = !makeActive ? await getWindowActiveTabMap() : new Map();
     const activeTabBefore = !makeActive ? await client.getActiveTabId() : null;
 
     let tab;
@@ -134,10 +213,13 @@ export const tabsHandlers = {
           agentColor: params.agentColor || params.groupColor
         }).catch((err) => logDebug("assignTabToAgentGroup error", err));
 
-        if (!makeActive && activeTabBefore && activeTabBefore !== tab.id) {
-          const currentActive = await client.getActiveTabId();
-          if (currentActive === tab.id) {
-            await chrome.tabs.update(activeTabBefore, { active: true }).catch((err) => logDebug("restore active tab error", err));
+        if (!makeActive) {
+          const prevActive = (tab.windowId !== undefined && activeByWindow.get(tab.windowId)) || activeTabBefore;
+          if (prevActive && prevActive !== tab.id) {
+            const currentActive = await client.getActiveTabId();
+            if (currentActive === tab.id) {
+              await chrome.tabs.update(prevActive, { active: true }).catch((err) => logDebug("restore active tab error", err));
+            }
           }
         }
 
@@ -309,18 +391,17 @@ export const tabsHandlers = {
       return respond(null, err);
     }
     if (!tabId) return respond(null, new Error(NO_TARGET_TAB_ERROR));
-    chrome.tabs.remove(tabId, () => {
-      if (chrome.runtime.lastError) {
-        respond(null, chrome.runtime.lastError);
-      } else {
-        agentControlledTabs.delete(tabId);
-        if (typeof client.clearAgentTab === "function") {
-          client.clearAgentTab(tabId);
-        } else if (client.lastAgentTabId === tabId) {
-          client.lastAgentTabId = null;
-        }
-        respond({ success: true, closedTabId: tabId });
+    try {
+      await safelyRemoveTab(tabId);
+      agentControlledTabs.delete(tabId);
+      if (typeof client.clearAgentTab === "function") {
+        client.clearAgentTab(tabId);
+      } else if (client.lastAgentTabId === tabId) {
+        client.lastAgentTabId = null;
       }
-    });
+      respond({ success: true, closedTabId: tabId });
+    } catch (err) {
+      respond(null, err);
+    }
   }
 };

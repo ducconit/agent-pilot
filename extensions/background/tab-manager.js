@@ -20,18 +20,135 @@ import {
 } from "./constants.js";
 import { attachDebugger, sendCdpCommand } from "./cdp-connection.js";
 
+// Tabs currently inside assignTabToAgentGroup while Chrome creates & titles a brand-new group
+// (tabs.onUpdated fires with the new group's empty title before tabGroups.update completes).
+export const pendingGroupingTabIds = new Set();
+
 /**
- * Get active tab ID in last focused window or any window
+ * Get active tab ID in last focused window or any window.
+ * When `windowId` is provided, returns the active tab of that specific window.
  */
-export async function getActiveTabId() {
+export async function getActiveTabId(windowId = null) {
   return new Promise((resolve) => {
-    chrome.tabs.query({ active: true, lastFocusedWindow: true }, (tabs) => {
+    const query = windowId !== null && windowId !== undefined
+      ? { active: true, windowId }
+      : { active: true, lastFocusedWindow: true };
+    chrome.tabs.query(query, (tabs) => {
       if (!chrome.runtime.lastError && tabs && tabs.length > 0 && tabs[0]?.id) {
         return resolve(tabs[0].id);
+      }
+      if (windowId !== null && windowId !== undefined) {
+        return resolve(null);
       }
       chrome.tabs.query({ active: true }, (allActive) => {
         resolve(allActive && allActive.length > 0 ? allActive[0].id : null);
       });
+    });
+  });
+}
+
+/**
+ * Snapshot active tab IDs keyed by windowId so background tab creation can
+ * restore the exact previously active tab inside whichever window Chrome used.
+ */
+export async function getWindowActiveTabMap() {
+  const map = new Map();
+  if (typeof chrome === "undefined" || typeof chrome.tabs?.query !== "function") {
+    return map;
+  }
+  await new Promise((resolve) => {
+    chrome.tabs.query({ active: true }, (tabs) => {
+      if (!chrome.runtime.lastError && Array.isArray(tabs)) {
+        for (const t of tabs) {
+          if (t && t.id && t.windowId !== undefined && t.windowId !== null) {
+            map.set(t.windowId, t.id);
+          }
+        }
+      }
+      resolve();
+    });
+  });
+  return map;
+}
+
+/**
+ * Find an existing open Agent Pilot tab that can be safely reused instead of
+ * opening and closing tabs repeatedly. Never returns a tab owned by another
+ * agent session.
+ */
+export async function findReusableAgentTab(options = {}) {
+  const {
+    tabOwners = null,
+    agentId = null,
+    lastAgentTabId = null,
+    requestedTabId = null,
+    allowAnonymousReuse = false
+  } = options || {};
+
+  if (requestedTabId !== undefined && requestedTabId !== null && requestedTabId !== "") {
+    const resolvedId = await getTargetTabId(requestedTabId, lastAgentTabId, { tabOwners, agentId });
+    if (!resolvedId) return null;
+    try {
+      const tab = await chrome.tabs.get(resolvedId);
+      return tab && tab.id ? tab : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  const getOwner = (tid) => (tabOwners instanceof Map ? tabOwners.get(tid) : null);
+
+  if (agentId) {
+    if (lastAgentTabId) {
+      try {
+        const lastTab = await chrome.tabs.get(lastAgentTabId);
+        if (lastTab && lastTab.id && (await isTabInAgentGroup(lastTab)) && getOwner(lastTab.id) === agentId) {
+          return lastTab;
+        }
+      } catch (_) {}
+    }
+    const groupTabs = await getAgentGroupTabs();
+    const owned = (groupTabs || []).filter((t) => t && t.id && getOwner(t.id) === agentId);
+    if (owned.length > 0) {
+      return owned[owned.length - 1];
+    }
+    return null;
+  }
+
+  if (allowAnonymousReuse) {
+    const groupTabs = await getAgentGroupTabs();
+    const unowned = (groupTabs || []).filter((t) => t && t.id && !getOwner(t.id));
+    if (unowned.length > 0) {
+      return unowned[unowned.length - 1];
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Ungroup a tab before closing it so Chromium dissolves the empty Tab Group
+ * instead of auto-saving/pinning it onto the Bookmarks Bar.
+ */
+export async function safelyRemoveTab(tabId) {
+  if (!tabId) throw new Error("No valid tabId to remove");
+  if (typeof chrome !== "undefined" && typeof chrome.tabs?.get === "function" && typeof chrome.tabs?.ungroup === "function") {
+    try {
+      const tab = await chrome.tabs.get(tabId);
+      const hasGroup = tab && tab.groupId !== undefined && tab.groupId !== null && tab.groupId !== -1 && tab.groupId !== chrome.tabGroups?.TAB_GROUP_ID_NONE && tab.groupId > 0;
+      if (hasGroup) {
+        await chrome.tabs.ungroup(tabId);
+      }
+    } catch (err) {
+      logDebug("safelyRemoveTab ungroup skipped", err);
+    }
+  }
+  await new Promise((resolve, reject) => {
+    chrome.tabs.remove(tabId, () => {
+      if (chrome.runtime?.lastError) {
+        return reject(new Error(chrome.runtime.lastError.message || "Failed to close tab"));
+      }
+      resolve();
     });
   });
 }
@@ -289,16 +406,21 @@ export async function assignTabToAgentGroup(tabOrId, options = {}) {
     );
     const targetGroupId = existing ? existing.id : null;
 
-    const groupId = await chrome.tabs.group({
-      tabIds: [tab.id],
-      groupId: targetGroupId || undefined
-    });
+    pendingGroupingTabIds.add(tab.id);
+    try {
+      const groupId = await chrome.tabs.group({
+        tabIds: [tab.id],
+        groupId: targetGroupId || undefined
+      });
 
-    if (chrome.tabGroups && chrome.tabGroups.update && (!targetGroupId || groupId !== targetGroupId)) {
-      await chrome.tabGroups.update(groupId, {
-        title: targetTitle,
-        color: targetColor
-      }).catch((err) => logDebug("tabGroups.update error", err));
+      if (chrome.tabGroups && chrome.tabGroups.update && (!targetGroupId || groupId !== targetGroupId)) {
+        await chrome.tabGroups.update(groupId, {
+          title: targetTitle,
+          color: targetColor
+        }).catch((err) => logDebug("tabGroups.update error", err));
+      }
+    } finally {
+      pendingGroupingTabIds.delete(tab.id);
     }
 
     // Display AI badge on extension toolbar icon for this tab

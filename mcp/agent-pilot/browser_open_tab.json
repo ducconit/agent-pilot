@@ -1,9 +1,9 @@
 {
-  "description": "Open a new browser tab (automatically creates a new browser window if none exists, and waits for page load completion by default). Defaults to active: false to never interrupt user focus.",
+  "description": "Open a browser tab in the background (reuses this agent session's existing open tab by default; pass newTab: true to open a separate parallel tab). Defaults to active: false so the user's current tab and typing are never interrupted.",
   "inputSchema": {
     "properties": {
       "active": {
-        "description": "Make tab active (default: false)",
+        "description": "Bring tab to foreground and interrupt user focus (default: false). DO NOT pass active: true for normal browsing, clicks, typing, snapshots, network, or screenshots — background tabs run all DOM and CDP operations silently. Only pass active: true when the user explicitly asks to view the tab or when measuring Web Vitals (FCP/LCP).",
         "type": "boolean"
       },
       "agentColor": {
@@ -53,12 +53,24 @@
         "description": "Named isolated session; automatically creates it if missing",
         "type": "string"
       },
+      "newTab": {
+        "description": "Force opening a separate new tab instead of reusing this agent session's open tab (default: false).",
+        "type": "boolean"
+      },
       "password": {
         "description": "Optional HTTP Basic Auth password (automatically URL-encoded into the target URL, safe for special characters like \u0026\u0026 or #)",
         "type": "string"
       },
+      "reuse": {
+        "description": "Reuse an existing open tab owned by this agent session instead of opening a new one (default: true when agentId is set).",
+        "type": "boolean"
+      },
       "sleepMs": {
         "description": "Alias for waitMs: milliseconds to sleep after opening tab",
+        "type": "integer"
+      },
+      "tabId": {
+        "description": "Optional existing Agent Pilot tab ID to navigate and reuse instead of creating a new tab.",
         "type": "integer"
       },
       "url": {
@@ -95,7 +107,7 @@
   "parameters": {
     "properties": {
       "active": {
-        "description": "Make tab active (default: false)",
+        "description": "Bring tab to foreground and interrupt user focus (default: false). DO NOT pass active: true for normal browsing, clicks, typing, snapshots, network, or screenshots — background tabs run all DOM and CDP operations silently. Only pass active: true when the user explicitly asks to view the tab or when measuring Web Vitals (FCP/LCP).",
         "type": "boolean"
       },
       "agentColor": {
@@ -145,12 +157,24 @@
         "description": "Named isolated session; automatically creates it if missing",
         "type": "string"
       },
+      "newTab": {
+        "description": "Force opening a separate new tab instead of reusing this agent session's open tab (default: false).",
+        "type": "boolean"
+      },
       "password": {
         "description": "Optional HTTP Basic Auth password (automatically URL-encoded into the target URL, safe for special characters like \u0026\u0026 or #)",
         "type": "string"
       },
+      "reuse": {
+        "description": "Reuse an existing open tab owned by this agent session instead of opening a new one (default: true when agentId is set).",
+        "type": "boolean"
+      },
       "sleepMs": {
         "description": "Alias for waitMs: milliseconds to sleep after opening tab",
+        "type": "integer"
+      },
+      "tabId": {
+        "description": "Optional existing Agent Pilot tab ID to navigate and reuse instead of creating a new tab.",
         "type": "integer"
       },
       "url": {

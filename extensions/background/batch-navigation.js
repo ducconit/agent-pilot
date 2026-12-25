@@ -17,9 +17,11 @@ import {
 import { attachDebugger } from "./cdp-manager.js";
 import {
   getActiveTabId,
+  getWindowActiveTabMap,
   getTargetTabId,
   assignTabToAgentGroup,
   createTabWithWindowFallback,
+  safelyRemoveTab,
   waitForTabComplete,
   navigateTabAndWait,
   sendTabMessageWithRetry,
@@ -64,6 +66,7 @@ async function openAction(ctx, act) {
   const { bridgeClient } = ctx;
   const url = normalizeUrl(act.url || "https://google.com", act);
   const makeActive = act.active === true;
+  const activeByWindow = !makeActive ? await getWindowActiveTabMap() : new Map();
   const activeTabBefore = !makeActive ? await getActiveTabId() : null;
 
   const tab = await createTabWithWindowFallback(url, makeActive);
@@ -82,10 +85,13 @@ async function openAction(ctx, act) {
   agentControlledTabs.add(tab.id);
   await assignTabToAgentGroup(tab, { agentId, agentName, agentColor }).catch((err) => logDebug("batch assignTabToAgentGroup", err));
 
-  if (!makeActive && activeTabBefore && activeTabBefore !== tab.id) {
-    const curActive = await getActiveTabId();
-    if (curActive === tab.id) {
-      await chrome.tabs.update(activeTabBefore, { active: true }).catch((err) => logDebug("batch restore active tab", err));
+  if (!makeActive) {
+    const prevActive = (tab.windowId !== undefined && activeByWindow.get(tab.windowId)) || activeTabBefore;
+    if (prevActive && prevActive !== tab.id) {
+      const curActive = await getActiveTabId();
+      if (curActive === tab.id) {
+        await chrome.tabs.update(prevActive, { active: true }).catch((err) => logDebug("batch restore active tab", err));
+      }
     }
   }
 
@@ -180,12 +186,7 @@ async function closeAction(ctx, act) {
     targetTabId = ctx.currentTabId;
   }
   if (!targetTabId) throw new Error("No active tab to close");
-  await new Promise((resolve, reject) => {
-    chrome.tabs.remove(targetTabId, () => {
-      if (chrome.runtime.lastError) return reject(new Error(chrome.runtime.lastError.message));
-      resolve();
-    });
-  });
+  await safelyRemoveTab(targetTabId);
   agentControlledTabs.delete(targetTabId);
   if (ctx.currentTabId === targetTabId) {
     ctx.currentTabId = null;

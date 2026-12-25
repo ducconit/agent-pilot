@@ -33,6 +33,8 @@ func newOpenCommand() *cobra.Command {
 		cmdArgs, err := parseCmdArgs(args, withInlineWaitFlags(
 			FlagDef{Name: "tab", Aliases: []string{"t"}},
 			FlagDef{Name: "active", IsBool: true},
+			FlagDef{Name: "reuse", IsBool: true},
+			FlagDef{Name: "new-tab", IsBool: true},
 			FlagDef{Name: "context-id", Aliases: []string{"context"}},
 			FlagDef{Name: "isolated-context", Aliases: []string{"isolated"}},
 			FlagDef{Name: "headless", IsBool: true},
@@ -48,7 +50,7 @@ func newOpenCommand() *cobra.Command {
 			return errUsage
 		}
 		if len(cmdArgs.Positional) < 1 {
-			fmt.Println("Sử dụng: agent-pilot open <url> [--tab <id>] [--active] [--context <contextId>] [--isolated <name>] [--headless] [--format json] [--timeout <ms>] [--user <username>] [--password <password>] [--init-script <js>] [--beforeunload accept|decline] [--include-snapshot] [--wait <ms>] [--wait-for <selector>] [--wait-text <text>]")
+			fmt.Println("Sử dụng: agent-pilot open <url> [--tab <id>] [--reuse] [--new-tab] [--active] [--context <contextId>] [--isolated <name>] [--headless] [--format json] [--timeout <ms>] [--user <username>] [--password <password>] [--init-script <js>] [--beforeunload accept|decline] [--include-snapshot] [--wait <ms>] [--wait-for <selector>] [--wait-text <text>]")
 			return errUsage
 		}
 		tabID, err := cmdArgs.TabID()
@@ -67,6 +69,11 @@ func newOpenCommand() *cobra.Command {
 		}
 		if _, hasActive := cmdArgs.Flags["active"]; hasActive {
 			extra["explicitActive"] = true
+		}
+		if cmdArgs.Bool("new-tab") {
+			extra["newTab"] = true
+		} else if cmdArgs.Bool("reuse") {
+			extra["reuse"] = true
 		}
 		if cid := cmdArgs.String("context-id", ""); cid != "" {
 			extra["contextId"] = cid
@@ -105,7 +112,9 @@ func newOpenCommand() *cobra.Command {
 	})
 	f := cmd.Flags()
 	f.IntP("tab", "t", 0, "Reuse and navigate existing tab ID instead of creating a new tab")
-	f.Bool("active", false, "Make tab active")
+	f.Bool("reuse", false, "Reuse an existing open tab owned by this agent session (default on when agentId is set)")
+	f.Bool("new-tab", false, "Force opening a separate new tab instead of reusing an existing session tab")
+	f.Bool("active", false, "Make tab active (interrupts user focus; avoid unless required)")
 	f.StringP("user", "u", "", "Optional HTTP Basic Auth username")
 	f.String("password", "", "Optional HTTP Basic Auth password")
 	f.String("init-script", "", "JavaScript to evaluate on new document")

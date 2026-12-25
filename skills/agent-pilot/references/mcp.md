@@ -9,17 +9,14 @@ Two MCP server modes are supported:
 ### Code Mode workflow (`--mode code`)
 
 1. Call `pilot_search({})` for the category index, or `pilot_search({ query: "network" })` / `pilot_search({ names: ["openTab", "snapshot"] })` for exact parameter docs.
-2. Run multi-step logic in `pilot_execute` and return only the filtered summary (always close tabs in `finally`):
+2. Run multi-step logic in `pilot_execute` and return only the filtered summary. Keep tabs in the background (do NOT pass `active: true` unless asked or measuring Web Vitals), reuse one tab across turns (`pilot.openTab({ url })` auto-reuses your session's open tab; use `pilot.navigate({ tabId, url })` for next routes; pass `newTab: true` only for parallel tabs), and close only when the entire task is complete:
 
 ```js
-const tab = pilot.openTab({ url: "http://127.0.0.1:3000" });
-try {
-  pilot.waitFor({ tabId: tab.id, networkIdle: true });
-  const diag = pilot.getDevtoolsData({ tabId: tab.id, errorsOnly: true, includePreserved: false });
-  return { consoleErrors: diag.consoleErrors?.length || 0, failedRequests: diag.failedRequests?.length || 0 };
-} finally {
-  pilot.closeTab({ tabId: tab.id });
-}
+const tab = pilot.openTab({ url: "http://127.0.0.1:3000" }); // background, auto-reuses session tab
+pilot.waitFor({ tabId: tab.id, networkIdle: true });
+const diag = pilot.getDevtoolsData({ tabId: tab.id, errorsOnly: true, includePreserved: false });
+return { tabId: tab.id, consoleErrors: diag.consoleErrors?.length || 0, failedRequests: diag.failedRequests?.length || 0 };
+// When the entire multi-turn task is finished: pilot.closeTab({ tabId: tab.id });
 ```
 
 Guardrails enforced automatically: script size cap (`256 KiB`), hard timeout (`timeoutMs`, default `60000`, max `300000`), tool-call quota (`maxCalls`, default `150`, max `500`), log/output caps, `unclosedTabIds` + `failedCall` reporting on failure, and bridge secret redaction.

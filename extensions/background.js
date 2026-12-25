@@ -32,7 +32,9 @@ import {
   getActiveTabId,
   markTabAsAgentControlled,
   runWithTabLock,
-  isTabInAgentGroup
+  isTabInAgentGroup,
+  safelyRemoveTab,
+  pendingGroupingTabIds
 } from "./background/tab-manager.js";
 
 import { captureTabScreenshot } from "./background/screenshot-service.js";
@@ -230,7 +232,8 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
     }
   }
   // If user manually ungroups a tab or moves it into a non-Agent tab group, revoke agent access
-  if (changeInfo.groupId !== undefined && agentControlledTabs.has(tabId)) {
+  // (skip while assignTabToAgentGroup is creating/titling a brand-new group to avoid wiping ownership).
+  if (changeInfo.groupId !== undefined && agentControlledTabs.has(tabId) && !pendingGroupingTabIds.has(tabId)) {
     if (changeInfo.groupId <= 0) {
       agentControlledTabs.delete(tabId);
       if (agentBridge && typeof agentBridge.clearAgentTab === "function") {
@@ -338,7 +341,7 @@ const BACKGROUND_ACTION_HANDLERS = {
 
   reload_tab: (request) => runChromeTabOp((done) => chrome.tabs.reload(request.tabId, () => done({ success: true }))),
 
-  close_tab: (request) => runChromeTabOp((done) => chrome.tabs.remove(request.tabId, () => done({ success: true }))),
+  close_tab: (request) => safelyRemoveTab(request.tabId).then(() => ({ success: true })),
 
   // 2. Debugger & CDP Operations
   attach_debugger: async (request) => {

@@ -5,6 +5,7 @@
 
 import { attachedTabs, agentControlledTabs, NO_TARGET_TAB_ERROR, logDebug } from "../constants.js";
 import { handleJavaScriptDialog, getActiveDialog, attachDebugger } from "../cdp-manager.js";
+import { safelyRemoveTab } from "../tab-manager.js";
 
 export const pageSessionHandlers = {
   "page.handleDialog": async (client, params, respond) => {
@@ -59,21 +60,13 @@ export const pageSessionHandlers = {
     });
     if (params.closeTab === true) {
       try {
-        await new Promise((resolve, reject) => {
-          chrome.tabs.remove(tabId, () => {
-            if (chrome.runtime.lastError) {
-              logDebug("session.end tab remove error", chrome.runtime.lastError);
-              return reject(new Error(chrome.runtime.lastError.message || "Failed to close tab"));
-            }
-            agentControlledTabs.delete(tabId);
-            if (typeof client.clearAgentTab === "function") {
-              client.clearAgentTab(tabId);
-            } else if (client.lastAgentTabId === tabId) {
-              client.lastAgentTabId = null;
-            }
-            resolve();
-          });
-        });
+        await safelyRemoveTab(tabId);
+        agentControlledTabs.delete(tabId);
+        if (typeof client.clearAgentTab === "function") {
+          client.clearAgentTab(tabId);
+        } else if (client.lastAgentTabId === tabId) {
+          client.lastAgentTabId = null;
+        }
       } catch (closeErr) {
         return respond(null, closeErr);
       }

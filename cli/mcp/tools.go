@@ -58,14 +58,17 @@ var mcpTools = []ToolInfo{
 	},
 	{
 		Name:        "browser_open_tab",
-		Description: "Open a new browser tab (automatically creates a new browser window if none exists, and waits for page load completion by default). Defaults to active: false to never interrupt user focus.",
+		Description: "Open a browser tab in the background (reuses this agent session's existing open tab by default; pass newTab: true to open a separate parallel tab). Defaults to active: false so the user's current tab and typing are never interrupted.",
 		InputSchema: map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
 				"url":                map[string]interface{}{"type": "string", "description": "URL to load"},
+				"tabId":              map[string]interface{}{"type": "integer", "description": "Optional existing Agent Pilot tab ID to navigate and reuse instead of creating a new tab."},
+				"reuse":              map[string]interface{}{"type": "boolean", "description": "Reuse an existing open tab owned by this agent session instead of opening a new one (default: true when agentId is set)."},
+				"newTab":             map[string]interface{}{"type": "boolean", "description": "Force opening a separate new tab instead of reusing this agent session's open tab (default: false)."},
 				"username":           map[string]interface{}{"type": "string", "description": "Optional HTTP Basic Auth username (automatically URL-encoded into the target URL)"},
 				"password":           map[string]interface{}{"type": "string", "description": "Optional HTTP Basic Auth password (automatically URL-encoded into the target URL, safe for special characters like && or #)"},
-				"active":             map[string]interface{}{"type": "boolean", "description": "Make tab active (default: false)"},
+				"active":             map[string]interface{}{"type": "boolean", "description": "Bring tab to foreground and interrupt user focus (default: false). DO NOT pass active: true for normal browsing, clicks, typing, snapshots, network, or screenshots — background tabs run all DOM and CDP operations silently. Only pass active: true when the user explicitly asks to view the tab or when measuring Web Vitals (FCP/LCP)."},
 				"initScript":         map[string]interface{}{"type": "string", "description": "Optional JavaScript registered via Page.addScriptToEvaluateOnNewDocument for navigations in this tab"},
 				"handleBeforeUnload": map[string]interface{}{"type": "string", "enum": []string{"accept", "decline"}, "description": "Automatically accept or decline beforeunload confirmation dialogs on this tab"},
 				"includeSnapshot":    map[string]interface{}{"type": "boolean", "description": "Capture and return an interactive page snapshot after opening the tab (default: false)"},

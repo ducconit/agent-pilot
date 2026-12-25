@@ -15,8 +15,8 @@ Prefer `agent-pilot` on `PATH`; release bundles also ship `scripts/agent-pilot` 
 ## Core safety rules
 
 1. **Tab group isolation:** Only tabs in default `🤖 Agent Pilot` or self-named `🤖 <AgentName>` groups are controllable. Pass `--agent "<name>"` / `AGENT_PILOT_AGENT_NAME` on CLI (or `agentName` on MCP; auto-detected from `initialize` `clientInfo.name`). Empty `tabs` means no controlled tab exists yet—call `open` first.
-2. **Explicit `tabId`:** Capture `tabId` from `open`/`browser_open_tab` and pass it to subsequent calls. Positive ID = extension tab; negative ID = isolated DevTools context. Never mix them.
-3. **Cleanup:** Close test tabs when done (`close --tab <id>`, `close <id1> <id2>`, `close --all`, or final batch `close`).
+2. **Explicit `tabId`, background by default & tab reuse:** Capture `tabId` from `open`/`browser_open_tab` and pass it to subsequent calls. Positive ID = extension tab; negative ID = isolated DevTools context. Never mix them. **Do NOT pass `active: true`** unless the user asks or you are measuring Web Vitals (`FCP`/`LCP`) — background tabs execute DOM/CDP silently without stealing focus. `openTab` / `browser_open_tab` auto-reuses your session's open tab (pass `newTab: true` / `--new-tab` only for parallel tabs).
+3. **Cleanup:** Reuse one tab across turns via `navigate` (or `openTab`) instead of closing/reopening on every step; close only when the entire task is done (`close --tab <id>`, `close <id1> <id2>`, `close --all`, or final batch `close`). Closing ungroups the tab first so Chrome dissolves the tab group cleanly.
 4. **Extension reload:** Use `extensions reload`; never disable/enable as a reload workaround.
 5. **Input engine:** Synthetic DOM is default; use `--via cdp` only for trusted input, cross-origin iframes, canvas/WebGL, background screenshots, tracing, metrics, or heap.
 

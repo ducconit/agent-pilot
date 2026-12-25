@@ -2,10 +2,12 @@
 //
 // Each snippet is the `code` body passed to `pilot_execute`.
 // Rules for fast, token-efficient scripts:
-//   1. Always wrap tab usage in `try { ... } finally { pilot.closeTab({ tabId }); }`.
-//   2. Filter, slice, and summarize inside JS so `return` stays compact (< 2 KB).
-//   3. Save screenshots to disk (`format: "webp", quality: 75`) and return paths, not base64.
-//   4. Both sync (`pilot.openTab(...)`) and `await` syntax work; no `fs`/`fetch`/`process`.
+//   1. Keep tabs in background (do NOT pass `active: true` unless asked or measuring Web Vitals).
+//   2. Reuse one tab across turns (`pilot.openTab({ url })` auto-reuses your session's open tab;
+//      pass `newTab: true` only for parallel tabs). Close with `pilot.closeTab({ tabId })` when the full task finishes.
+//   3. Filter, slice, and summarize inside JS so `return` stays compact (< 2 KB).
+//   4. Save screenshots to disk (`format: "webp", quality: 75`) and return paths, not base64.
+//   5. Both sync (`pilot.openTab(...)`) and `await` syntax work; no `fs`/`fetch`/`process`.
 
 // ============================================================================
 // 1. Multi-route health sweep + conditional screenshot on failure
