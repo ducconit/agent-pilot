@@ -139,6 +139,56 @@ function toArray(val) {
   return Array.isArray(val) ? val : [val];
 }
 
+function sendTabMessageFast(tabId, message, timeoutMs = 250) {
+  if (typeof chrome === "undefined" || typeof chrome.tabs?.sendMessage !== "function") {
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    try {
+      chrome.tabs.sendMessage(tabId, message, (res) => {
+        if (chrome.runtime?.lastError) {
+          finish(null);
+          return;
+        }
+        finish(res || null);
+      });
+    } catch (_) {
+      finish(null);
+    }
+  });
+}
+
+async function suppressCaptureOverlays(tabId) {
+  const res = await sendTabMessageFast(tabId, {
+    action: "set_capture_overlay",
+    scope: "screenshot",
+    active: true,
+    hideBorder: true,
+    hideCursor: true
+  });
+  if (res?.success) {
+    await new Promise((r) => setTimeout(r, 20));
+    return true;
+  }
+  return false;
+}
+
+async function restoreCaptureOverlays(tabId) {
+  await sendTabMessageFast(tabId, {
+    action: "set_capture_overlay",
+    scope: "screenshot",
+    active: false
+  });
+}
+
 async function resolveAnnotationOptions(tabId, params, targetTab, clip, mode) {
   if (!params || typeof params !== "object") return null;
   const title = params.title || params.caption || params.text || "";
@@ -346,6 +396,45 @@ async function resolveAnnotationOptions(tabId, params, targetTab, clip, mode) {
     }
   }
 
+  const cursorTarget = params.cursorTarget || params.cursorSelector || "";
+  const showCursor = Boolean(params.showCursor || cursorTarget);
+  let cursor = null;
+  if (showCursor) {
+    let cursorRect = null;
+    if (cursorTarget) {
+      cursorRect = await resolveTargetRect(cursorTarget);
+    } else if (highlightRect) {
+      cursorRect = { ...highlightRect };
+    } else {
+      const posRes = await sendTabMessageFast(tabId, { action: "get_cursor_pos" });
+      if (posRes && posRes.success && Number.isFinite(Number(posRes.x)) && Number.isFinite(Number(posRes.y))) {
+        const rectObj = {
+          x: Number(posRes.x) + (isFullPage ? Number(posRes.viewport?.scrollX || 0) : 0),
+          y: Number(posRes.y) + (isFullPage ? Number(posRes.viewport?.scrollY || 0) : 0),
+          width: 4,
+          height: 4,
+          viewportWidth: posRes.viewport?.width || targetTab?.width,
+          viewportHeight: posRes.viewport?.height || targetTab?.height,
+          devicePixelRatio: posRes.viewport?.devicePixelRatio
+        };
+        if ((mode === "element" || mode === "region") && clip) {
+          rectObj.x = rectObj.x - clip.x;
+          rectObj.y = rectObj.y - clip.y;
+          rectObj.viewportWidth = clip.width;
+          rectObj.viewportHeight = clip.height;
+          if (rectObj.x >= 0 && rectObj.x <= clip.width && rectObj.y >= 0 && rectObj.y <= clip.height) {
+            cursorRect = rectObj;
+          }
+        } else {
+          cursorRect = rectObj;
+        }
+      }
+    }
+    if (cursorRect) {
+      cursor = { rect: cursorRect, color: params.cursorColor || "" };
+    }
+  }
+
   const hasAny =
     Boolean(title) ||
     Boolean(description) ||
@@ -358,7 +447,8 @@ async function resolveAnnotationOptions(tabId, params, targetTab, clip, mode) {
     badges.length > 0 ||
     icons.length > 0 ||
     redactRects.length > 0 ||
-    interactiveMarks.length > 0;
+    interactiveMarks.length > 0 ||
+    Boolean(cursor);
 
   if (!hasAny) {
     return null;
@@ -378,7 +468,8 @@ async function resolveAnnotationOptions(tabId, params, targetTab, clip, mode) {
     redactRects,
     spotlight,
     interactiveMarks,
-    somColor
+    somColor,
+    cursor
   };
 }
 
@@ -460,150 +551,157 @@ export async function captureTabScreenshot(tabId, params = {}) {
   const outPathHint = params.path || params.savePath || params.outputPath || "";
   const formatOpts = normalizeScreenshotFormat(params.format, params.quality, outPathHint);
 
-  let cdpFailureReason = "";
-  // If targetTab is running in background or CDP is attached or full page requested, capture via CDP
-  if (!isTabActive || attachedTabs.has(tabId) || isFullPage) {
-    let attachRes = null;
-    if (!attachedTabs.has(tabId)) {
-      attachRes = await attachDebugger(tabId).catch((err) => ({
-        success: false,
-        error: err && err.message ? err.message : String(err)
-      }));
+  const overlaySuppressed = await suppressCaptureOverlays(tabId);
+  try {
+    let cdpFailureReason = "";
+    // If targetTab is running in background or CDP is attached or full page requested, capture via CDP
+    if (!isTabActive || attachedTabs.has(tabId) || isFullPage) {
+      let attachRes = null;
       if (!attachedTabs.has(tabId)) {
-        // Allow transient debugger detach/attach transition to settle
-        await new Promise((r) => setTimeout(r, 200));
         attachRes = await attachDebugger(tabId).catch((err) => ({
           success: false,
           error: err && err.message ? err.message : String(err)
         }));
-      }
-    }
-
-    if (attachedTabs.has(tabId)) {
-      const cdpParams = {
-        format: formatOpts.format,
-        ...(formatOpts.quality !== undefined ? { quality: formatOpts.quality } : {}),
-        captureBeyondViewport: isFullPage
-      };
-      if (isTabActive) {
-        cdpParams.fromSurface = true;
-      }
-      if ((mode === "element" || mode === "region") && clip) {
-        cdpParams.clip = {
-          x: Math.max(0, clip.x),
-          y: Math.max(0, clip.y),
-          width: Math.max(1, clip.width),
-          height: Math.max(1, clip.height),
-          scale: 1
-        };
-      }
-      try {
-        let res;
-        let requiresCrop = false;
-        try {
-          res = await sendCdpCommand(tabId, "Page.captureScreenshot", cdpParams, CDP_SCREENSHOT_TIMEOUT_MS);
-        } catch (firstErr) {
-          logDebug("CDP screenshot initial attempt note", firstErr);
-          if (/not attached|no debugger/i.test(firstErr?.message || "")) {
-            cleanupDebuggerState(tabId);
-            await attachDebugger(tabId).catch(() => {});
-          }
-          res = await sendCdpCommand(
-            tabId,
-            "Page.captureScreenshot",
-            {
-              format: formatOpts.format,
-              ...(formatOpts.quality !== undefined ? { quality: formatOpts.quality } : {})
-            },
-            CDP_SCREENSHOT_TIMEOUT_MS
-          );
-          requiresCrop = Boolean((mode === "element" || mode === "region") && clip);
+        if (!attachedTabs.has(tabId)) {
+          // Allow transient debugger detach/attach transition to settle
+          await new Promise((r) => setTimeout(r, 200));
+          attachRes = await attachDebugger(tabId).catch((err) => ({
+            success: false,
+            error: err && err.message ? err.message : String(err)
+          }));
         }
+      }
 
-        let resultUrl = `data:${formatOpts.mimeType};base64,` + res.data;
-        const overlayUrl = params.overlayDataUrl || (clip && clip.overlayDataUrl) || undefined;
-        if (requiresCrop && clip) {
-          const cropOpts = { ...formatOpts, ...(overlayUrl ? { overlayDataUrl: overlayUrl } : {}) };
-          resultUrl = await cropDataUrlInWorker(resultUrl, clip, cropOpts);
-          requiresCrop = false;
-        } else if (overlayUrl) {
-          const compClip = {
-            x: 0,
-            y: 0,
-            width: clip ? clip.width : (targetTab?.width || 1280),
-            height: clip ? clip.height : (targetTab?.height || 800),
-            pageWidth: clip ? clip.width : (targetTab?.width || 1280),
-            pageHeight: clip ? clip.height : (targetTab?.height || 800),
-            overlayDataUrl: overlayUrl
-          };
-          resultUrl = await cropDataUrlInWorker(resultUrl, compClip, { ...formatOpts, overlayDataUrl: overlayUrl });
-        }
-        let annotated = false;
-        if (annotationOpts) {
-          const annRes = await annotateDataUrlInWorker(resultUrl, annotationOpts, formatOpts);
-          resultUrl = annRes.dataUrl;
-          annotated = annRes.annotated;
-        }
-
-        return {
-          success: true,
-          tabId,
+      if (attachedTabs.has(tabId)) {
+        const cdpParams = {
           format: formatOpts.format,
-          isBackgroundTab: !isTabActive,
-          dataUrl: resultUrl,
-          clip: clip,
-          requiresCrop,
-          ...(annotated ? { annotated: true } : {}),
-          ...(annotationOpts?.interactiveMarks?.length ? { interactiveCount: annotationOpts.interactiveMarks.length } : {})
+          ...(formatOpts.quality !== undefined ? { quality: formatOpts.quality } : {}),
+          captureBeyondViewport: isFullPage
         };
-      } catch (cdpErr) {
-        logDebug(`CDP screenshot failed on tab ${tabId}`, cdpErr);
-        cdpFailureReason = cdpErr?.message || String(cdpErr);
-        if (!isTabActive && isFullPage) {
-          throw new Error(`CDP screenshot failed on background tab ${tabId}: ${cdpFailureReason}`);
+        if (isTabActive) {
+          cdpParams.fromSurface = true;
         }
-      }
-    } else if (!isTabActive) {
-      cdpFailureReason = attachRes?.error ? String(attachRes.error) : "CDP debugger attachment failed";
-    }
-  }
-
-  if (!isTabActive) {
-    if (!isFullPage) {
-      const fallbackCheck = await canFallbackActivateWithoutFocusTheft(targetTab, params);
-      if (fallbackCheck.allowed) {
-        let prevTabId = null;
+        if ((mode === "element" || mode === "region") && clip) {
+          cdpParams.clip = {
+            x: Math.max(0, clip.x),
+            y: Math.max(0, clip.y),
+            width: Math.max(1, clip.width),
+            height: Math.max(1, clip.height),
+            scale: 1
+          };
+        }
         try {
-          if (typeof chrome.tabs?.query === "function" && targetTab?.windowId !== undefined) {
-            const activeTabs = await chrome.tabs.query({ windowId: targetTab.windowId, active: true });
-            if (Array.isArray(activeTabs) && activeTabs[0]?.id && activeTabs[0].id !== tabId) {
-              prevTabId = activeTabs[0].id;
+          let res;
+          let requiresCrop = false;
+          try {
+            res = await sendCdpCommand(tabId, "Page.captureScreenshot", cdpParams, CDP_SCREENSHOT_TIMEOUT_MS);
+          } catch (firstErr) {
+            logDebug("CDP screenshot initial attempt note", firstErr);
+            if (/not attached|no debugger/i.test(firstErr?.message || "")) {
+              cleanupDebuggerState(tabId);
+              await attachDebugger(tabId).catch(() => {});
+            }
+            res = await sendCdpCommand(
+              tabId,
+              "Page.captureScreenshot",
+              {
+                format: formatOpts.format,
+                ...(formatOpts.quality !== undefined ? { quality: formatOpts.quality } : {})
+              },
+              CDP_SCREENSHOT_TIMEOUT_MS
+            );
+            requiresCrop = Boolean((mode === "element" || mode === "region") && clip);
+          }
+
+          let resultUrl = `data:${formatOpts.mimeType};base64,` + res.data;
+          const overlayUrl = params.overlayDataUrl || (clip && clip.overlayDataUrl) || undefined;
+          if (requiresCrop && clip) {
+            const cropOpts = { ...formatOpts, ...(overlayUrl ? { overlayDataUrl: overlayUrl } : {}) };
+            resultUrl = await cropDataUrlInWorker(resultUrl, clip, cropOpts);
+            requiresCrop = false;
+          } else if (overlayUrl) {
+            const compClip = {
+              x: 0,
+              y: 0,
+              width: clip ? clip.width : (targetTab?.width || 1280),
+              height: clip ? clip.height : (targetTab?.height || 800),
+              pageWidth: clip ? clip.width : (targetTab?.width || 1280),
+              pageHeight: clip ? clip.height : (targetTab?.height || 800),
+              overlayDataUrl: overlayUrl
+            };
+            resultUrl = await cropDataUrlInWorker(resultUrl, compClip, { ...formatOpts, overlayDataUrl: overlayUrl });
+          }
+          let annotated = false;
+          if (annotationOpts) {
+            const annRes = await annotateDataUrlInWorker(resultUrl, annotationOpts, formatOpts);
+            resultUrl = annRes.dataUrl;
+            annotated = annRes.annotated;
+          }
+
+          return {
+            success: true,
+            tabId,
+            format: formatOpts.format,
+            isBackgroundTab: !isTabActive,
+            dataUrl: resultUrl,
+            clip: clip,
+            requiresCrop,
+            ...(annotated ? { annotated: true } : {}),
+            ...(annotationOpts?.interactiveMarks?.length ? { interactiveCount: annotationOpts.interactiveMarks.length } : {})
+          };
+        } catch (cdpErr) {
+          logDebug(`CDP screenshot failed on tab ${tabId}`, cdpErr);
+          cdpFailureReason = cdpErr?.message || String(cdpErr);
+          if (!isTabActive && isFullPage) {
+            throw new Error(`CDP screenshot failed on background tab ${tabId}: ${cdpFailureReason}`);
+          }
+        }
+      } else if (!isTabActive) {
+        cdpFailureReason = attachRes?.error ? String(attachRes.error) : "CDP debugger attachment failed";
+      }
+    }
+
+    if (!isTabActive) {
+      if (!isFullPage) {
+        const fallbackCheck = await canFallbackActivateWithoutFocusTheft(targetTab, params);
+        if (fallbackCheck.allowed) {
+          let prevTabId = null;
+          try {
+            if (typeof chrome.tabs?.query === "function" && targetTab?.windowId !== undefined) {
+              const activeTabs = await chrome.tabs.query({ windowId: targetTab.windowId, active: true });
+              if (Array.isArray(activeTabs) && activeTabs[0]?.id && activeTabs[0].id !== tabId) {
+                prevTabId = activeTabs[0].id;
+              }
+            }
+            await chrome.tabs.update(tabId, { active: true });
+            await new Promise((r) => setTimeout(r, 80));
+            const shot = await captureVisibleTabAndProcess(tabId, targetTab, mode, clip, formatOpts, annotationOpts, params);
+            return { ...shot, isBackgroundTab: true, fallbackCapture: "visibleTab" };
+          } finally {
+            if (prevTabId !== null) {
+              try { await chrome.tabs.update(prevTabId, { active: true }); } catch (_) {}
             }
           }
-          await chrome.tabs.update(tabId, { active: true });
-          await new Promise((r) => setTimeout(r, 80));
-          const shot = await captureVisibleTabAndProcess(tabId, targetTab, mode, clip, formatOpts, annotationOpts, params);
-          return { ...shot, isBackgroundTab: true, fallbackCapture: "visibleTab" };
-        } finally {
-          if (prevTabId !== null) {
-            try { await chrome.tabs.update(prevTabId, { active: true }); } catch (_) {}
-          }
         }
       }
+
+      if (/chrome-extension:\/\//i.test(cdpFailureReason)) {
+        throw new Error(
+          `Cannot capture background tab ${tabId}: CDP blocked by another Chrome extension's iframe (${cdpFailureReason}). Retry with bringToFront: true for an instant capture-and-restore fallback, or use an isolated DevTools context (createContext / isolatedContext).`
+        );
+      }
+      if (cdpFailureReason) {
+        throw new Error(`Cannot capture background tab ${tabId}: CDP debugger attachment failed (${cdpFailureReason})`);
+      }
+      throw new Error(`Cannot capture background tab ${tabId} without active CDP`);
     }
 
-    if (/chrome-extension:\/\//i.test(cdpFailureReason)) {
-      throw new Error(
-        `Cannot capture background tab ${tabId}: CDP blocked by another Chrome extension's iframe (${cdpFailureReason}). Retry with bringToFront: true for an instant capture-and-restore fallback, or use an isolated DevTools context (createContext / isolatedContext).`
-      );
+    return await captureVisibleTabAndProcess(tabId, targetTab, mode, clip, formatOpts, annotationOpts, params);
+  } finally {
+    if (overlaySuppressed) {
+      await restoreCaptureOverlays(tabId);
     }
-    if (cdpFailureReason) {
-      throw new Error(`Cannot capture background tab ${tabId}: CDP debugger attachment failed (${cdpFailureReason})`);
-    }
-    throw new Error(`Cannot capture background tab ${tabId} without active CDP`);
   }
-
-  return captureVisibleTabAndProcess(tabId, targetTab, mode, clip, formatOpts, annotationOpts, params);
 }
 
 async function canFallbackActivateWithoutFocusTheft(targetTab, params = {}) {

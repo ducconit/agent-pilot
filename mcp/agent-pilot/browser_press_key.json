@@ -25,6 +25,10 @@
         },
         "type": "array"
       },
+      "quietMs": {
+        "description": "Quiet window in milliseconds for settle (default: 150)",
+        "type": "integer"
+      },
       "repeat": {
         "description": "Optional number of times to repeat the key or key sequence (1..100, default: 1)",
         "type": "integer"
@@ -33,9 +37,21 @@
         "description": "Optional target element selector or @ref",
         "type": "string"
       },
+      "settle": {
+        "description": "Wait for DOM mutations to settle (MutationObserver quiet window) after pressing key",
+        "type": "boolean"
+      },
+      "settleTimeoutMs": {
+        "description": "Maximum wait in milliseconds for settle before returning gracefully (default: 2500)",
+        "type": "integer"
+      },
       "sleepMs": {
         "description": "Alias for waitMs: milliseconds to sleep after pressing key",
         "type": "integer"
+      },
+      "snapshotDiff": {
+        "description": "Return a compact delta snapshot instead of full snapshot (implies includeSnapshot: true)",
+        "type": "boolean"
       },
       "tabId": {
         "description": "Target tab ID",
@@ -85,6 +101,10 @@
         },
         "type": "array"
       },
+      "quietMs": {
+        "description": "Quiet window in milliseconds for settle (default: 150)",
+        "type": "integer"
+      },
       "repeat": {
         "description": "Optional number of times to repeat the key or key sequence (1..100, default: 1)",
         "type": "integer"
@@ -93,9 +113,21 @@
         "description": "Optional target element selector or @ref",
         "type": "string"
       },
+      "settle": {
+        "description": "Wait for DOM mutations to settle (MutationObserver quiet window) after pressing key",
+        "type": "boolean"
+      },
+      "settleTimeoutMs": {
+        "description": "Maximum wait in milliseconds for settle before returning gracefully (default: 2500)",
+        "type": "integer"
+      },
       "sleepMs": {
         "description": "Alias for waitMs: milliseconds to sleep after pressing key",
         "type": "integer"
+      },
+      "snapshotDiff": {
+        "description": "Return a compact delta snapshot instead of full snapshot (implies includeSnapshot: true)",
+        "type": "boolean"
       },
       "tabId": {
         "description": "Target tab ID",

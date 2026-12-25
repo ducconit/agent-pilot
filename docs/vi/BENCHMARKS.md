@@ -100,11 +100,31 @@ Video và ảnh chụp màn hình thực tế trong quá trình benchmark:
 
 ---
 
+## ⚡ Benchmark A/B v1.7.0: Code Mode Thuần vs. Code Mode + DOM Diff + Auto-Settle
+
+Đo trực tiếp trên **Google Chrome thật headful** (không Puppeteer, không `--enable-automation`, `navigator.webdriver === false`, `active: false` không cướp focus) với 2 Chrome Tab Group chạy song song (`🤖 Arm-PureCodeMode` xanh dương vs. `🤖 Arm-CodeModeDiff` xanh lá) trên ứng dụng SPA động:
+
+### 1. So Sánh 5 Kịch Bản Multi-Turn SPA
+
+| Kịch bản | Pure Code Mode | Code Mode + Diff + Settle | Giảm Bytes / Tokens | Giảm Thời Gian |
+| :--- | :---: | :---: | :---: | :---: |
+| **Case 1:** Banner + sticky `@ref` + modal async (80 ms) + form + no-op (6 turns) | 19,156 B (≈ 4,789 tok) / 3,369 ms | **9,686 B** (≈ 2,422 tok) / **2,640 ms** | **-49.4%** | **-21.6%** |
+| **Case 2:** Bộ lọc tìm kiếm trực tiếp (`24 → 1 → 0 rỗng → xóa`, 4 turns) | 10,573 B (≈ 2,644 tok) / 2,960 ms | **9,565 B** (≈ 2,392 tok) / **2,581 ms** | **-9.5%** | **-12.8%** |
+| **Case 3:** Chuyển view tab cùng URL (`Tasks ↔ Settings`, 6 turns) | 12,640 B (≈ 3,160 tok) / 2,665 ms | **10,077 B** (≈ 2,520 tok) / **2,193 ms** | **-20.3%** | **-17.7%** |
+| **Case 4:** Chỉnh sửa tăng dần (5 thao tác nhỏ liên tiếp, 6 turns) | 21,181 B (≈ 5,296 tok) / 2,815 ms | **5,959 B** (≈ 1,490 tok) / **2,353 ms** | **-71.9%** | **-16.4%** |
+| **Case 5:** Cuộn + Load More (+6 dòng) + kiểm chứng (4 turns) | 15,088 B (≈ 3,772 tok) / 1,020 ms | **5,120 B** (≈ 1,280 tok) / **733 ms** | **-66.1%** | **-28.1%** |
+
+- **Flow 1-turn đã biết trước (1 lần `pilot_execute`, TB 2 vòng):** `11 → 9` lời gọi nội bộ, `3,540 ms → 2,483 ms` (**nhanh hơn 29.9%**), sticky `@ref` vẫn bấm trúng nút gốc sau khi chèn banner đầu DOM (`data-hits=1`) mà không cần re-snapshot.
+- **Bảo vệ modal backdrop & trạng thái rỗng:** Khi modal che màn hình hoặc bộ lọc trả về 0 dòng (`denom > 5` và `removed > current`), chế độ diff tự fallback về full snapshot gọn thay vì liệt kê hàng chục dòng `- removed` (ví dụ `filter_empty`: `556 B` so với `1,698 B`).
+- **4 subagent chạy song song 100% headful (`TabGrp-Alpha` blue/CLI, `TabGrp-Beta` green/Code Mode, `TabGrp-Gamma` purple/Code Mode, `TabGrp-Delta` red/Code Mode):** cả 4 đều pass với `webdriver: false`, `hasHeadlessUA: false`, `active: false` (0 lần cướp focus) và `errors: []`.
+
+---
+
 ## 💡 Khuyến Nghị Khi Cấu Hình Cho AI Agent
 
-1. **Dùng MCP Code Mode (`agent-pilot mcp`) — Mặc định cho MCP & QA nhiều bước**:
-   - Phù hợp nhất khi quét nhiều route, phân trang, lọc log/DOM ngay trong JS, chạy trên host không có shell hoặc muốn giảm số turn trên context dài.
-   - Giữ giá trị `return` gọn (< 2 KB) và luôn đóng tab trong `finally`.
+1. **Dùng MCP Code Mode (`agent-pilot mcp`) + `settle: true` + `diff: true` / `snapshotDiff: true` (v1.7.0)**:
+   - Mặc định tối ưu nhất cho SPA động nhiều turn, quét nhiều route, lọc log/DOM ngay trong JS, giúp giảm **tới 71.9% dung lượng/token** và **nhanh hơn 12.8–29.9%**.
+   - Giữ giá trị `return` gọn (< 2 KB), để lại tab chính của group để tái sử dụng và chỉ đóng tab phụ `newTab: true` hoặc `contextId` cô lập trong `finally`.
 2. **Dùng Standalone CLI (`agent-pilot`) khi cần kết hợp chặt với shell**:
    - Lý tưởng cho CI, script seed DB/file, pipe qua `jq`, tải file nhị phân có cookie (`agent-pilot download`) và kiểm tra nhanh 1–2 lệnh rời.
 3. **Dùng MCP Classic (`agent-pilot mcp --mode classic`) chỉ khi cần khám phá từng bước & duyệt quyền theo từng tool**:

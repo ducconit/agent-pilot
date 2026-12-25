@@ -265,6 +265,14 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
         }).catch(() => {});
       }
     }
+    if (lockState?.recordingOverlay && agentBridge && typeof agentBridge.sendTabMessageWithRetry === "function") {
+      agentBridge.sendTabMessageWithRetry(tabId, {
+        action: "set_capture_overlay",
+        scope: "screencast",
+        active: true,
+        ...lockState.recordingOverlay
+      }).catch(() => {});
+    }
   }
 });
 

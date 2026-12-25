@@ -52,13 +52,42 @@ async function resolveStepTabId(ctx, act) {
 }
 
 async function attachStepSnapshotIfRequested(ctx, tabId, act) {
-  if (!act?.includeSnapshot || !tabId) return;
+  if (!tabId) return;
+  const wantsSettle = Boolean(act?.settle) || (typeof act?.settle === "number" && act.settle > 0);
+  const wantsDiff = Boolean(act?.snapshotDiff || act?.diffSnapshot || act?.diff);
+  const wantsSnapshot = Boolean(act?.includeSnapshot || act?.snapshotDiff || act?.diffSnapshot);
+  if (wantsSettle) {
+    try {
+      const settleMsg = { action: "wait_for_settle" };
+      const quietMs = act.quietMs ?? act.settleMs ?? ((typeof act.settle === "number" && act.settle > 0) ? act.settle : undefined);
+      if (quietMs !== undefined && quietMs !== null) settleMsg.quietMs = quietMs;
+      if (act.settleTimeoutMs !== undefined && act.settleTimeoutMs !== null) settleMsg.timeoutMs = act.settleTimeoutMs;
+      ctx.stepResult.settleResult = await sendTabMessageWithRetry(tabId, settleMsg);
+    } catch (err) {
+      logDebug("batch interaction wait_for_settle", err);
+    }
+  }
+  if (!wantsSnapshot) return;
   try {
-    const snapRes = await sendTabMessageWithRetry(tabId, {
+    const explicitMax = act.snapshotMaxElements ?? act.maxElements;
+    const snapMsg = {
       action: "get_snapshot",
-      maxElements: act.snapshotMaxElements || act.maxElements || LIMITS.SNAPSHOT_MAX_ELEMENTS_DEFAULT,
-      format: act.snapshotFormat || "text"
-    });
+      format: act.snapshotFormat || "text",
+      diff: wantsDiff,
+      resetBaseline: Boolean(act.resetBaseline)
+    };
+    if (explicitMax !== undefined && explicitMax !== null && explicitMax !== "") {
+      snapMsg.maxElements = explicitMax;
+    } else if (!wantsDiff) {
+      snapMsg.maxElements = LIMITS.SNAPSHOT_MAX_ELEMENTS_DEFAULT;
+    }
+    if (act.diffThreshold !== undefined && act.diffThreshold !== null) {
+      snapMsg.diffThreshold = act.diffThreshold;
+    }
+    const agentId = act.agentId || ctx.params?.agentId;
+    if (agentId) snapMsg.agentId = agentId;
+    if (act.baselineScope) snapMsg.baselineScope = act.baselineScope;
+    const snapRes = await sendTabMessageWithRetry(tabId, snapMsg);
     ctx.stepResult.snapshot = snapRes?.result !== undefined ? snapRes.result : snapRes;
   } catch (err) {
     logDebug("batch interaction includeSnapshot", err);

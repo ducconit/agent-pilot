@@ -1,10 +1,18 @@
 {
-  "description": "Capture a token-efficient interactive accessibility snapshot of the page with numbered element references (@1, @2, etc.). Supports pre-snapshot waitMs/waitForSelector/waitForText so you can wait for SPA rendering and snapshot in a single call.",
+  "description": "Capture a token-efficient interactive accessibility snapshot of the page with sticky numbered element references (@1, @2, etc.). Supports delta diffing (diff: true) returning only +added/-removed/~changed items (auto-falling back to full on no baseline, URL change, resetBaseline, or change ratio \u003e diffThreshold), plus pre-snapshot DOM auto-settle (settle: true, quietMs, settleTimeoutMs) and waitMs/waitForSelector/waitForText in a single call.",
   "inputSchema": {
     "properties": {
       "contextId": {
         "description": "Optional isolated context; context tab IDs are negative",
         "type": "string"
+      },
+      "diff": {
+        "description": "Return only +added/-removed/~changed elements since this scope's previous snapshot while keeping existing @refs sticky (auto-falls back to full snapshot when needed)",
+        "type": "boolean"
+      },
+      "diffThreshold": {
+        "description": "Fallback to full snapshot when (added+removed+changed)/max(prev,curr) exceeds this ratio (0.1..1.0, default: 0.6)",
+        "type": "number"
       },
       "format": {
         "description": "Output format: 'text' (default, compact tree) or 'json'",
@@ -18,9 +26,29 @@
         "description": "Maximum number of interactive elements to include (default: 80)",
         "type": "integer"
       },
+      "quietMs": {
+        "description": "Quiet window in milliseconds for settle (default: 150)",
+        "type": "integer"
+      },
+      "resetBaseline": {
+        "description": "Force a fresh full snapshot baseline with dense @1..@N numbering for this scope",
+        "type": "boolean"
+      },
+      "settle": {
+        "description": "Wait for DOM mutations to settle (MutationObserver quiet window) before taking snapshot",
+        "type": "boolean"
+      },
+      "settleTimeoutMs": {
+        "description": "Maximum wait in milliseconds for settle before returning gracefully (default: 2500)",
+        "type": "integer"
+      },
       "sleepMs": {
         "description": "Alias for waitMs: milliseconds to sleep before taking snapshot",
         "type": "integer"
+      },
+      "snapshotDiff": {
+        "description": "Alias for diff: return a compact delta snapshot",
+        "type": "boolean"
       },
       "tabId": {
         "description": "Target tab ID",
@@ -52,6 +80,14 @@
         "description": "Optional isolated context; context tab IDs are negative",
         "type": "string"
       },
+      "diff": {
+        "description": "Return only +added/-removed/~changed elements since this scope's previous snapshot while keeping existing @refs sticky (auto-falls back to full snapshot when needed)",
+        "type": "boolean"
+      },
+      "diffThreshold": {
+        "description": "Fallback to full snapshot when (added+removed+changed)/max(prev,curr) exceeds this ratio (0.1..1.0, default: 0.6)",
+        "type": "number"
+      },
       "format": {
         "description": "Output format: 'text' (default, compact tree) or 'json'",
         "type": "string"
@@ -64,9 +100,29 @@
         "description": "Maximum number of interactive elements to include (default: 80)",
         "type": "integer"
       },
+      "quietMs": {
+        "description": "Quiet window in milliseconds for settle (default: 150)",
+        "type": "integer"
+      },
+      "resetBaseline": {
+        "description": "Force a fresh full snapshot baseline with dense @1..@N numbering for this scope",
+        "type": "boolean"
+      },
+      "settle": {
+        "description": "Wait for DOM mutations to settle (MutationObserver quiet window) before taking snapshot",
+        "type": "boolean"
+      },
+      "settleTimeoutMs": {
+        "description": "Maximum wait in milliseconds for settle before returning gracefully (default: 2500)",
+        "type": "integer"
+      },
       "sleepMs": {
         "description": "Alias for waitMs: milliseconds to sleep before taking snapshot",
         "type": "integer"
+      },
+      "snapshotDiff": {
+        "description": "Alias for diff: return a compact delta snapshot",
+        "type": "boolean"
       },
       "tabId": {
         "description": "Target tab ID",

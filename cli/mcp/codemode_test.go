@@ -910,4 +910,77 @@ func TestCodeModeDiagnosticsAndContextTracking(t *testing.T) {
 			t.Fatalf("expected lastTabId=0 after closeContext, got %#v", envPruned["lastTabId"])
 		}
 	})
+
+	t.Run("pilot_search exposes diff and settle signatures from mcpTools", func(t *testing.T) {
+		out, isErr := executePilotSearch(map[string]interface{}{
+			"names": []interface{}{"browser_snapshot", "browser_click", "browser_wait_for"},
+		})
+		if isErr {
+			t.Fatalf("pilot_search failed: %s", out)
+		}
+		for _, want := range []string{"diff?: boolean", "snapshotDiff?: boolean", "settle?: boolean", "quietMs?: integer", "settleTimeoutMs?: integer"} {
+			if !strings.Contains(out, want) {
+				t.Fatalf("expected pilot_search output to contain %q, got:\n%s", want, out)
+			}
+		}
+	})
+
+	t.Run("concurrent multi-subagent snapshot diff and settle pass distinct scopes", func(t *testing.T) {
+		var (
+			mu       sync.Mutex
+			recorded = make([]map[string]interface{}, 0, 8)
+			wg       sync.WaitGroup
+		)
+		workers := []string{"QA-Alpha", "QA-Beta", "QA-Gamma"}
+		for _, w := range workers {
+			wg.Add(1)
+			go func(workerName string) {
+				defer wg.Done()
+				raw, isErr := runCodeModeScript(context.Background(), map[string]interface{}{
+					"agentName": workerName,
+					"code": `
+						const s1 = pilot.snapshot({ tabId: 77, diff: true, settle: true });
+						const c1 = pilot.click({ tabId: 77, selector: '@1', settle: true, snapshotDiff: true });
+						return { s1, c1 };
+					`,
+				}, func(name string, args map[string]interface{}) (string, bool) {
+					cp := make(map[string]interface{}, len(args)+1)
+					for k, v := range args {
+						cp[k] = v
+					}
+					cp["_tool"] = name
+					mu.Lock()
+					recorded = append(recorded, cp)
+					mu.Unlock()
+					return `{"mode":"delta","hasChanges":false}`, false
+				})
+				if isErr {
+					t.Errorf("worker %s failed: %s", workerName, raw)
+				}
+			}(w)
+		}
+		wg.Wait()
+		if len(recorded) != 6 {
+			t.Fatalf("expected 6 recorded tool calls across 3 workers, got %d", len(recorded))
+		}
+		seenNames := map[string]int{}
+		for _, call := range recorded {
+			n, _ := call["agentName"].(string)
+			seenNames[n]++
+			if call["settle"] != true {
+				t.Fatalf("expected settle=true forwarded on %#v", call)
+			}
+			if call["_tool"] == "browser_snapshot" && call["diff"] != true {
+				t.Fatalf("expected diff=true on snapshot call: %#v", call)
+			}
+			if call["_tool"] == "browser_click" && call["snapshotDiff"] != true {
+				t.Fatalf("expected snapshotDiff=true on click call: %#v", call)
+			}
+		}
+		for _, w := range workers {
+			if seenNames[w] != 2 {
+				t.Fatalf("expected worker %s to have 2 scoped calls, got %#v", w, seenNames)
+			}
+		}
+	})
 }

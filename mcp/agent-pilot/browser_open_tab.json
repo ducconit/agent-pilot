@@ -61,13 +61,29 @@
         "description": "Optional HTTP Basic Auth password (automatically URL-encoded into the target URL, safe for special characters like \u0026\u0026 or #)",
         "type": "string"
       },
+      "quietMs": {
+        "description": "Quiet window in milliseconds for settle (default: 150)",
+        "type": "integer"
+      },
       "reuse": {
         "description": "Reuse an existing idle tab inside this agent's Chrome Tab Group (default: true when agentId or agentName is set). Works across sessions and auto-recreates the tab if closed by the user.",
         "type": "boolean"
       },
+      "settle": {
+        "description": "Wait for DOM mutations to settle (MutationObserver quiet window) after opening tab",
+        "type": "boolean"
+      },
+      "settleTimeoutMs": {
+        "description": "Maximum wait in milliseconds for settle before returning gracefully (default: 2500)",
+        "type": "integer"
+      },
       "sleepMs": {
         "description": "Alias for waitMs: milliseconds to sleep after opening tab",
         "type": "integer"
+      },
+      "snapshotDiff": {
+        "description": "Return a compact delta snapshot instead of full snapshot (implies includeSnapshot: true)",
+        "type": "boolean"
       },
       "tabId": {
         "description": "Optional existing Agent Pilot tab ID to navigate and reuse instead of creating a new tab.",
@@ -165,13 +181,29 @@
         "description": "Optional HTTP Basic Auth password (automatically URL-encoded into the target URL, safe for special characters like \u0026\u0026 or #)",
         "type": "string"
       },
+      "quietMs": {
+        "description": "Quiet window in milliseconds for settle (default: 150)",
+        "type": "integer"
+      },
       "reuse": {
         "description": "Reuse an existing idle tab inside this agent's Chrome Tab Group (default: true when agentId or agentName is set). Works across sessions and auto-recreates the tab if closed by the user.",
         "type": "boolean"
       },
+      "settle": {
+        "description": "Wait for DOM mutations to settle (MutationObserver quiet window) after opening tab",
+        "type": "boolean"
+      },
+      "settleTimeoutMs": {
+        "description": "Maximum wait in milliseconds for settle before returning gracefully (default: 2500)",
+        "type": "integer"
+      },
       "sleepMs": {
         "description": "Alias for waitMs: milliseconds to sleep after opening tab",
         "type": "integer"
+      },
+      "snapshotDiff": {
+        "description": "Return a compact delta snapshot instead of full snapshot (implies includeSnapshot: true)",
+        "type": "boolean"
       },
       "tabId": {
         "description": "Optional existing Agent Pilot tab ID to navigate and reuse instead of creating a new tab.",

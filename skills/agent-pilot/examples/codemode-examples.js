@@ -259,3 +259,32 @@ const salesSnap = pilot.snapshot({ tabId: salesTab.id, maxElements: 40 });
 // Leave salesTab open inside "🤖 QA-Sales" so the next QA-Sales run reuses it.
 return { group: "🤖 QA-Sales", tabId: salesTab.id, reused: Boolean(salesTab.reused), preview: salesSnap.slice(0, 200) };
 */
+
+// ============================================================================
+// 9. Low-latency dynamic SPA loop: settle + sticky-ref snapshot diff (v1.7.0)
+//    Baselines are scoped per agentName/agentId so concurrent subagents sharing
+//    a tab never overwrite each other's diffs or shift surviving @ref handles.
+// ============================================================================
+/*
+const tab = pilot.openTab({ url: "http://127.0.0.1:3000", agentName: "QA-Delta", agentColor: "cyan" });
+const base = pilot.snapshot({ tabId: tab.id, format: "json", settle: true, resetBaseline: true });
+const trigger = base.elements.find((el) => (el.label || "").includes("Open Modal"));
+const afterOpen = pilot.click({
+  tabId: tab.id,
+  selector: trigger.ref,
+  settle: true,
+  quietMs: 120,
+  snapshotDiff: true,
+  snapshotFormat: "json"
+});
+// Original @refs stay valid even if new banners/dialogs were inserted at the top of the DOM!
+const unchanged = pilot.snapshot({ tabId: tab.id, diff: true, format: "text" });
+return {
+  baseCount: base.totalInteractive,
+  deltaMode: afterOpen.snapshot.mode,
+  added: afterOpen.snapshot.added.length,
+  changed: afterOpen.snapshot.changed.length,
+  settledInMs: afterOpen.settleResult?.waitedMs,
+  unchanged
+};
+*/

@@ -392,6 +392,24 @@
   }
 }
 
+/* Capture & Recording Overlay Suppression (visual-only; keeps input shield active) */
+html[data-ap-hide-border="1"] #agent-pilot-lock-overlay {
+  display: none !important;
+  visibility: hidden !important;
+  box-shadow: none !important;
+  animation: none !important;
+}
+
+html[data-ap-hide-cursor="1"] #agent-pilot-cursor-layer {
+  display: none !important;
+  visibility: hidden !important;
+}
+
+html[data-ap-hide-cursor-coords="1"] #agent-pilot-coords,
+html[data-ap-hide-cursor-coords="1"] .agent-pilot-cursor-badge {
+  display: none !important;
+}
+
 /* ==========================================================================
    6. Color Eyedropper Interactive Magnifying Loupe
    ========================================================================== */

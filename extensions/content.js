@@ -28,10 +28,12 @@
     virtualHover: () => Promise.resolve({ success: false }),
     virtualDrag: () => Promise.resolve({ success: false }),
     waitFor: () => Promise.resolve({ success: false }),
+    waitForSettle: () => Promise.resolve({ success: false }),
     dispatchKey: () => ({ success: false }),
     resolveElement: () => null,
     getCursorPosition: () => ({ x: 0, y: 0 }),
     activateCursor: () => {},
+    setForceShowCursor: () => {},
     setSessionActive: () => {}
   };
   const inspector = modules.inspector || {
@@ -76,6 +78,55 @@
   const UNIQUE_ID_SALT_LEN = IDS.uniqueIdSaltLen || 9;
 
   let isAgentTab = false;
+  const captureOverlayScopes = new Map();
+
+  function applyCaptureOverlayState() {
+    let hideBorder = false;
+    let hideCursor = false;
+    let hideCursorCoords = false;
+    let forceShowCursor = false;
+
+    for (const cfg of captureOverlayScopes.values()) {
+      if (cfg.hideBorder) hideBorder = true;
+      if (cfg.hideCursorCoords) hideCursorCoords = true;
+      if (cfg.forceShowCursor) forceShowCursor = true;
+    }
+
+    if (captureOverlayScopes.has("screenshot")) {
+      hideCursor = Boolean(captureOverlayScopes.get("screenshot").hideCursor);
+    } else {
+      for (const cfg of captureOverlayScopes.values()) {
+        if (cfg.hideCursor) {
+          hideCursor = true;
+          break;
+        }
+      }
+    }
+
+    const root = document.documentElement;
+    if (root) {
+      if (hideBorder) root.setAttribute("data-ap-hide-border", "1");
+      else root.removeAttribute("data-ap-hide-border");
+
+      if (hideCursor) root.setAttribute("data-ap-hide-cursor", "1");
+      else root.removeAttribute("data-ap-hide-cursor");
+
+      if (hideCursorCoords) root.setAttribute("data-ap-hide-cursor-coords", "1");
+      else root.removeAttribute("data-ap-hide-cursor-coords");
+
+      void root.offsetHeight;
+    }
+
+    if (typeof cursor.setForceShowCursor === "function") {
+      cursor.setForceShowCursor(forceShowCursor && !hideCursor);
+    }
+
+    return {
+      activeScopes: Array.from(captureOverlayScopes.keys()),
+      hideBorder,
+      hideCursor
+    };
+  }
 
   const EXTENSION_VERSION = (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.getManifest)
     ? (chrome.runtime.getManifest().version_name || chrome.runtime.getManifest().version)
@@ -101,11 +152,12 @@
     getElement: (selector, includeStyles = false) => {
       return inspector.getDetailedElementInfo(resolveTargetElement(selector), includeStyles);
     },
-    snapshot: (maxElements, format) => inspector.getInteractiveSnapshot(maxElements, format),
+    snapshot: (maxElements, format, options) => inspector.getInteractiveSnapshot(maxElements, format, options),
     fillForm: (fields, submitSelector, pressEnter) => cursor.virtualFillForm(fields, submitSelector, pressEnter),
     hover: (selector) => cursor.virtualHover(selector),
     drag: (fromSelector, toSelector, steps) => cursor.virtualDrag(fromSelector, toSelector, steps),
     waitFor: (options) => cursor.waitFor(options),
+    waitForSettle: (options) => cursor.waitForSettle(options),
     pressKey: (key, code, keyCode, selector) => cursor.dispatchKey(key, code, keyCode, selector),
     startRegionCrop: () => inspector.startRegionCrop(),
     startElementSnap: () => inspector.startElementSnap(),
@@ -144,6 +196,7 @@
     virtual_drag: (d) => cursor.virtualDrag(d.from, d.to, d.steps),
     press_key: (d) => cursor.dispatchKey(d.key, d.code, d.keyCode, d.selector),
     wait_for: (d) => cursor.waitFor(d),
+    wait_for_settle: (d) => cursor.waitForSettle(d),
     toggle_inspector: (d) => {
       inspector.toggleInspector(d.enabled);
       return { success: true, active: inspector.isInspectorActive() };
@@ -151,7 +204,14 @@
     is_inspector_active: () => inspector.isInspectorActive(),
     get_element_info: (d) => inspector.getDetailedElementInfo(resolveTargetElement(d.selector), Boolean(d.includeStyles)),
     get_locked_element: () => inspector.getLockedElement(),
-    get_snapshot: (d) => inspector.getInteractiveSnapshot(d.maxElements, d.format),
+    get_snapshot: (d) => inspector.getInteractiveSnapshot(d.maxElements, d.format, {
+      diff: d.diff,
+      snapshotDiff: d.snapshotDiff,
+      resetBaseline: d.resetBaseline,
+      diffThreshold: d.diffThreshold,
+      agentId: d.agentId,
+      baselineScope: d.baselineScope
+    }),
     fill_form: (d) => cursor.virtualFillForm(d.fields, d.submitSelector, d.pressEnter),
     start_element_snap: () => { inspector.startElementSnap(); return { success: true }; },
     stop_element_snap: () => { inspector.stopElementSnap(); return { success: true }; },
@@ -241,6 +301,7 @@
     virtual_scroll: scrollHandler,
     scroll_page: scrollHandler,
     wait_for: (req) => cursor.waitFor(req),
+    wait_for_settle: (req) => cursor.waitForSettle(req),
     focus_element: (req) => {
       const el = resolveTargetElement(req.selector);
       if (!el) return { success: false, error: "Element not found for selector: " + req.selector };
@@ -383,7 +444,14 @@
     },
     get_snapshot: (req) => ({
       success: true,
-      result: inspector.getInteractiveSnapshot(req.maxElements, req.format)
+      result: inspector.getInteractiveSnapshot(req.maxElements, req.format, {
+        diff: req.diff,
+        snapshotDiff: req.snapshotDiff,
+        resetBaseline: req.resetBaseline,
+        diffThreshold: req.diffThreshold,
+        agentId: req.agentId,
+        baselineScope: req.baselineScope
+      })
     }),
     fill_form: (req) => cursor.virtualFillForm(req.fields, req.submitSelector, req.pressEnter),
     start_region_crop: () => { inspector.startRegionCrop(); return { success: true }; },
@@ -478,6 +546,36 @@
         cursor.activateCursor(CURSOR_BUSY_MS);
       }
       return { success: true, isAgentBusy: shield.isBusy(), isSessionActive: shield.isSessionActive() };
+    },
+    set_capture_overlay: (req) => {
+      const scope = String(req.scope || "capture");
+      if (req.active) {
+        captureOverlayScopes.set(scope, {
+          hideBorder: req.hideBorder !== false,
+          hideCursor: Boolean(req.hideCursor),
+          hideCursorCoords: Boolean(req.hideCursorCoords),
+          forceShowCursor: Boolean(req.forceShowCursor)
+        });
+      } else {
+        captureOverlayScopes.delete(scope);
+      }
+      return { success: true, ...applyCaptureOverlayState() };
+    },
+    get_cursor_pos: () => {
+      const pos = cursor.getCursorPosition ? cursor.getCursorPosition() : { x: 0, y: 0, hasMoved: false };
+      return {
+        success: true,
+        x: pos.x,
+        y: pos.y,
+        hasMoved: Boolean(pos.hasMoved),
+        viewport: {
+          width: window.innerWidth,
+          height: window.innerHeight,
+          scrollX: window.scrollX || window.pageXOffset || 0,
+          scrollY: window.scrollY || window.pageYOffset || 0,
+          devicePixelRatio: window.devicePixelRatio || 1
+        }
+      };
     },
     ping: () => ({
       success: true,

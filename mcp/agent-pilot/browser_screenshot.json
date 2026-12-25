@@ -1,5 +1,5 @@
 {
-  "description": "Capture high-resolution PNG screenshot via CDP hardware acceleration (supports background tabs). Defaults to capturing the full visible screen viewport (mode: 'visible'). Supports optional step/title/description banner annotation and element highlight box directly on the PNG without touching page DOM. Supports pre-capture waitMs/waitForSelector/waitForText. Saves to local PNG file by default; set base64: true to return raw base64 dataUrl.",
+  "description": "Capture high-resolution PNG screenshot via CDP hardware acceleration (supports background tabs). The Agent Pilot viewport lock border is automatically hidden and the virtual cursor is hidden by default (showCursor: false); set showCursor: true or cursorTarget to draw a crisp pointer cursor on click-guide screenshots. Defaults to capturing the full visible screen viewport (mode: 'visible'). Supports optional step/title/description banner annotation and element highlight box directly on the PNG without touching page DOM. Supports pre-capture waitMs/waitForSelector/waitForText. Saves to local PNG file by default; set base64: true to return raw base64 dataUrl.",
   "inputSchema": {
     "properties": {
       "annotateInteractive": {
@@ -108,6 +108,10 @@
         "description": "Optional isolated context; context tab IDs are negative",
         "type": "string"
       },
+      "cursorTarget": {
+        "description": "Optional CSS selector, @ref, or 'x,y' coordinates for the screenshot cursor pointer (automatically enables showCursor: true).",
+        "type": "string"
+      },
       "description": {
         "description": "Optional multi-line subtitle/description drawn below the title on the screenshot annotation banner",
         "type": "string"
@@ -155,6 +159,10 @@
         "description": "Compression quality (1..100) for jpeg/webp formats (default: 85)",
         "type": "integer"
       },
+      "quietMs": {
+        "description": "Quiet window in milliseconds for settle (default: 150)",
+        "type": "integer"
+      },
       "redact": {
         "description": "Optional selectors or 'x,y,w,h' regions to permanently mask/redact on the screenshot",
         "items": {
@@ -172,6 +180,18 @@
       "selector": {
         "description": "CSS selector or snapshot ref (e.g. '@1') for element mode. Automatically scrolls element into view and crops to its bounding box.",
         "type": "string"
+      },
+      "settle": {
+        "description": "Wait for DOM mutations to settle (MutationObserver quiet window) before capturing screenshot",
+        "type": "boolean"
+      },
+      "settleTimeoutMs": {
+        "description": "Maximum wait in milliseconds for settle before returning gracefully (default: 2500)",
+        "type": "integer"
+      },
+      "showCursor": {
+        "description": "Draw a crisp pointer cursor on the screenshot to indicate where to click (default: false; viewport lock border is always hidden). Uses cursorTarget, highlightSelector, or the last virtual cursor position.",
+        "type": "boolean"
       },
       "sleepMs": {
         "description": "Alias for waitMs: milliseconds to sleep before capturing screenshot",
@@ -343,6 +363,10 @@
         "description": "Optional isolated context; context tab IDs are negative",
         "type": "string"
       },
+      "cursorTarget": {
+        "description": "Optional CSS selector, @ref, or 'x,y' coordinates for the screenshot cursor pointer (automatically enables showCursor: true).",
+        "type": "string"
+      },
       "description": {
         "description": "Optional multi-line subtitle/description drawn below the title on the screenshot annotation banner",
         "type": "string"
@@ -390,6 +414,10 @@
         "description": "Compression quality (1..100) for jpeg/webp formats (default: 85)",
         "type": "integer"
       },
+      "quietMs": {
+        "description": "Quiet window in milliseconds for settle (default: 150)",
+        "type": "integer"
+      },
       "redact": {
         "description": "Optional selectors or 'x,y,w,h' regions to permanently mask/redact on the screenshot",
         "items": {
@@ -407,6 +435,18 @@
       "selector": {
         "description": "CSS selector or snapshot ref (e.g. '@1') for element mode. Automatically scrolls element into view and crops to its bounding box.",
         "type": "string"
+      },
+      "settle": {
+        "description": "Wait for DOM mutations to settle (MutationObserver quiet window) before capturing screenshot",
+        "type": "boolean"
+      },
+      "settleTimeoutMs": {
+        "description": "Maximum wait in milliseconds for settle before returning gracefully (default: 2500)",
+        "type": "integer"
+      },
+      "showCursor": {
+        "description": "Draw a crisp pointer cursor on the screenshot to indicate where to click (default: false; viewport lock border is always hidden). Uses cursorTarget, highlightSelector, or the last virtual cursor position.",
+        "type": "boolean"
       },
       "sleepMs": {
         "description": "Alias for waitMs: milliseconds to sleep before capturing screenshot",

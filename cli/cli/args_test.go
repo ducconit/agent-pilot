@@ -676,3 +676,39 @@ func TestParseWaitArgsNetworkIdle(t *testing.T) {
 		t.Fatalf("unexpected wait network-idle parse: sel=%q text=%q state=%q timeout=%d idleMs=%d networkIdle=%v tab=%v", sel, text, state, timeout, idleMs, networkIdle, tab)
 	}
 }
+
+func TestParseWaitArgsSettleAndInlineDiffFlags(t *testing.T) {
+	wa, err := parseWaitArgsFull([]string{"--settle", "--quiet-ms", "120", "--settle-timeout", "1800", "--tab", "9"})
+	if err != nil {
+		t.Fatalf("parseWaitArgsFull failed: %v", err)
+	}
+	if !wa.Settle || wa.QuietMs != 120 || wa.SettleTimeoutMs != 1800 || wa.State != "settled" || wa.TabID != 9 {
+		t.Fatalf("unexpected settle wait parse: %+v", wa)
+	}
+	if _, err := parseWaitArgsFull([]string{"--quiet-ms", "0"}); err == nil {
+		t.Fatalf("expected error for invalid --quiet-ms 0")
+	}
+
+	cmdArgs, err := parseCmdArgs([]string{"@1", "--settle", "--quiet-ms", "90", "--settle-timeout", "1200", "--snapshot-diff"}, InlineWaitFlagDefs())
+	if err != nil {
+		t.Fatalf("parseCmdArgs failed: %v", err)
+	}
+	params := map[string]interface{}{}
+	if err := cmdArgs.ApplyInlineWait(params); err != nil {
+		t.Fatalf("ApplyInlineWait failed: %v", err)
+	}
+	if params["settle"] != true || params["quietMs"] != 90 || params["settleTimeoutMs"] != 1200 || params["includeSnapshot"] != true || params["snapshotDiff"] != true {
+		t.Fatalf("unexpected inline wait params: %#v", params)
+	}
+
+	// Verify commandOutputFormat falls back to global --format json when local format is empty.
+	prevFmt := getCLIOutputFormat()
+	setCLIOutputFormat("json")
+	defer setCLIOutputFormat(prevFmt)
+	if got := commandOutputFormat(map[string]interface{}{"format": ""}); got != "json" {
+		t.Fatalf("expected global json format fallback when extra format is empty, got %q", got)
+	}
+	if got := commandOutputFormat(map[string]interface{}{"format": "text"}); got != "text" {
+		t.Fatalf("expected explicit text override to win, got %q", got)
+	}
+}

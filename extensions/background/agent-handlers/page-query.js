@@ -43,12 +43,25 @@ export const pageQueryHandlers = {
       if (params.waitUntil !== false) {
         await waitForTabComplete(tabId, 5000);
       }
-      await runInlineWait(client, tabId, { ...params, includeSnapshot: false });
-      const snapRes = await client.sendTabMessageWithRetry(tabId, {
+      await runInlineWait(client, tabId, { ...params, includeSnapshot: false, snapshotDiff: false, diffSnapshot: false });
+      const wantsDiff = Boolean(params.diff || params.snapshotDiff || params.diffSnapshot);
+      const snapMsg = {
         action: "get_snapshot",
-        maxElements: params.maxElements || LIMITS.SNAPSHOT_MAX_ELEMENTS_DEFAULT,
-        format: params.format || "text"
-      });
+        format: params.format || "text",
+        diff: wantsDiff,
+        resetBaseline: Boolean(params.resetBaseline)
+      };
+      if (params.maxElements !== undefined && params.maxElements !== null && params.maxElements !== "") {
+        snapMsg.maxElements = params.maxElements;
+      } else if (!wantsDiff) {
+        snapMsg.maxElements = LIMITS.SNAPSHOT_MAX_ELEMENTS_DEFAULT;
+      }
+      if (params.diffThreshold !== undefined && params.diffThreshold !== null) {
+        snapMsg.diffThreshold = params.diffThreshold;
+      }
+      if (params.agentId) snapMsg.agentId = params.agentId;
+      if (params.baselineScope) snapMsg.baselineScope = params.baselineScope;
+      const snapRes = await client.sendTabMessageWithRetry(tabId, snapMsg);
       const resultData = snapRes?.result !== undefined ? snapRes.result : (snapRes || null);
       if (params.includeScreenshot || params.screenshot) {
         const shotRes = await client.captureTabScreenshot(tabId, {

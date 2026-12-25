@@ -17,13 +17,29 @@
         "description": "Capture and return an interactive page snapshot after uploading (default: false)",
         "type": "boolean"
       },
+      "quietMs": {
+        "description": "Quiet window in milliseconds for settle (default: 150)",
+        "type": "integer"
+      },
       "selector": {
         "description": "CSS selector or @ref of the \u003cinput type='file'\u003e element or upload trigger button/menuitem",
         "type": "string"
       },
+      "settle": {
+        "description": "Wait for DOM mutations to settle (MutationObserver quiet window) after uploading",
+        "type": "boolean"
+      },
+      "settleTimeoutMs": {
+        "description": "Maximum wait in milliseconds for settle before returning gracefully (default: 2500)",
+        "type": "integer"
+      },
       "sleepMs": {
         "description": "Alias for waitMs: milliseconds to sleep after uploading",
         "type": "integer"
+      },
+      "snapshotDiff": {
+        "description": "Return a compact delta snapshot instead of full snapshot (implies includeSnapshot: true)",
+        "type": "boolean"
       },
       "tabId": {
         "description": "Target tab ID",
@@ -75,13 +91,29 @@
         "description": "Capture and return an interactive page snapshot after uploading (default: false)",
         "type": "boolean"
       },
+      "quietMs": {
+        "description": "Quiet window in milliseconds for settle (default: 150)",
+        "type": "integer"
+      },
       "selector": {
         "description": "CSS selector or @ref of the \u003cinput type='file'\u003e element or upload trigger button/menuitem",
         "type": "string"
       },
+      "settle": {
+        "description": "Wait for DOM mutations to settle (MutationObserver quiet window) after uploading",
+        "type": "boolean"
+      },
+      "settleTimeoutMs": {
+        "description": "Maximum wait in milliseconds for settle before returning gracefully (default: 2500)",
+        "type": "integer"
+      },
       "sleepMs": {
         "description": "Alias for waitMs: milliseconds to sleep after uploading",
         "type": "integer"
+      },
+      "snapshotDiff": {
+        "description": "Return a compact delta snapshot instead of full snapshot (implies includeSnapshot: true)",
+        "type": "boolean"
       },
       "tabId": {
         "description": "Target tab ID",

@@ -253,6 +253,66 @@ function drawVectorArrow(ctx, fromX, fromY, toX, toY, theme, scale) {
   ctx.restore();
 }
 
+function drawVectorCursor(ctx, cx, cy, scale, customColor = "") {
+  const theme = resolveColorTheme(customColor, "cyan");
+  const radius = Math.max(10, Math.round(12 * scale));
+
+  ctx.save();
+  if (typeof ctx.beginPath === "function" && typeof ctx.arc === "function") {
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.lineWidth = Math.max(2, Math.round(2 * scale));
+    ctx.strokeStyle = theme.stroke;
+    ctx.stroke?.();
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius * 0.55, 0, Math.PI * 2);
+    ctx.fillStyle = theme.fill;
+    ctx.fill?.();
+
+    const pts = [
+      [0, 0],
+      [0, 24],
+      [5.8, 18.4],
+      [10.4, 26.8],
+      [14, 25.2],
+      [9.4, 16.8],
+      [17.2, 16.8]
+    ];
+    ctx.save();
+    if ("shadowColor" in ctx) {
+      ctx.shadowColor = "rgba(15, 23, 42, 0.45)";
+      ctx.shadowBlur = Math.round(6 * scale);
+      ctx.shadowOffsetY = Math.round(2 * scale);
+    }
+    ctx.beginPath();
+    ctx.moveTo(cx + pts[0][0] * scale, cy + pts[0][1] * scale);
+    for (let i = 1; i < pts.length; i++) {
+      ctx.lineTo(cx + pts[i][0] * scale, cy + pts[i][1] * scale);
+    }
+    ctx.closePath?.();
+    ctx.fillStyle = "#ffffff";
+    ctx.fill?.();
+    ctx.restore();
+
+    ctx.beginPath();
+    ctx.moveTo(cx + pts[0][0] * scale, cy + pts[0][1] * scale);
+    for (let i = 1; i < pts.length; i++) {
+      ctx.lineTo(cx + pts[i][0] * scale, cy + pts[i][1] * scale);
+    }
+    ctx.closePath?.();
+    ctx.lineWidth = Math.max(2, Math.round(2 * scale));
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = "#0f172a";
+    ctx.stroke?.();
+  } else {
+    ctx.fillStyle = theme.solid;
+    ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
+  }
+  ctx.restore();
+  return { radius, theme };
+}
+
 function drawVectorIcon(ctx, iconType, cx, cy, scale, customColor = "") {
   const type = String(iconType || "check").toLowerCase().trim();
   const radius = Math.max(12, Math.round(14 * scale));
@@ -268,44 +328,11 @@ function drawVectorIcon(ctx, iconType, cx, cy, scale, customColor = "") {
             : "green";
   const theme = resolveColorTheme(customColor, defaultThemeKey);
 
-  ctx.save();
   if (type === "click" || type === "cursor" || type === "pointer") {
-    // Concentric ripple rings + pointer triangle
-    if (typeof ctx.beginPath === "function" && typeof ctx.arc === "function") {
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius * 1.25, 0, Math.PI * 2);
-      ctx.lineWidth = Math.max(2, Math.round(2 * scale));
-      ctx.strokeStyle = theme.stroke;
-      ctx.stroke?.();
-
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius * 0.65, 0, Math.PI * 2);
-      ctx.fillStyle = theme.fill;
-      ctx.fill?.();
-      ctx.stroke?.();
-
-      // Cursor arrow tip at (cx, cy)
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.lineTo(cx + Math.round(16 * scale), cy + Math.round(6 * scale));
-      ctx.lineTo(cx + Math.round(10 * scale), cy + Math.round(10 * scale));
-      ctx.lineTo(cx + Math.round(14 * scale), cy + Math.round(18 * scale));
-      ctx.lineTo(cx + Math.round(10 * scale), cy + Math.round(20 * scale));
-      ctx.lineTo(cx + Math.round(6 * scale), cy + Math.round(12 * scale));
-      ctx.lineTo(cx + Math.round(2 * scale), cy + Math.round(16 * scale));
-      ctx.closePath?.();
-      ctx.fillStyle = "#ffffff";
-      ctx.fill?.();
-      ctx.lineWidth = Math.max(2, Math.round(2 * scale));
-      ctx.strokeStyle = "#0f172a";
-      ctx.stroke?.();
-    } else {
-      ctx.fillStyle = theme.solid;
-      ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
-    }
-    ctx.restore();
-    return { radius, theme };
+    return drawVectorCursor(ctx, cx, cy, scale, customColor || defaultThemeKey);
   }
+
+  ctx.save();
 
   // Circular badge backdrop
   if (typeof ctx.beginPath === "function" && typeof ctx.arc === "function") {
@@ -395,6 +422,9 @@ export async function annotateDataUrlInWorker(dataUrl, annotation = {}, formatOp
   const interactiveMarks = Array.isArray(annotation.interactiveMarks) ? annotation.interactiveMarks : [];
   const somColor = annotation.somColor || "amber";
   const spotlight = Boolean(annotation.spotlight);
+  const cursor = annotation.cursor && typeof annotation.cursor === "object" && annotation.cursor.rect
+    ? annotation.cursor
+    : null;
 
   const hasBanner = Boolean(title || description || step);
   const hasRichOverlays =
@@ -406,7 +436,8 @@ export async function annotateDataUrlInWorker(dataUrl, annotation = {}, formatOp
     badges.length > 0 ||
     icons.length > 0 ||
     redactRects.length > 0 ||
-    interactiveMarks.length > 0;
+    interactiveMarks.length > 0 ||
+    Boolean(cursor);
 
   if (!hasBanner && !hasRichOverlays) {
     return { dataUrl, annotated: false };
@@ -464,6 +495,26 @@ export async function annotateDataUrlInWorker(dataUrl, annotation = {}, formatOp
       if (toSr) focusRects.push(toSr);
       const fromSr = scaleRectToCanvas(item.fromRect, imgW, imgH);
       if (fromSr) focusRects.push(fromSr);
+    }
+    if (cursor) {
+      const csr = scaleRectToCanvas(cursor.rect, imgW, imgH);
+      if (csr) {
+        if (csr.width <= 8 && csr.height <= 8) {
+          const half = Math.round(22 * scale);
+          const cx = Math.round(csr.x + csr.width / 2);
+          const cy = Math.round(csr.y + csr.height / 2);
+          const sx = Math.max(0, cx - half);
+          const sy = Math.max(0, cy - half);
+          focusRects.push({
+            x: sx,
+            y: sy,
+            width: Math.min(imgW - sx, half * 2),
+            height: Math.min(imgH - sy, half * 2)
+          });
+        } else {
+          focusRects.push(csr);
+        }
+      }
     }
 
     // Track occupied regions so labels and callouts never overlap elements, badges, or other labels
@@ -796,6 +847,16 @@ export async function annotateDataUrlInWorker(dataUrl, annotation = {}, formatOp
           const labelY = fromY <= toY ? Math.max(4, fromY - Math.round(32 * scale)) : Math.min(imgH - 36, fromY + Math.round(4 * scale));
           drawLabelPill(ctx, item.label || item.text, fromX, labelY, theme, scale, imgW, imgH, "center", occupiedRects);
         }
+      }
+    }
+
+    // 6b. Optional vector pointer cursor (--show-cursor / --cursor-target)
+    if (cursor) {
+      const csr = scaleRectToCanvas(cursor.rect, imgW, imgH);
+      if (csr) {
+        const cx = Math.round(csr.x + csr.width / 2);
+        const cy = Math.round(csr.y + csr.height / 2);
+        drawVectorCursor(ctx, cx, cy, scale, cursor.color);
       }
     }
 

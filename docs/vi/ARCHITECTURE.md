@@ -1,5 +1,5 @@
 # 🏛️ Tài Liệu Kiến Trúc Hệ Thống Agent Pilot
-**Phiên bản**: v1.6.0
+**Phiên bản**: v1.7.0
 **Mục tiêu**: Cung cấp giao diện kiểm soát trình duyệt hoàn chỉnh cho AI Coding Agent (Antigravity First), độ trễ thấp, không chiếm quyền focus, hỗ trợ CDP và phản hồi trực quan (Visual Feedback)
 **Tác giả duy trì**: DNT ([github.com/ducconit](https://github.com/ducconit))
 
@@ -18,6 +18,8 @@ flowchart TB
     subgraph BridgeLayer["🌉 2. TẦNG CẦU NỐI & CLI (GOLANG STANDALONE ENGINE)"]
         direction TB
         ServerEntry["<b>Agent Pilot Engine (cli/agent-pilot)</b><br/>Port 58765 (Local Loopback 127.0.0.1)"]
+        CodeMode["<b>Pure-Go MCP Code Mode (sobek)</b><br/>pilot_search &amp; pilot_execute (mặc định)"]
+        DevToolsRT["<b>Embedded DevTools Runtime</b><br/>(devtools/ — isolated contexts, Lighthouse, MP4)"]
         DualMode{"<b>Dual Mode Engine</b><br/>Port Busy?"}
         Master["<b>Master Mode</b><br/>Binds WebSocket ws://127.0.0.1:58765"]
         Forwarder["<b>Forwarder Mode</b><br/>Forwards Stdio to HTTP POST /api"]
@@ -30,10 +32,10 @@ flowchart TB
         direction TB
         SW["<b>Background Service Worker (background.js)</b>"]
         WSClient["<b>Bridge Client</b><br/>(bridge-client.js)"]
-        TabMgr["<b>Tab & Lock Manager</b><br/>(tab-manager.js)<br/>• Tab Groups '🤖 Agent Pilot'<br/>• runWithTabLock"]
+        TabMgr["<b>Tab &amp; Lock Manager</b><br/>(tab-manager.js)<br/>• Tab Group riêng '🤖 &lt;AgentName&gt;'<br/>• runWithTabLock"]
         CDPMgr["<b>CDP Manager</b><br/>(cdp-manager.js)<br/>• chrome.debugger (v1.3)<br/>• Console, Network, Perf"]
         BatchExec["<b>Batch Executor</b><br/>(batch-executor.js)<br/>• Single Tool Call<br/>• omitDataUrls RAM Guard"]
-        ShotSvc["<b>Screenshot Service</b><br/>(screenshot-service.js)<br/>• CDP Screen Capture<br/>• OffscreenCanvas Crop"]
+        ShotSvc["<b>Screenshot &amp; Overlay Service</b><br/>(screenshot-service.js)<br/>• Chụp không viền (setCaptureOverlay)<br/>• OffscreenCanvas &amp; con trỏ opt-in"]
         ClientRedactor["<b>Secret Sanitizer Layer</b><br/>(secret-sanitizer.js)<br/>• WeakSet Anti-Recursion"]
         SidePanel["<b>Side Panel UI</b><br/>(sidepanel.html/js)<br/>• Agent Monitor & Inspector<br/>• Screenshot Studio & Loupe"]
     end
@@ -42,9 +44,10 @@ flowchart TB
         direction TB
         MainWorld["<b>Main World Bridge</b><br/>(main-world-bridge.js)<br/>Exposes window.__AGENT_PILOT__"]
         ContentScripts["<b>Isolated World Content Scripts</b>"]
-        CursorSim["<b>Virtual Mouse Cursor</b><br/>(cursor-simulator.js)<br/>Cubic Ease-Out & Ripple"]
+        CursorSim["<b>Virtual Mouse Cursor</b><br/>(cursor-simulator.js)<br/>Cubic Ease-Out &amp; Ripple"]
+        CursorWait["<b>Event-Driven Auto-Settle</b><br/>(cursor-wait.js)<br/>MutationObserver quiet window &amp; fast waitFor"]
         LockShield["<b>Human Lock Shield</b><br/>(lock-shield.js)<br/>Prevents Human Interference"]
-        DOMInspector["<b>DOM Inspector & Loupe</b><br/>(dom-inspector.js, eyedropper.js)"]
+        DOMInspector["<b>DOM Inspector &amp; Sticky-Ref Diff</b><br/>(dom-inspector.js, eyedropper.js)<br/>WeakMap @refs &amp; LRU baseline theo scope"]
         FeedbackHUD["<b>Feedback Studio HUD & Pinned Layer</b><br/>(feedback-studio/*)<br/>Pins, Rect Boxes, Source Detection"]
         TargetDOM["<b>Target Web Page DOM</b><br/>(React / Vue / Astro / HTML)"]
     end
@@ -52,6 +55,8 @@ flowchart TB
     %% Communication Links
     Agent -->|Stdio MCP JSON-RPC| ServerEntry
     Agent -.->|Direct HTTP POST /api| ServerEntry
+    ServerEntry --> CodeMode
+    ServerEntry --> DevToolsRT
     ServerEntry --> DualMode
     DualMode -->|No: First Process| Master
     DualMode -->|Yes: Port In Use| Forwarder
@@ -73,6 +78,7 @@ flowchart TB
     TabMgr -->|chrome.tabs.sendMessage| ContentScripts
 
     ContentScripts --> CursorSim
+    ContentScripts --> CursorWait
     ContentScripts --> LockShield
     ContentScripts --> DOMInspector
     ContentScripts --> FeedbackHUD
@@ -131,6 +137,36 @@ sequenceDiagram
     Ext-->>Server: WebSocket Response: { id: 42, result: { ... }, secretFilterEnabled: true }
     Server->>Server: sanitizeServerData(result) (Lớp lọc bảo mật thứ hai)
     Server-->>Agent: MCP Tool Response: { success: true, clicked: true }
+```
+
+---
+
+## 2b. ⚡ Vòng Lặp Độ Trễ Thấp (v1.7.0): Code Mode + Auto-Settle + Sticky-Ref Snapshot Diff
+
+Khi AI Agent thao tác trên SPA động qua `pilot_execute`, **v1.7.0** gộp hành động + chờ ổn định DOM + trả delta vào 1 vòng duy nhất, giữ nguyên `@ref` cũ và cô lập baseline theo từng agent scope:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Agent as "🤖 AI Agent (pilot_execute)"
+    participant Sandbox as "Go Sobek Sandbox (cli/mcp)"
+    participant Bridge as "🌉 Bridge Server (58765)"
+    participant Bg as "🧩 Extension Background"
+    participant Wait as "⏱️ cursor-wait.js"
+    participant Snap as "🔍 dom-inspector.js"
+
+    Agent->>Sandbox: "pilot_execute({ agentName, agentColor, code })"
+    Sandbox->>Bridge: "page.click({ selector: '@4', settle: true, quietMs: 80, snapshotDiff: true })"
+    Bridge->>Bg: "Điều phối trong Tab Group riêng '🤖 <agentName>'"
+    Bg->>Wait: "action: wait_for_settle (MutationObserver quiet window)"
+    Note over Wait: "Bỏ qua overlay #agent-pilot-*;<br/>cap an toàn tại settleTimeoutMs"
+    Wait-->>Bg: "{ state: 'settled', settled: true, waitedMs }"
+    Bg->>Snap: "action: get_snapshot (diff: true, kế thừa maxElements, scope agentId)"
+    Note over Snap: "WeakMap giữ sticky @ref;<br/>fallback full gọn khi modal che nền / đổi URL"
+    Snap-->>Bg: "Delta gọn (+added / -removed / ~changed hoặc 'No changes')"
+    Bg-->>Bridge: "Phản hồi đã lọc secret: click + settleResult + delta"
+    Bridge-->>Sandbox: "Giá trị đồng bộ ngay trong JS"
+    Sandbox-->>Agent: "Tóm tắt JSON gọn (giảm tới 71.9% dung lượng)"
 ```
 
 ---

@@ -21,14 +21,14 @@ sequenceDiagram
     participant Worker as ⚙️ Extension Service Worker<br/>(Manifest V3)
     participant Page as 🌐 Tab Trình Duyệt Đích<br/>(DOM / CDP Engine)
 
-    Agent->>Bridge: 1. Gửi ý định thao tác (Mở trang, Click, Gõ phím, Kiểm định)
-    Bridge->>Bridge: 2. Xác thực phiên kết nối & điều phối luồng cục bộ
+    Agent->>Bridge: 1. Gửi ý định thao tác (CLI / Code Mode pilot_execute / Classic MCP)
+    Bridge->>Bridge: 2. Xác thực phiên, định tuyến Tab Group riêng & điều phối đồng thời
     Bridge->>Worker: 3. Chuyển tiếp lệnh qua kết nối WebSocket thường trực
-    Worker->>Page: 4. Thực thi qua Synthetic DOM hoặc Trusted CDP
-    Page-->>Worker: 5. Trả về cây DOM, trạng thái giao diện hoặc dữ liệu đo lường
+    Worker->>Page: 4. Thực thi qua Synthetic DOM hoặc Trusted CDP + MutationObserver settle
+    Page-->>Worker: 5. Trả về sticky-ref snapshot/delta, trạng thái giao diện hoặc dữ liệu đo lường
     Worker->>Worker: 6. Quét & che giấu dữ liệu nhạy cảm (Secret Sanitizer)
     Worker-->>Bridge: 7. Truyền tải dữ liệu phản hồi đã làm sạch
-    Bridge-->>Agent: 8. Trả kết quả có cấu trúc về ngữ cảnh của AI
+    Bridge-->>Agent: 8. Trả kết quả gọn về ngữ cảnh của AI
 ```
 
 ### Chi Tiết 4 Giai Đoạn Xử Lý
@@ -49,20 +49,20 @@ Hệ thống được thiết kế theo kiến trúc phân tầng độc lập n
 ```mermaid
 flowchart TB
     subgraph AI["Tầng Giao Tiếp AI"]
-        A1["Giao Diện Agent Skills"]
-        A2["Máy Chủ Giao Thức MCP"]
+        A1["Agent Skills & Standalone CLI"]
+        A2["Pure-Go MCP Code Mode (mặc định) & Classic MCP"]
     end
 
     subgraph Daemon["Tầng Dịch Vụ Máy Trạm (Host Daemon)"]
         D1["Cầu Nối IPC WebSocket & REST"]
-        D2["Bộ Phân Tích DevTools & Lighthouse"]
+        D2["Embedded DevTools, AX Diff & Video MP4 Runtime"]
         D3["Trình Quản Lý Dịch Vụ Hệ Điều Hành"]
     end
 
     subgraph Extension["Tầng Tiện Ích Chrome (Manifest V3)"]
-        E1["Bộ Điều Phối Nền & Cách Ly Tab Group"]
-        E2["Trình Quản Lý Phiên CDP & Debugger"]
-        E3["Chuột Ảo Neon & Công Cụ Soi DOM"]
+        E1["Điều Phối Nền & Tab Group Riêng Theo Agent"]
+        E2["Phiên CDP & Lớp Che Viền Chụp/Quay (setCaptureOverlay)"]
+        E3["Chuột Ảo, Auto-Settle & Sticky-Ref Snapshot Diff"]
         E4["Giao Diện Tương Tác Feedback Studio"]
     end
 

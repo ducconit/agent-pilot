@@ -42,6 +42,17 @@ For MCP-enabled IDEs and desktop clients, Agent Pilot includes a built-in stdio 
 ```
 *(Code Mode is the default since `v1.6.0`; pass `"args": ["mcp", "--mode", "classic"]` for Classic Mode with all 68 tools. Sandbox guardrails enforce `256 KiB` script cap, `timeoutMs` default `60000` (max `300000`), `maxCalls` default `150` (max `500`), bounded logs/output, `unclosedTabIds` + `failedCall` error context, and `bridge.SanitizeData` redaction.)*
 
+**v1.7.0 Fast Interactive Pattern (`settle` + sticky-ref `diff` + colored Tab Groups):**
+```js
+// pilot_execute({ agentName: "QA-App", agentColor: "blue", code: ... })
+const tab = pilot.openTab({ url: "http://127.0.0.1:3000", settle: true, quietMs: 80 });
+const base = pilot.snapshot({ tabId: tab.id, format: "json", resetBaseline: true });
+const btn = base.elements.find((e) => (e.label || "").includes("Save"));
+// Sticky @ref survives DOM insertions; only +added/-removed/~changed items are returned
+const after = pilot.click({ tabId: tab.id, selector: btn.ref, settle: true, snapshotDiff: true });
+return { tabId: tab.id, settledInMs: after.settleResult?.waitedMs, delta: after.snapshot };
+```
+
 | AI Agent / Tool | Supported Modes | Configuration File / Command |
 | :--- | :--- | :--- |
 | **Claude Code** | Skills + CLI, MCP | `npx skills add ...` or `claude mcp add agent-pilot -- agent-pilot mcp` |

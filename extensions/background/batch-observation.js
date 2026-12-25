@@ -128,6 +128,20 @@ async function waitForAction(ctx, act) {
     ctx.stepResult.waited = res;
     return;
   }
+  const wantsSettle = Boolean(act.settle) || (typeof act.settle === "number" && act.settle > 0);
+  const quietMs = act.quietMs ?? act.settleMs ?? ((typeof act.settle === "number" && act.settle > 0) ? act.settle : undefined);
+  const settleTimeoutMs = act.settleTimeoutMs;
+  if (wantsSettle && !act.selector && !act.text) {
+    const settleMsg = {
+      action: "wait_for_settle",
+      timeoutMs: settleTimeoutMs !== undefined && settleTimeoutMs !== null ? settleTimeoutMs : (act.timeoutMs || act.timeout)
+    };
+    if (quietMs !== undefined && quietMs !== null) settleMsg.quietMs = quietMs;
+    const res = await sendTabMessageWithRetry(targetTabId, settleMsg);
+    ctx.stepResult.success = true;
+    ctx.stepResult.waited = res;
+    return;
+  }
   let res;
   try {
     res = await sendTabMessageWithRetry(targetTabId, {
@@ -135,7 +149,10 @@ async function waitForAction(ctx, act) {
       selector: act.selector,
       text: act.text,
       state: act.state || "visible",
-      timeoutMs: getPositiveNumber(act.timeoutMs, act.timeout) || DEFAULTS.WAIT_FOR_TIMEOUT_MS
+      timeoutMs: getPositiveNumber(act.timeoutMs, act.timeout) || DEFAULTS.WAIT_FOR_TIMEOUT_MS,
+      ...(wantsSettle ? { settle: act.settle } : {}),
+      ...(quietMs !== undefined && quietMs !== null ? { quietMs } : {}),
+      ...(settleTimeoutMs !== undefined && settleTimeoutMs !== null ? { settleTimeoutMs } : {})
     });
   } catch (error) {
     await attachWaitFailureDiagnostic(ctx, targetTabId, act, error?.message || String(error));
@@ -155,7 +172,7 @@ async function waitForAction(ctx, act) {
  * content-script `wait_for`, matching the historical overload.
  */
 async function sleepAction(ctx, act) {
-  if (act.selector || act.text || act.networkIdle) {
+  if (act.selector || act.text || act.networkIdle || act.settle) {
     return await waitForAction(ctx, act);
   }
   const ms = getPositiveNumber(act.ms, act.duration) || TIMEOUTS.BATCH_SLEEP_MS;
@@ -198,11 +215,33 @@ async function snapshotAction(ctx, act) {
   const targetTabId = await resolveStepTabId(ctx, act);
   if (!targetTabId) throw new Error("No active tab for snapshot");
   await assertContentReceiverAvailable(targetTabId, "batch.snapshot");
-  const res = await sendTabMessageWithRetry(targetTabId, {
+  const wantsSettle = Boolean(act.settle) || (typeof act.settle === "number" && act.settle > 0);
+  if (wantsSettle) {
+    const settleMsg = { action: "wait_for_settle" };
+    const quietMs = act.quietMs ?? act.settleMs ?? ((typeof act.settle === "number" && act.settle > 0) ? act.settle : undefined);
+    if (quietMs !== undefined && quietMs !== null) settleMsg.quietMs = quietMs;
+    if (act.settleTimeoutMs !== undefined && act.settleTimeoutMs !== null) settleMsg.timeoutMs = act.settleTimeoutMs;
+    ctx.stepResult.settleResult = await sendTabMessageWithRetry(targetTabId, settleMsg);
+  }
+  const wantsDiff = Boolean(act.diff || act.snapshotDiff || act.diffSnapshot);
+  const snapMsg = {
     action: "get_snapshot",
-    maxElements: act.maxElements || LIMITS.SNAPSHOT_MAX_ELEMENTS_DEFAULT,
-    format: act.format || "text"
-  });
+    format: act.format || "text",
+    diff: wantsDiff,
+    resetBaseline: Boolean(act.resetBaseline)
+  };
+  if (act.maxElements !== undefined && act.maxElements !== null && act.maxElements !== "") {
+    snapMsg.maxElements = act.maxElements;
+  } else if (!wantsDiff) {
+    snapMsg.maxElements = LIMITS.SNAPSHOT_MAX_ELEMENTS_DEFAULT;
+  }
+  if (act.diffThreshold !== undefined && act.diffThreshold !== null) {
+    snapMsg.diffThreshold = act.diffThreshold;
+  }
+  const agentId = act.agentId || ctx.params?.agentId;
+  if (agentId) snapMsg.agentId = agentId;
+  if (act.baselineScope) snapMsg.baselineScope = act.baselineScope;
+  const res = await sendTabMessageWithRetry(targetTabId, snapMsg);
   ctx.stepResult.success = true;
   ctx.stepResult.snapshot = res?.result !== undefined ? res.result : res;
 }

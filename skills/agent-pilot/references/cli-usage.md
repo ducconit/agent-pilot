@@ -328,6 +328,8 @@ agent-pilot screenshot --format webp --quality 80 -o /tmp/viewport.webp --tab 12
 | `--icon <type:target[:label]>[│color]` | `icons` | Draw pure vector icon (`check`, `error`/`cross`, `warn`, `info`, `click`) on `target` |
 | `--redact <target>` | `redact` | Permanently mask sensitive element or `x,y,w,h` coordinates with a solid `#0f172a` block |
 | `--spotlight` | `spotlight` | Dim surrounding viewport outside highlighted/annotated elements |
+| `--show-cursor` | `showCursor` | Draw a crisp pointer cursor onto the screenshot (default `false`; lock border is always hidden) |
+| `--cursor-target <target>` | `cursorTarget` | Target selector, `@ref`, or `x,y` coordinates for the screenshot cursor pointer (implies `--show-cursor`) |
 | `--annotate-interactive`, `-i` | `annotateInteractive` | Overlay Set-of-Marks `@1`, `@2`... badges and boxes onto all interactive viewport elements |
 | `--som-color <theme>` | `somColor` | Set-of-Marks color theme: `amber` (default), `cyan`, `green`, `red`, `purple` |
 | *(Batch / MCP JSON only)* | `boxes` / `clip` | `boxes`: array of custom highlight rectangles (`'@1\|red\|dashed:Label'`); `clip`: explicit `{ x, y, width, height }` region crop |

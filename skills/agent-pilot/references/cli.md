@@ -25,16 +25,18 @@ agent-pilot open http://127.0.0.1:3000
 export AGENT_PILOT_PORT=58765 AGENT_PILOT_INSTANCE_ID=browser_... AGENT_PILOT_AGENT_NAME=Codex
 agent-pilot open http://127.0.0.1:3000 --format json
 agent-pilot check --tab 123                                     # console errors + failed API requests
+agent-pilot wait --settle --quiet-ms 150 --tab 123              # MutationObserver quiet window
 agent-pilot wait --network-idle --idle-ms 500 --tab 123
 agent-pilot download "#export-link" -o /tmp/report.xlsx --tab 123
+agent-pilot snapshot --diff --settle --tab 123                  # compact sticky-ref delta (+added/-removed/~changed)
 agent-pilot snapshot --screenshot --tab 123 -o /tmp/som.png --format json
 agent-pilot screenshot -i --som-color amber -o /tmp/som.png --tab 123
 agent-pilot screenshot --mode full --format webp --quality 75 -o /tmp/full.webp --tab 123
 
-# Machine-readable interaction output (add --include-snapshot to get a snapshot in the same round-trip)
+# Machine-readable interaction output (add --settle --snapshot-diff or --include-snapshot for 1-round-trip updates)
 agent-pilot open http://127.0.0.1:3000 --include-snapshot --format json
 agent-pilot open http://127.0.0.1:3000/dashboard --tab 123 --format json
-agent-pilot click '#submit' --tab 123 --include-snapshot --format json
+agent-pilot click '#submit' --tab 123 --settle --snapshot-diff --format json
 agent-pilot click '#row-1' --dblclick --tab 123 --format json
 agent-pilot key Ctrl+a Backspace 1 2 3 Enter --selector '#otp' --delay 25 --tab 123 --format json
 agent-pilot navigate reload --ignore-cache --tab 123 --format json
@@ -151,6 +153,7 @@ Use inline `waitMs`, `waitForSelector`, `waitForText`, or `includeSnapshot` (`--
   - `--icon "<check|error|warn|info|click>:<target>[:label][|color]"` (`icons`): Vector status icon or click-ripple cursor on target (e.g. `--icon "check:@1:Hợp lệ"` `--icon "error:#email:Sai định dạng"` `--icon "click:@3"`).
   - `--redact "<target>"` (`redact`): Permanently mask sensitive DOM elements or `x,y,w,h` coordinates with a solid `#0f172a` `[REDACTED]` block.
   - `--spotlight` (`spotlight: true`): Dim the surrounding page (`rgba(15, 23, 42, 0.56)`) while keeping all highlighted/annotated elements bright.
+  - `--show-cursor` (`showCursor: true`) / `--cursor-target <target>` (`cursorTarget`): Viewport lock border is always hidden in captures/videos and the cursor is hidden by default. Enable `--show-cursor` to draw a crisp pointer cursor at `--cursor-target`, `--highlight`, or the last virtual cursor position (great for click-guide screenshots).
   - **Set-of-Marks (SoM) Interactive Overlay**: `--annotate-interactive` / `-i` (`annotateInteractive: true`) with optional `--som-color <amber|cyan|green|red|purple>` (`somColor`) automatically draws `@1`, `@2`, `@3`... badge pills and bounding boxes on interactive viewport elements. Or pass `agent-pilot snapshot --screenshot` / `-s` (`includeScreenshot: true`) to receive both the compact snapshot and SoM screenshot in one call.
 
 ## Compact DevTools & Virtual WebAuthn workflow

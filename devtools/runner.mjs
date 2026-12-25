@@ -100,7 +100,7 @@ async function dispatch(method, params) {
     }
   }
   if (method === "performance.trace") return performanceTrace(tab.page, key, params);
-  if (method === "screencast.record") return screencast(tab.page, key, params);
+  if (method === "screencast.record") return screencast(tab, key, params, extension);
   if (method === "accessibility.snapshot") return accessibilitySnapshot(tab, params);
   const result = await pageCommand(tab, method, params);
   if (["page.evaluate", "tabs.update"].includes(method)) await inlineWait(tab, params);

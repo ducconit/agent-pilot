@@ -523,12 +523,31 @@ func TestBrowserScreenshotSchema(t *testing.T) {
 		"path", "savePath", "base64", "caption", "title", "description",
 		"step", "captionPosition", "highlightSelector",
 		"arrows", "callouts", "badges", "boxes", "circles", "icons", "redact", "spotlight",
+		"showCursor", "cursorTarget",
 		"waitMs", "sleepMs", "waitForSelector", "waitForText",
 	}
 	for _, prop := range expectedProps {
 		if _, exists := props[prop]; !exists {
 			t.Errorf("browser_screenshot schema missing expected property: %s", prop)
 		}
+	}
+
+	var videoStart *ToolInfo
+	for i := range mcpTools {
+		if mcpTools[i].Name == "browser_screencast_start" {
+			videoStart = &mcpTools[i]
+			break
+		}
+	}
+	if videoStart == nil {
+		t.Fatalf("browser_screencast_start tool not found in mcpTools list")
+	}
+	videoProps, ok := videoStart.InputSchema["properties"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("browser_screencast_start schema has no properties map")
+	}
+	if _, exists := videoProps["showCursor"]; !exists {
+		t.Errorf("browser_screencast_start schema missing expected property: showCursor")
 	}
 
 	clipProp, ok := props["clip"].(map[string]interface{})

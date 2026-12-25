@@ -209,6 +209,8 @@ jobs:
 
           ### ✨ Tính Năng Nổi Bật
           - **Pure-Go MCP Code Mode (mặc định từ `v1.6.0`)**: sandbox `grafana/sobek` (không cần Node.js) chỉ expose 2 tool (`pilot_search`, `pilot_execute`), **giảm 96.9%** dung lượng `tools/list` schema, `maxCalls` mặc định `150` (trần `500`), hỗ trợ vòng lặp/lọc dữ liệu/`try-catch`/`finally`. Dùng `--mode classic` nếu cần 68 tool rời.
+          - **Sticky-Ref Snapshot Diff & Auto-Settle (`v1.7.0`)**: `diff`/`snapshotDiff`, `resetBaseline`, `diffThreshold` (kèm fallback gọn khi modal che màn hình) + `settle`/`quietMs`/`settleTimeoutMs` dùng `MutationObserver` giúp giảm tới **71.9%** dung lượng snapshot nhiều turn và nhanh hơn **12.8–29.9%**.
+          - **Chụp ảnh & quay video không viền (`v1.7.0`)**: tự động ẩn viền lock khi chụp screenshot hoặc quay MP4 (`page.setCaptureOverlay`), con trỏ ảo opt-in qua `showCursor`/`cursorTarget`.
           - **68 công cụ MCP chuẩn hóa**: quản lý tab, click chuột ảo neon, gõ phím human-like, soi DOM,
             chụp ảnh chú thích (`png`/`jpeg`/`webp` + Set-of-Marks), batch actions, DevTools (Console/Network/Performance/Lighthouse/Heap/MP4 screencast) qua CDP.
           - **Visual UI Feedback Studio**: khoanh vùng ghim lỗi trực quan, 3 kênh giao tiếp

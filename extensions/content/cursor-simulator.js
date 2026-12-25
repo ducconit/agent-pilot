@@ -25,6 +25,8 @@
 
   let currentMouseX = 100;
   let currentMouseY = 100;
+  let hasMovedCursor = false;
+  let forceShowCursor = false;
   let cursorHideTimeout = null;
   let isSessionActive = false;
   let virtualTypeQueue = Promise.resolve();
@@ -57,7 +59,7 @@
   virtualCursor.style.display = "none";
   const coordsBadgeEl = virtualCursor.querySelector("#agent-pilot-coords");
   cursorLayer.appendChild(virtualCursor);
-  updateCursorTransform(currentMouseX, currentMouseY);
+  updateCursorTransform(currentMouseX, currentMouseY, false);
 
   function canMountUi() {
     return !window.__AP_INTERNAL__.isHtmlDocument || window.__AP_INTERNAL__.isHtmlDocument();
@@ -74,7 +76,7 @@
   }
 
   function activateCursor(timeoutMs = CONFIG.CURSOR_ACTIVATE_MS) {
-    if (document.hidden || !ensureCursorLayerMounted()) return;
+    if ((document.hidden && !forceShowCursor) || !ensureCursorLayerMounted()) return;
     if (cursorHideTimeout) {
       clearTimeout(cursorHideTimeout);
       cursorHideTimeout = null;
@@ -127,9 +129,10 @@
     }
   }
 
-  function updateCursorTransform(x, y) {
+  function updateCursorTransform(x, y, markMoved = true) {
     currentMouseX = x;
     currentMouseY = y;
+    if (markMoved) hasMovedCursor = true;
     virtualCursor.style.transform = `translate3d(${x}px, ${y}px, 0)`;
     const coordsBadge = coordsBadgeEl || document.getElementById("agent-pilot-coords");
     if (coordsBadge) coordsBadge.textContent = `(${Math.round(x)}, ${Math.round(y)})`;
@@ -145,7 +148,7 @@
   }
 
   function renderClickRipple(x, y) {
-    if (document.hidden || !ensureCursorLayerMounted()) return;
+    if ((document.hidden && !forceShowCursor) || !ensureCursorLayerMounted()) return;
     cursorLayer.style.display = "block";
     const ripple = createEl("div");
     ripple.className = "agent-pilot-click-ripple";
@@ -1147,6 +1150,12 @@
     return Promise.resolve({ success: false, error: "cursorWait module unavailable" });
   }
 
+  function waitForSettle(options) {
+    const impl = window.__AP_INTERNAL__.cursorWait && window.__AP_INTERNAL__.cursorWait.waitForSettle;
+    if (impl) return impl(options);
+    return Promise.resolve({ success: false, error: "cursorWait module unavailable" });
+  }
+
   window.__AP_INTERNAL__.cursor = {
     moveVirtualMouse,
     virtualClick,
@@ -1159,15 +1168,19 @@
     virtualHover,
     virtualDrag,
     waitFor,
+    waitForSettle,
     dispatchKey,
     dispatchKeyEvent,
     resolveElement,
     activateCursor,
     hideCursor,
+    setForceShowCursor: (enabled) => {
+      forceShowCursor = Boolean(enabled);
+    },
     setSessionActive,
     isSessionActive: () => isSessionActive,
     updateCursorTransform,
-    getCursorPosition: () => ({ x: currentMouseX, y: currentMouseY }),
+    getCursorPosition: () => ({ x: currentMouseX, y: currentMouseY, hasMoved: hasMovedCursor }),
     getCursorLayer: () => cursorLayer,
     getElementCenter,
     // Exposed for cursor-wait.js (waitFor polls element visibility).

@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.7.0] - 2026-12-26
+
+### 🌟 Added
+- **Sticky-Ref DOM / Accessibility Snapshot Diff (`extensions/content/dom-inspector.js`, `devtools/pages.mjs`)**:
+  - Added `diff` / `snapshotDiff`, `resetBaseline`, and `diffThreshold` (default `0.6`) options across `page.snapshot`, inline post-action hooks (`includeSnapshot` / `snapshotDiff`), batch actions, isolated DevTools contexts, MCP (Classic + auto-derived Code Mode), and CLI (`--diff`, `--reset-baseline`, `--diff-threshold`, `--snapshot-diff`).
+  - Live DOM elements keep stable sticky `@ref` identifiers (`WeakMap`) even when banners or dynamic nodes are inserted ahead of them; removed refs are cleared safely instead of shifting onto neighboring elements. React/Vue node replacements with matching structural signatures automatically rebind to their prior `@ref`.
+  - Baselines are isolated per scope (`agentId` / `baselineScope`) with a bounded LRU cache (16 scopes) so concurrent subagents sharing a tab never clobber each other's diffs, and inline `snapshotDiff` calls automatically inherit the scope's `maxElements` limit (falling back with `max_elements_changed` when explicitly changed while truncated).
+  - Auto-falls back to a compact full snapshot on `no_baseline`, `reset`, `url_changed`, `max_elements_changed`, or `threshold_exceeded` (including modal-backdrop / mass-removal states where `denom > 5` and `removed > current` so deltas never blow up larger than a full snapshot; pass `diffThreshold: 1.0` to opt out). Non-diff calls remain 100% backward compatible with v1.6.3 output shapes.
+- **Event-Driven Local Auto-Settle & `MutationObserver`-Accelerated `waitFor` (`extensions/content/cursor-wait.js`, `extensions/background/`, `devtools/pages.mjs`)**:
+  - Added `waitForSettle` (`wait_for_settle`, `settle: true`, `quietMs`, `settleTimeoutMs`) using a `MutationObserver` quiet window that ignores Agent Pilot's own overlay mutations (`#agent-pilot-*`, `.agent-pilot-virtual-cursor`, `.agent-pilot-toast`) and caps gracefully (`{ success: true, settled: false, timedOut: true }`) on continuous tickers/animations or late mutations near timeout.
+  - Upgraded `cursorWait.waitFor` to wake via `MutationObserver` microtasks instead of waiting a full 100ms polling tick, retaining a safety poll interval for pure CSS visibility transitions.
+  - Exposed `--settle`, `--quiet-ms`, and `--settle-timeout` across CLI `wait` and inline-wait commands, plus MCP tool schemas and Code Mode (`pilot_search` / `pilot_execute`).
+- **Borderless Screenshots & Video Recording with Optional Virtual Cursor (`extensions/background/screenshot-service.js`, `screenshot-annotator.js`, `devtools/video.mjs`, `extensions/background/agent-handlers/page-session.js`)**:
+  - Added `showCursor` (default `false`) and `cursorTarget` on `browser_screenshot` / CLI (`--show-cursor`, `--cursor-target`), plus `showCursor` (default `false`) on `browser_screencast_start`.
+  - Added `page.setCaptureOverlay` (`set_capture_overlay`) so the Agent Pilot viewport lock border is automatically hidden during screenshots and MP4 screencasts while keeping virtual cursor rendering opt-in.
+
+### 🐛 Fixed
+- **CLI Global `--format json` Override (`cli/cli/commands_page.go`, `cli/cli/commands_cdp.go`)**: Fixed `open`, `navigate`, `click`, `key`, and `emulate` defaulting local `format` to `"text"`, which previously shadowed the global `--format json` flag.
+
+---
+
 ## [1.6.3] - 2026-12-26
 
 ### 🐛 Fixed

@@ -423,13 +423,18 @@ func parseCmdArgs(args []string, allowedFlags []FlagDef) (FlexibleCmdArgs, error
 }
 
 // InlineWaitFlagDefs returns the shared flag definitions for inline wait options
-// (--wait/--sleep/--wait-ms/--sleep-ms, --wait-for/--wait-selector, --wait-text, --include-snapshot).
+// (--wait/--sleep/--wait-ms/--sleep-ms, --wait-for/--wait-selector, --wait-text,
+// --settle, --quiet-ms, --settle-timeout, --include-snapshot, --snapshot-diff).
 func InlineWaitFlagDefs() []FlagDef {
 	return []FlagDef{
 		{Name: "wait", Aliases: []string{"sleep", "wait-ms", "sleep-ms"}},
 		{Name: "wait-for", Aliases: []string{"wait-selector"}},
 		{Name: "wait-text"},
+		{Name: "settle", IsBool: true},
+		{Name: "quiet-ms", Aliases: []string{"settle-ms"}},
+		{Name: "settle-timeout", Aliases: []string{"settle-timeout-ms"}},
 		{Name: "include-snapshot", Aliases: []string{"snapshot"}, IsBool: true},
+		{Name: "snapshot-diff", Aliases: []string{"diff-snapshot"}, IsBool: true},
 	}
 }
 
@@ -438,8 +443,8 @@ func withInlineWaitFlags(defs ...FlagDef) []FlagDef {
 	return append(defs, InlineWaitFlagDefs()...)
 }
 
-// ApplyInlineWait populates waitMs, waitForSelector, waitForText, and includeSnapshot on params
-// when any of the inline wait/snapshot flags are present.
+// ApplyInlineWait populates waitMs, waitForSelector, waitForText, settle, quietMs,
+// settleTimeoutMs, includeSnapshot, and snapshotDiff on params when present.
 func (a FlexibleCmdArgs) ApplyInlineWait(params map[string]interface{}) error {
 	if rawWait, ok := a.Flags["wait"]; ok && strings.TrimSpace(rawWait) != "" {
 		trimmed := strings.TrimSpace(rawWait)
@@ -460,8 +465,31 @@ func (a FlexibleCmdArgs) ApplyInlineWait(params map[string]interface{}) error {
 	if txt := strings.TrimSpace(a.String("wait-text", "")); txt != "" {
 		params["waitForText"] = txt
 	}
+	if a.Bool("settle") {
+		params["settle"] = true
+	}
+	if rawQuiet, ok := a.Flags["quiet-ms"]; ok && strings.TrimSpace(rawQuiet) != "" {
+		ms, err := strconv.Atoi(strings.TrimSpace(rawQuiet))
+		if err != nil || ms <= 0 {
+			return fmt.Errorf("giá trị quiet-ms không hợp lệ: %s", rawQuiet)
+		}
+		params["quietMs"] = ms
+		params["settle"] = true
+	}
+	if rawSettleTO, ok := a.Flags["settle-timeout"]; ok && strings.TrimSpace(rawSettleTO) != "" {
+		ms, err := strconv.Atoi(strings.TrimSpace(rawSettleTO))
+		if err != nil || ms <= 0 {
+			return fmt.Errorf("giá trị settle-timeout không hợp lệ: %s", rawSettleTO)
+		}
+		params["settleTimeoutMs"] = ms
+		params["settle"] = true
+	}
 	if a.Bool("include-snapshot") {
 		params["includeSnapshot"] = true
+	}
+	if a.Bool("snapshot-diff") {
+		params["includeSnapshot"] = true
+		params["snapshotDiff"] = true
 	}
 	return nil
 }
@@ -536,12 +564,33 @@ func (a FlexibleCmdArgs) Bool(flagName string) bool {
 	return false
 }
 
+type WaitArgs struct {
+	Selector        string
+	Text            string
+	State           string
+	TimeoutMs       int
+	IdleMs          int
+	NetworkIdle     bool
+	Settle          bool
+	QuietMs         int
+	SettleTimeoutMs int
+	TabID           interface{}
+}
+
 func parseWaitArgs(args []string) (string, string, string, int, interface{}, error) {
 	sel, text, state, timeout, _, _, tab, err := parseWaitArgsWithOptions(args)
 	return sel, text, state, timeout, tab, err
 }
 
 func parseWaitArgsWithOptions(args []string) (string, string, string, int, int, bool, interface{}, error) {
+	wa, err := parseWaitArgsFull(args)
+	if err != nil {
+		return "", "", "", 0, 0, false, nil, err
+	}
+	return wa.Selector, wa.Text, wa.State, wa.TimeoutMs, wa.IdleMs, wa.NetworkIdle, wa.TabID, nil
+}
+
+func parseWaitArgsFull(args []string) (WaitArgs, error) {
 	allowedFlags := []FlagDef{
 		{Name: "tab", Aliases: []string{"t"}},
 		{Name: "timeout"},
@@ -551,29 +600,51 @@ func parseWaitArgsWithOptions(args []string) (string, string, string, int, int, 
 		{Name: "selector", Aliases: []string{"sel", "s"}},
 		{Name: "network-idle", Aliases: []string{"idle"}, IsBool: true},
 		{Name: "idle-ms"},
+		{Name: "settle", IsBool: true},
+		{Name: "quiet-ms", Aliases: []string{"settle-ms"}},
+		{Name: "settle-timeout", Aliases: []string{"settle-timeout-ms"}},
 	}
 	cmdArgs, err := parseCmdArgs(args, allowedFlags)
 	if err != nil {
-		return "", "", "", 0, 0, false, nil, err
+		return WaitArgs{}, err
 	}
 	tab, err := cmdArgs.TabID()
 	if err != nil {
-		return "", "", "", 0, 0, false, nil, err
+		return WaitArgs{}, err
 	}
 	timeout, err := cmdArgs.Int("timeout", config.DefaultWaitTimeoutMs)
 	if err != nil || timeout <= 0 {
 		val := cmdArgs.Flags["timeout"]
-		return "", "", "", 0, 0, false, nil, fmt.Errorf("giá trị timeout không hợp lệ: %s", val)
+		return WaitArgs{}, fmt.Errorf("giá trị timeout không hợp lệ: %s", val)
 	}
 	sleepMs, err := cmdArgs.Int("sleep", 0)
 	if err != nil || sleepMs < 0 {
 		val := cmdArgs.Flags["sleep"]
-		return "", "", "", 0, 0, false, nil, fmt.Errorf("giá trị sleep/ms không hợp lệ: %s", val)
+		return WaitArgs{}, fmt.Errorf("giá trị sleep/ms không hợp lệ: %s", val)
 	}
 	idleMs, err := cmdArgs.Int("idle-ms", 500)
 	if err != nil || idleMs <= 0 {
 		val := cmdArgs.Flags["idle-ms"]
-		return "", "", "", 0, 0, false, nil, fmt.Errorf("giá trị idle-ms không hợp lệ: %s", val)
+		return WaitArgs{}, fmt.Errorf("giá trị idle-ms không hợp lệ: %s", val)
+	}
+	settle := cmdArgs.Bool("settle")
+	quietMs := 0
+	if rawQuiet, ok := cmdArgs.Flags["quiet-ms"]; ok && strings.TrimSpace(rawQuiet) != "" {
+		q, qErr := strconv.Atoi(strings.TrimSpace(rawQuiet))
+		if qErr != nil || q <= 0 {
+			return WaitArgs{}, fmt.Errorf("giá trị quiet-ms không hợp lệ: %s", rawQuiet)
+		}
+		quietMs = q
+		settle = true
+	}
+	settleTimeoutMs := 0
+	if rawSettleTO, ok := cmdArgs.Flags["settle-timeout"]; ok && strings.TrimSpace(rawSettleTO) != "" {
+		st, stErr := strconv.Atoi(strings.TrimSpace(rawSettleTO))
+		if stErr != nil || st <= 0 {
+			return WaitArgs{}, fmt.Errorf("giá trị settle-timeout không hợp lệ: %s", rawSettleTO)
+		}
+		settleTimeoutMs = st
+		settle = true
 	}
 	networkIdle := cmdArgs.Bool("network-idle")
 	state := cmdArgs.String("state", "visible")
@@ -606,10 +677,23 @@ func parseWaitArgsWithOptions(args []string) (string, string, string, int, int, 
 
 	if networkIdle && selector == "" && text == "" {
 		state = "network-idle"
+	} else if settle && selector == "" && text == "" {
+		state = "settled"
 	} else if selector == "" && text == "" && sleepMs > 0 {
 		state = "sleep"
 		timeout = sleepMs
 	}
 
-	return selector, text, state, timeout, idleMs, networkIdle, tab, nil
+	return WaitArgs{
+		Selector:        selector,
+		Text:            text,
+		State:           state,
+		TimeoutMs:       timeout,
+		IdleMs:          idleMs,
+		NetworkIdle:     networkIdle,
+		Settle:          settle,
+		QuietMs:         quietMs,
+		SettleTimeoutMs: settleTimeoutMs,
+		TabID:           tab,
+	}, nil
 }

@@ -48,7 +48,7 @@ Today, it solves the fundamental bottleneck of AI browser automation across any 
     <div class="ap-feature-badge">01 // TOKEN EFFICIENCY</div>
     <div class="ap-feature-title">Effortless & Low-Token Control</div>
     <div class="ap-feature-desc">
-      Compact interactive DOM snapshots (<code>@1</code>, <code>@2</code>) and single-roundtrip Batch Execution cut context token consumption by over 50% across both Skills+CLI and MCP modes.
+      Sticky-ref DOM/AX snapshot diffs (<code>diff</code> / <code>snapshotDiff</code>, up to 71.9% smaller multi-turn payloads), event-driven <code>MutationObserver</code> auto-settle, and default Pure-Go MCP Code Mode cut both tokens and latency.
     </div>
   </div>
 
@@ -56,7 +56,7 @@ Today, it solves the fundamental bottleneck of AI browser automation across any 
     <div class="ap-feature-badge">02 // VISUAL QA PROOF</div>
     <div class="ap-feature-title">Annotated Screenshots</div>
     <div class="ap-feature-desc">
-      Capture visible viewports, full-page scrolls, or specific DOM elements with automatic bounding-box highlights and custom report title banners for QA documentation.
+      Capture borderless visible viewports, full-page scrolls, or specific DOM elements (opt-in <code>--show-cursor</code>) with automatic bounding-box highlights and custom report title banners for QA documentation.
     </div>
   </div>
 
@@ -64,7 +64,7 @@ Today, it solves the fundamental bottleneck of AI browser automation across any 
     <div class="ap-feature-badge">03 // VIDEO RECORDING</div>
     <div class="ap-feature-title">Workflow Video Capture</div>
     <div class="ap-feature-desc">
-      Record smooth screencast videos of automated test runs and bug reproductions (complete with virtual neon cursor trajectories and click ripples) for visual QA sign-off.
+      Record smooth, borderless MP4 screencast videos of automated test runs and bug reproductions (opt-in <code>showCursor: true</code>) for visual QA sign-off.
     </div>
   </div>
 

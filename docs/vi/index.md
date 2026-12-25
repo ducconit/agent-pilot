@@ -48,7 +48,7 @@ Hiện tại, dự án hỗ trợ mọi công cụ AI điều khiển trình duy
     <div class="ap-feature-badge">01 // TIẾT KIỆM TOKEN</div>
     <div class="ap-feature-title">Điều Khiển Thuận Tiện & Ít Token</div>
     <div class="ap-feature-desc">
-      Cây DOM tương tác được rút gọn thông minh (<code>@1</code>, <code>@2</code>) cùng cơ chế thực thi theo lô (Batch Execution), giúp tiết kiệm hơn 50% lượng token tiêu thụ trên cả Skills+CLI lẫn MCP.
+      Sticky-ref DOM/AX snapshot diff (<code>diff</code> / <code>snapshotDiff</code>, giảm tới 71.9% dung lượng nhiều turn), tự động chờ ổn định DOM bằng <code>MutationObserver</code> (<code>settle</code>) và MCP Code Mode thuần Go mặc định.
     </div>
   </div>
 
@@ -56,7 +56,7 @@ Hiện tại, dự án hỗ trợ mọi công cụ AI điều khiển trình duy
     <div class="ap-feature-badge">02 // MINH CHỨNG QA/QC</div>
     <div class="ap-feature-title">Chụp Màn Hình & Ghi Chú Thích</div>
     <div class="ap-feature-desc">
-      Chụp khung nhìn hiện tại, chụp toàn trang (full-page) hoặc từng phần tử; hỗ trợ tự động khoanh vùng highlight phần tử lỗi và đóng dấu tiêu đề báo cáo kiểm thử.
+      Chụp không viền khung nhìn hiện tại, toàn trang (full-page) hoặc từng phần tử (tùy chọn <code>--show-cursor</code>); hỗ trợ khoanh vùng highlight phần tử lỗi và đóng dấu tiêu đề báo cáo kiểm thử.
     </div>
   </div>
 
@@ -64,7 +64,7 @@ Hiện tại, dự án hỗ trợ mọi công cụ AI điều khiển trình duy
     <div class="ap-feature-badge">03 // QUAY VIDEO</div>
     <div class="ap-feature-title">Ghi Video Luồng Kiểm Thử</div>
     <div class="ap-feature-desc">
-      Quay video trực tiếp quá trình tương tác, kiểm thử và tái hiện lỗi trên trình duyệt (kèm hiệu ứng chuột ảo neon và sóng click) để làm bằng chứng báo cáo trực quan.
+      Quay video MP4 không viền quá trình tương tác, kiểm thử và tái hiện lỗi trên trình duyệt (tùy chọn <code>showCursor: true</code>) để làm bằng chứng báo cáo trực quan.
     </div>
   </div>
 

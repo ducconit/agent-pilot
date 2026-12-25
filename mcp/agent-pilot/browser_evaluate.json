@@ -27,9 +27,21 @@
         "description": "Optional local file path to save the JSON-serialized evaluation result to disk",
         "type": "string"
       },
+      "quietMs": {
+        "description": "Quiet window in milliseconds for settle (default: 150)",
+        "type": "integer"
+      },
       "script": {
         "description": "Alias for expression: JavaScript expression or script to evaluate",
         "type": "string"
+      },
+      "settle": {
+        "description": "Wait for DOM mutations to settle (MutationObserver quiet window) after evaluating",
+        "type": "boolean"
+      },
+      "settleTimeoutMs": {
+        "description": "Maximum wait in milliseconds for settle before returning gracefully (default: 2500)",
+        "type": "integer"
       },
       "sleepMs": {
         "description": "Alias for waitMs: milliseconds to sleep after evaluating",
@@ -86,9 +98,21 @@
         "description": "Optional local file path to save the JSON-serialized evaluation result to disk",
         "type": "string"
       },
+      "quietMs": {
+        "description": "Quiet window in milliseconds for settle (default: 150)",
+        "type": "integer"
+      },
       "script": {
         "description": "Alias for expression: JavaScript expression or script to evaluate",
         "type": "string"
+      },
+      "settle": {
+        "description": "Wait for DOM mutations to settle (MutationObserver quiet window) after evaluating",
+        "type": "boolean"
+      },
+      "settleTimeoutMs": {
+        "description": "Maximum wait in milliseconds for settle before returning gracefully (default: 2500)",
+        "type": "integer"
       },
       "sleepMs": {
         "description": "Alias for waitMs: milliseconds to sleep after evaluating",

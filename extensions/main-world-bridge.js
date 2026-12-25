@@ -7,8 +7,8 @@
     let timeoutMs = 5000;
     if (customTimeout && Number(customTimeout) > 0) {
       timeoutMs = Number(customTimeout);
-    } else if (action === "wait_for") {
-      const waitDur = (data && (data.timeout || data.timeoutMs)) ? Number(data.timeout || data.timeoutMs) : 10000;
+    } else if (action === "wait_for" || action === "wait_for_settle") {
+      const waitDur = (data && (data.settleTimeoutMs || data.timeout || data.timeoutMs)) ? Number(data.settleTimeoutMs || data.timeout || data.timeoutMs) : 10000;
       timeoutMs = waitDur + 3000;
     }
     if (!Number.isFinite(timeoutMs) || timeoutMs > 2147483647) {
@@ -56,7 +56,12 @@
     drag: (from, to, steps) => sendBridgeRequest("virtual_drag", { from, to, steps }),
     pressKey: (key, selector) => sendBridgeRequest("press_key", { key, selector }),
     waitFor: (options) => sendBridgeRequest("wait_for", options),
-    snapshot: (maxElements, format) => sendBridgeRequest("get_snapshot", { maxElements, format }),
+    waitForSettle: (options) => sendBridgeRequest("wait_for_settle", options),
+    snapshot: (maxElements, format, options) => sendBridgeRequest("get_snapshot", {
+      maxElements,
+      format,
+      ...(options && typeof options === "object" ? options : {})
+    }),
     fillForm: (fields, submitSelector, pressEnter) => sendBridgeRequest("fill_form", { fields, submitSelector, pressEnter }),
     toggleInspector: (enabled) => sendBridgeRequest("toggle_inspector", { enabled }),
     isInspectorActive: () => sendBridgeRequest("is_inspector_active", {}),

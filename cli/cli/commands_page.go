@@ -25,7 +25,11 @@ func registerInlineWaitPflags(cmd *cobra.Command) {
 	f.Int("sleep", 0, "Milliseconds to sleep after action")
 	f.String("wait-for", "", "CSS selector or @ref to wait for after action")
 	f.String("wait-text", "", "Text to wait for on the page after action")
+	f.Bool("settle", false, "Wait for DOM mutations to settle (MutationObserver quiet window)")
+	f.Int("quiet-ms", 150, "Quiet window in ms for --settle (implies --settle)")
+	f.Int("settle-timeout", 2500, "Max wait in ms for --settle before returning gracefully")
 	f.Bool("include-snapshot", false, "Capture and return interactive snapshot after action")
+	f.Bool("snapshot-diff", false, "Capture and return compact delta snapshot after action (implies --include-snapshot)")
 }
 
 func newOpenCommand() *cobra.Command {
@@ -104,7 +108,7 @@ func newOpenCommand() *cobra.Command {
 			fmt.Fprintf(os.Stderr, "❌ Error: %v\n", err)
 			return errUsage
 		}
-		extra["format"] = cmdArgs.String("format", "text")
+		extra["format"] = cmdArgs.String("format", "")
 		if err := ExecOpen(cmdArgs.Positional[0], cmdArgs.Bool("active"), extra); err != nil {
 			return fmt.Errorf("❌ Error: %v", err)
 		}
@@ -193,7 +197,7 @@ func newNavigateCommand() *cobra.Command {
 			fmt.Fprintf(os.Stderr, "❌ Error: %v\n", err)
 			return errUsage
 		}
-		extra["format"] = cmdArgs.String("format", "text")
+		extra["format"] = cmdArgs.String("format", "")
 		if err := ExecNavigate(targetURL, tabID, extra); err != nil {
 			return fmt.Errorf("❌ Error: %v", err)
 		}
@@ -334,7 +338,7 @@ func newClickCommand() *cobra.Command {
 			fmt.Fprintf(os.Stderr, "❌ Error: %v\n", err)
 			return errUsage
 		}
-		extra["format"] = cmdArgs.String("format", "text")
+		extra["format"] = cmdArgs.String("format", "")
 		if err := ExecClick(selector, x, y, cmdArgs.String("via", "synthetic"), tabID, extra); err != nil {
 			fmt.Fprintf(os.Stderr, "❌ Error: %v\n", err)
 			return errUsage
@@ -675,7 +679,7 @@ func newKeyCommand() *cobra.Command {
 			fmt.Fprintf(os.Stderr, "❌ Error: %v\n", err)
 			return errUsage
 		}
-		extra["format"] = cmdArgs.String("format", "text")
+		extra["format"] = cmdArgs.String("format", "")
 		if err := ExecPressKey(keys[0], selector, tabID, extra); err != nil {
 			fmt.Fprintf(os.Stderr, "❌ Error: %v\n", err)
 			return errUsage
@@ -695,13 +699,13 @@ func newKeyCommand() *cobra.Command {
 
 func newWaitCommand() *cobra.Command {
 	cmd := newLeafCommand("wait", []string{"wait-for", "sleep"}, func(args []string) error {
-		sel, text, state, timeout, idleMs, networkIdle, targetTab, err := parseWaitArgsWithOptions(args)
+		wa, err := parseWaitArgsFull(args)
 		if err != nil {
 			fmt.Printf("❌ %v\n", err)
-			fmt.Println("Sử dụng: agent-pilot wait [selector|text|ms] [--text <text>] [--state <visible|attached|hidden>] [--network-idle [--idle-ms <ms>]] [--timeout <ms>] [--sleep <ms>] [--tab <id>]")
+			fmt.Println("Sử dụng: agent-pilot wait [selector|text|ms] [--text <text>] [--state <visible|attached|hidden>] [--settle [--quiet-ms <ms>] [--settle-timeout <ms>]] [--network-idle [--idle-ms <ms>]] [--timeout <ms>] [--sleep <ms>] [--tab <id>]")
 			return errUsage
 		}
-		if err := ExecWaitForWithOptions(sel, text, state, timeout, idleMs, networkIdle, targetTab); err != nil {
+		if err := ExecWaitForFull(wa); err != nil {
 			fmt.Fprintf(os.Stderr, "❌ Error: %v\n", err)
 			return errUsage
 		}
@@ -715,6 +719,9 @@ func newWaitCommand() *cobra.Command {
 	f.String("state", "visible", "Wait state: visible|attached|hidden")
 	f.String("text", "", "Text to wait for")
 	f.StringP("selector", "s", "", "Element selector to wait for")
+	f.Bool("settle", false, "Wait for DOM mutations to stay quiet (MutationObserver quiet window)")
+	f.Int("quiet-ms", 150, "Quiet window in ms required for --settle")
+	f.Int("settle-timeout", 2500, "Max wait in ms for --settle")
 	f.Bool("network-idle", false, "Wait until no non-streaming network requests are in flight")
 	f.Int("idle-ms", 500, "Quiet period in ms required for --network-idle")
 	return cmd
@@ -828,6 +835,9 @@ func newSnapshotCommand() *cobra.Command {
 			FlagDef{Name: "tab", Aliases: []string{"t"}},
 			FlagDef{Name: "max"},
 			FlagDef{Name: "format"},
+			FlagDef{Name: "diff", IsBool: true},
+			FlagDef{Name: "reset-baseline", IsBool: true},
+			FlagDef{Name: "diff-threshold"},
 			FlagDef{Name: "screenshot", Aliases: []string{"include-screenshot", "s"}, IsBool: true},
 		))
 		if err != nil {
@@ -852,6 +862,20 @@ func newSnapshotCommand() *cobra.Command {
 			format = "text"
 		}
 		extra := map[string]interface{}{}
+		if cmdArgs.Bool("diff") {
+			extra["diff"] = true
+		}
+		if cmdArgs.Bool("reset-baseline") {
+			extra["resetBaseline"] = true
+		}
+		if rawThresh, ok := cmdArgs.Flags["diff-threshold"]; ok && strings.TrimSpace(rawThresh) != "" {
+			th, thErr := strconv.ParseFloat(strings.TrimSpace(rawThresh), 64)
+			if thErr != nil || th < 0.1 || th > 1.0 {
+				fmt.Fprintf(os.Stderr, "❌ Error: invalid --diff-threshold value (expected 0.1..1.0): %s\n", rawThresh)
+				return errUsage
+			}
+			extra["diffThreshold"] = th
+		}
 		if cmdArgs.Bool("screenshot") {
 			extra["includeScreenshot"] = true
 		}
@@ -868,6 +892,9 @@ func newSnapshotCommand() *cobra.Command {
 	f.IntP("tab", "t", 0, "Target tab ID")
 	f.Int("max", 80, "Max interactive elements to inspect")
 	f.String("format", "text", "Output format: text or json")
+	f.Bool("diff", false, "Return only +added/-removed/~changed elements since previous snapshot")
+	f.Bool("reset-baseline", false, "Force a fresh full snapshot baseline")
+	f.Float64("diff-threshold", 0.6, "Auto-fallback to full snapshot above this change ratio (0.1..1.0)")
 	f.BoolP("screenshot", "s", false, "Also capture and return Set-of-Marks annotated screenshot")
 	registerInlineWaitPflags(cmd)
 	return cmd
@@ -957,6 +984,8 @@ func newScreenshotCommand() *cobra.Command {
 			FlagDef{Name: "icon", Aliases: []string{"icons"}},
 			FlagDef{Name: "redact", Aliases: []string{"redactions"}},
 			FlagDef{Name: "spotlight", Aliases: []string{"dim"}, IsBool: true},
+			FlagDef{Name: "show-cursor", Aliases: []string{"cursor"}, IsBool: true},
+			FlagDef{Name: "cursor-target", Aliases: []string{"cursor-selector"}},
 			FlagDef{Name: "annotate-interactive", Aliases: []string{"interactive", "som", "set-of-marks", "i"}, IsBool: true},
 			FlagDef{Name: "som-color", Aliases: []string{"som-theme"}},
 			FlagDef{Name: "bring-to-front", IsBool: true},
@@ -1040,6 +1069,12 @@ func newScreenshotCommand() *cobra.Command {
 		if cmdArgs.Bool("spotlight") {
 			extra["spotlight"] = true
 		}
+		if cmdArgs.Bool("show-cursor") {
+			extra["showCursor"] = true
+		}
+		if v := cmdArgs.String("cursor-target", ""); v != "" {
+			extra["cursorTarget"] = v
+		}
 		if cmdArgs.Bool("annotate-interactive") {
 			extra["annotateInteractive"] = true
 		}
@@ -1080,6 +1115,8 @@ func newScreenshotCommand() *cobra.Command {
 	f.StringArray("icon", nil, "Draw vector status icon on target (check|error|warn|info|click, e.g. 'check:@1')")
 	f.StringArray("redact", nil, "Mask/redact sensitive element or 'x,y,w,h' region before saving")
 	f.Bool("spotlight", false, "Dim background outside highlighted/annotated elements")
+	f.Bool("show-cursor", false, "Draw pointer cursor on screenshot (default: false; border is always hidden)")
+	f.String("cursor-target", "", "CSS selector, @ref, or 'x,y' target for the screenshot cursor pointer (implies --show-cursor)")
 	f.BoolP("annotate-interactive", "i", false, "Overlay interactive element marks (@1, @2...) and boxes onto screenshot")
 	f.String("som-color", "amber", "Set-of-Marks color theme: amber|cyan|green|red|purple")
 	f.Bool("bring-to-front", false, "Temporarily activate background tab and restore previous tab when CDP is blocked")

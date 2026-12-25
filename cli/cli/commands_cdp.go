@@ -38,7 +38,7 @@ func newEmulateCommand() *cobra.Command {
 		network := cmdArgs.String("network", "")
 		cpu := cmdArgs.String("cpu", "")
 		theme := cmdArgs.String("theme", "")
-		if err := ExecEmulate(network, cpu, theme, tabID, map[string]interface{}{"format": cmdArgs.String("format", "text")}); err != nil {
+		if err := ExecEmulate(network, cpu, theme, tabID, map[string]interface{}{"format": cmdArgs.String("format", "")}); err != nil {
 			fmt.Fprintf(os.Stderr, "❌ Error: %v\n", err)
 			return errUsage
 		}

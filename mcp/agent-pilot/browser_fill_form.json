@@ -43,9 +43,25 @@
         "description": "Press enter on the last input after filling (default: false)",
         "type": "boolean"
       },
+      "quietMs": {
+        "description": "Quiet window in milliseconds for settle (default: 150)",
+        "type": "integer"
+      },
+      "settle": {
+        "description": "Wait for DOM mutations to settle (MutationObserver quiet window) after filling form",
+        "type": "boolean"
+      },
+      "settleTimeoutMs": {
+        "description": "Maximum wait in milliseconds for settle before returning gracefully (default: 2500)",
+        "type": "integer"
+      },
       "sleepMs": {
         "description": "Alias for waitMs: milliseconds to sleep after filling form",
         "type": "integer"
+      },
+      "snapshotDiff": {
+        "description": "Return a compact delta snapshot instead of full snapshot (implies includeSnapshot: true)",
+        "type": "boolean"
       },
       "submitSelector": {
         "description": "Optional selector or snapshot ref (e.g. '@4') of submit button to click after filling",
@@ -117,9 +133,25 @@
         "description": "Press enter on the last input after filling (default: false)",
         "type": "boolean"
       },
+      "quietMs": {
+        "description": "Quiet window in milliseconds for settle (default: 150)",
+        "type": "integer"
+      },
+      "settle": {
+        "description": "Wait for DOM mutations to settle (MutationObserver quiet window) after filling form",
+        "type": "boolean"
+      },
+      "settleTimeoutMs": {
+        "description": "Maximum wait in milliseconds for settle before returning gracefully (default: 2500)",
+        "type": "integer"
+      },
       "sleepMs": {
         "description": "Alias for waitMs: milliseconds to sleep after filling form",
         "type": "integer"
+      },
+      "snapshotDiff": {
+        "description": "Return a compact delta snapshot instead of full snapshot (implies includeSnapshot: true)",
+        "type": "boolean"
       },
       "submitSelector": {
         "description": "Optional selector or snapshot ref (e.g. '@4') of submit button to click after filling",

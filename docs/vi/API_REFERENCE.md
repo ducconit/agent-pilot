@@ -95,6 +95,9 @@ Các lệnh được gửi qua `chrome.tabs.sendMessage(tabId, { action: "...", 
 | `start_region_crop`| Không | `{ success: true }` | Bật lớp phủ kéo thả chữ nhật để chọn vùng chụp |
 | `pick_color` | Không | `{ success: boolean, color: {hex, rgb, rgba, hsl, oklch} }` | Mở công cụ lấy màu pixel trên màn hình với 5 định dạng |
 | `set_agent_busy` | `busy: boolean, currentAction?: string` | `{ success: boolean, isAgentBusy: boolean, isSessionActive: boolean }` | Bật/tắt viền phát sáng và pill trạng thái hoạt động của Agent |
+| `get_snapshot` | `maxElements?: number, format?: "text"\|"json", diff?: boolean, snapshotDiff?: boolean, resetBaseline?: boolean, diffThreshold?: number, agentId?: string, baselineScope?: string` | `string \| SnapshotObject \| DeltaObject` | Chụp full hoặc delta snapshot giữ nguyên sticky `@ref` theo baseline từng scope (LRU) kèm fallback tự động |
+| `wait_for_settle` | `quietMs?: number, settleTimeoutMs?: number, timeoutMs?: number` | `{ success: true, state: "settled", settled: boolean, timedOut: boolean, waitedMs: number, quietMs: number, mutationsObserved: number }` | Chờ DOM tĩnh trong cửa sổ `quietMs` (bỏ qua overlay `#agent-pilot-*`), cap an toàn khi gặp ticker |
+| `set_capture_overlay` | `scope?: string, active: boolean, hideBorder?: boolean, hideCursor?: boolean, hideCursorCoords?: boolean, forceShowCursor?: boolean` | `{ success: true, tabId: number, scope: string, active: boolean }` | Ẩn viền lock (và tùy chọn con trỏ ảo) khi chụp screenshot hoặc quay MP4 |
 
 ---
 
@@ -132,7 +135,8 @@ interface AgentPilotBridge {
   drag(from: string | { x: number, y: number }, to: string | { x: number, y: number }, steps?: number): Promise<any>;
   pressKey(key: string, selector?: string): Promise<any>;
   waitFor(options: any): Promise<any>;
-  snapshot(maxElements?: number, format?: string): Promise<any>;
+  waitForSettle(options?: { quietMs?: number, settleTimeoutMs?: number, timeoutMs?: number }): Promise<any>;
+  snapshot(maxElements?: number, format?: string, options?: { diff?: boolean, snapshotDiff?: boolean, resetBaseline?: boolean, diffThreshold?: number, agentId?: string, baselineScope?: string }): Promise<any>;
   fillForm(fields: any, submitSelector?: string, pressEnter?: boolean): Promise<any>;
   toggleInspector(enabled: boolean): Promise<{ success: boolean, active: boolean }>;
   isInspectorActive(): Promise<{ active: boolean }>;
@@ -173,14 +177,14 @@ Agent Pilot hỗ trợ hai chế độ MCP stdio dùng chung bộ 68 tool SSOT (
 | **Quản lý Tab & Điều hướng** | `browser_open_tab`, `browser_close_tab`, `browser_list_tabs`, `browser_navigate` (4) | Vòng đời tab Chrome trong nhóm tab cách ly `🤖 Agent Pilot`. |
 | **Instance & Phiên làm việc** | `browser_list_instances`, `browser_select_instance`, `browser_start_session`, `browser_end_session`, `browser_set_busy` (5) | Khám phá đa trình duyệt, định tuyến instance, duy trì phiên hiển thị chuột neon và khiên khóa tương tác người dùng. |
 | **Tương tác Trang Web** | `browser_click`, `browser_type`, `browser_scroll`, `browser_hover`, `browser_drag`, `browser_press_key`, `browser_fill_form`, `browser_upload_file`, `browser_handle_dialog` (9) | Tự động hóa chuột & bàn phím (synthetic DOM hoặc CDP đáng tin cậy qua `via: "cdp"`), tải lên tệp tin và xử lý hộp thoại JS. |
-| **Quan sát & Thanh tra** | `browser_snapshot`, `browser_screenshot`, `browser_get_element`, `browser_evaluate`, `browser_wait_for`, `browser_pick_color` (6) | Bản chụp DOM/Accessibility, chụp ảnh màn hình tăng tốc phần cứng kèm chú thích/spotlight, hình học phần tử, chạy JS và nhặt mã màu. |
+| **Quan sát & Thanh tra** | `browser_snapshot`, `browser_screenshot`, `browser_get_element`, `browser_evaluate`, `browser_wait_for`, `browser_pick_color` (6) | Sticky-ref DOM/AX snapshot & delta diff (`diff`/`snapshotDiff`/`resetBaseline`/`diffThreshold`), chờ tự động theo `MutationObserver` (`settle`/`quietMs`), chụp ảnh không viền kèm chú thích & `showCursor`/`cursorTarget` opt-in, hình học phần tử, chạy JS và nhặt mã màu. |
 | **Thực thi Hàng loạt** | `browser_run_actions` (1) | Bộ máy thực thi chuỗi hành động nguyên tử trong 1 round-trip (tiết kiệm 80%+ token và độ trễ). |
 | **Feedback Studio** | `browser_get_pending_feedback`, `browser_wait_for_feedback` (2) | Hệ thống phản hồi trực quan 3 kênh: đọc phản hồi từ hộp thư đến hoặc long-polling thời gian thực. |
 | **Giả lập & Bối cảnh Cô lập** | `browser_emulate`, `browser_resize_page`, `browser_create_context`, `browser_list_contexts`, `browser_close_context` (5) | Giả lập thiết bị/khung nhìn và tạo bối cảnh trình duyệt cô lập nhiều người dùng (tab ID âm). |
 | **DevTools & Mạng** | `browser_devtools_status`, `browser_get_devtools_data`, `browser_list_network_requests`, `browser_get_network_request`, `browser_get_css_styles` (5) | Kiểm tra kết nối CDP, bộ đệm console/network, nội dung response HTTP và thanh tra CSS computed/cascade. |
 | **Hiệu năng & Kiểm định** | `browser_performance_metrics`, `browser_performance_trace`, `browser_performance_analyze_insight`, `browser_lighthouse_audit`, `browser_lighthouse_analyze_audit`, `browser_accessibility_snapshot` (6) | Đo lường Core Web Vitals, trace timeline, phân tích insight hiệu năng, kiểm định Lighthouse và cây accessibility. |
 | **Bộ nhớ & JS Heap** | `browser_heap_capability`, `browser_take_heapsnapshot`, `browser_analyze_heapsnapshot` (3) | Kiểm tra năng lực HeapProfiler, chụp snapshot V8 heap, truy vấn retainers và so sánh constructor. |
-| **Ghi hình & Service Workers** | `browser_screencast_start`, `browser_screencast_stop`, `browser_service_workers` (3) | Ghi video màn hình MP4 gốc và kiểm tra/debug Service Workers. |
+| **Ghi hình & Service Workers** | `browser_screencast_start`, `browser_screencast_stop`, `browser_service_workers` (3) | Ghi video màn hình MP4 không viền (`showCursor` opt-in, mặc định `false`) và kiểm tra/debug Service Workers. |
 | **Chrome Recorder** | `browser_recorder_start`, `browser_recorder_stop`, `browser_recorder_state`, `browser_recorder_replay`, `browser_recorder_measure`, `browser_recorder_export`, `browser_recorder_import`, `browser_recorder_edit`, `browser_recorder_clear` (9) | Ghi lại luồng DevTools Recorder, phát lại, đo lường hiệu năng, xuất/nhập JSON và chỉnh sửa bước. |
 | **Extensions & WebAuthn** | `browser_manage_extensions`, `browser_webauthn` (2) | Quản lý vòng đời tiện ích mở rộng Chrome (install/toggle/reload) và giả lập khóa bảo mật WebAuthn/Passkey. |
 | **PWA & Công cụ WebMCP** | `browser_install_pwa`, `browser_launch_pwa`, `browser_uninstall_pwa`, `browser_get_os_app_state`, `browser_list_webmcp_tools`, `browser_execute_webmcp_tool`, `browser_list_3p_developer_tools`, `browser_execute_3p_developer_tool` (8) | Quản lý ứng dụng PWA, thực thi công cụ WebMCP do trang phơi bày và tích hợp công cụ nhà phát triển bên thứ ba. |

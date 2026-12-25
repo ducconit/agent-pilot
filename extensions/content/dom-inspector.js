@@ -329,8 +329,94 @@
     return info;
   }
 
-  function getInteractiveSnapshot(maxElements = SNAPSHOT_DEFAULT_ELEMENTS, format = "text") {
-    maxElements = Math.min(Math.max(Number(maxElements) || SNAPSHOT_DEFAULT_ELEMENTS, SNAPSHOT_MIN_ELEMENTS), SNAPSHOT_MAX_FROM_CALLER);
+  const MAX_BASELINE_SCOPES = 16;
+  const SEMANTIC_DIFF_FIELDS = ["tagName", "type", "label", "value", "checked", "disabled", "role"];
+  const elementRefMap = new WeakMap();
+  const baselineByScope = new Map();
+  let nextRefId = 1;
+  let snapshotSeq = 0;
+
+  function isNodeConnected(node) {
+    if (!node) return false;
+    if (typeof document.contains === "function") {
+      try {
+        return document.contains(node);
+      } catch (_) {
+        return false;
+      }
+    }
+    return node.isConnected !== false;
+  }
+
+  function resolveBaselineScope(options) {
+    const raw = options && (options.baselineScope || options.agentId);
+    const cleaned = raw !== undefined && raw !== null ? String(raw).trim() : "";
+    return cleaned || "__default__";
+  }
+
+  function setBaselineForScope(scopeKey, baseline) {
+    if (baselineByScope.has(scopeKey)) {
+      baselineByScope.delete(scopeKey);
+    }
+    baselineByScope.set(scopeKey, baseline);
+    while (baselineByScope.size > MAX_BASELINE_SCOPES) {
+      const oldestKey = baselineByScope.keys().next().value;
+      if (oldestKey === undefined) break;
+      baselineByScope.delete(oldestKey);
+    }
+  }
+
+  function resetSnapshotBaseline(scopeKey = null) {
+    if (scopeKey !== null && scopeKey !== undefined && String(scopeKey).trim() !== "") {
+      baselineByScope.delete(String(scopeKey).trim());
+      return true;
+    }
+    baselineByScope.clear();
+    nextRefId = 1;
+    return true;
+  }
+
+  function buildElementSignature(meta, occurrenceRank) {
+    return `${meta.tagName}|${meta.id || ""}|${meta.name || ""}|${meta.type || ""}|${meta.role || ""}|${meta.selector || ""}#${occurrenceRank}`;
+  }
+
+  function cloneItemForBaseline(it) {
+    return {
+      ref: it.ref,
+      index: it.index,
+      tagName: it.tagName,
+      type: it.type,
+      id: it.id,
+      name: it.name,
+      selector: it.selector,
+      label: it.label,
+      value: it.value,
+      checked: it.checked,
+      disabled: it.disabled,
+      role: it.role,
+      rect: it.rect ? { ...it.rect } : undefined,
+      bounds: it.bounds ? { ...it.bounds } : undefined
+    };
+  }
+
+  function formatSnapshotItemLine(it) {
+    let desc = `[${it.index}] <${it.tagName}`;
+    if (it.type && it.type !== "text") desc += ` type="${it.type}"`;
+    if (it.id) desc += ` id="${it.id}"`;
+    if (it.name) desc += ` name="${it.name}"`;
+    if (it.role) desc += ` role="${it.role}"`;
+    if (it.disabled) desc += ` disabled`;
+    desc += ">";
+
+    if (it.label) desc += ` "${it.label}"`;
+    if (it.value !== undefined) desc += ` [value="${it.value}"]`;
+    if (it.checked !== undefined && (it.type === "checkbox" || it.type === "radio")) desc += ` [checked=${it.checked}]`;
+
+    if (it.rect) desc += ` (pos: ${it.rect.x},${it.rect.y})`;
+    return desc;
+  }
+
+  function scanInteractiveElements(maxElements) {
     const selectorQuery = [
       "a[href]",
       "button",
@@ -370,15 +456,15 @@
       }
     }
 
-    const items = [];
-    const elementsList = [null]; // 1-indexed for @1, @2, ...
+    const candidates = [];
     const vpW = window.innerWidth;
     const vpH = window.innerHeight;
     const maxVpX = Math.max(0, vpW - 1);
     const maxVpY = Math.max(0, vpH - 1);
+    const sigCounts = new Map();
 
     for (const el of rawNodes) {
-      if (items.length >= maxElements) break;
+      if (candidates.length >= maxElements) break;
 
       // Filter out Agent Pilot's internal UI elements
       if ((el.id && el.id.startsWith("agent-pilot")) ||
@@ -420,9 +506,6 @@
         }
       }
 
-      const idx = items.length + 1;
-      elementsList.push(el);
-
       const tag = el.tagName.toLowerCase();
       const type = el.getAttribute("type") || (tag === "textarea" ? "textarea" : tag === "select" ? "select" : undefined);
       const name = el.getAttribute("name") || "";
@@ -443,9 +526,7 @@
       const isDisabled = el.disabled === true || el.getAttribute("aria-disabled") === "true";
       const safeName = name ? name.replace(/["\\]/g, "\\$&") : "";
 
-      const item = {
-        ref: `@${idx}`,
-        index: idx,
+      const meta = {
         tagName: tag,
         type,
         id: el.id || undefined,
@@ -469,50 +550,349 @@
           height: Math.round(rect.height)
         }
       };
-      items.push(item);
+
+      const baseSig = `${meta.tagName}|${meta.id || ""}|${meta.name || ""}|${meta.type || ""}|${meta.role || ""}|${meta.selector || ""}`;
+      const occ = sigCounts.get(baseSig) || 0;
+      sigCounts.set(baseSig, occ + 1);
+      candidates.push({ el, meta, signature: buildElementSignature(meta, occ) });
     }
 
-    // Save globally so cursor simulation and selectors can resolve @<index>
+    return candidates;
+  }
+
+  function assignSnapshotRefs(candidates, { denseReset, prevBaseline }) {
+    const claimedRefs = new Set();
+    const disconnectedBySig = new Map();
+
+    if (!denseReset && prevBaseline && prevBaseline.signatureByRef) {
+      for (const [refIdx, sig] of prevBaseline.signatureByRef.entries()) {
+        const oldEl = prevBaseline.elementsByRef ? prevBaseline.elementsByRef.get(refIdx) : null;
+        if (!oldEl || !isNodeConnected(oldEl)) {
+          if (!disconnectedBySig.has(sig)) disconnectedBySig.set(sig, []);
+          disconnectedBySig.get(sig).push(refIdx);
+        }
+      }
+    }
+
+    const items = [];
+    const itemsByRef = new Map();
+    const signatureByRef = new Map();
+    const elementsByRef = new Map();
+    const elementsList = [null]; // 1-indexed (sparse-safe) for @1, @2, ...
+
+    if (denseReset) {
+      nextRefId = 1;
+    }
+
+    for (let i = 0; i < candidates.length; i++) {
+      const { el, meta, signature } = candidates[i];
+      let idx;
+      if (denseReset) {
+        idx = nextRefId++;
+        elementRefMap.set(el, idx);
+      } else {
+        const existing = elementRefMap.get(el);
+        if (existing && !claimedRefs.has(existing)) {
+          idx = existing;
+        } else {
+          const sigMatches = disconnectedBySig.get(signature);
+          let matched = null;
+          if (sigMatches && sigMatches.length > 0) {
+            while (sigMatches.length > 0) {
+              const candRef = sigMatches.shift();
+              if (!claimedRefs.has(candRef)) {
+                matched = candRef;
+                break;
+              }
+            }
+          }
+          if (matched !== null) {
+            idx = matched;
+            elementRefMap.set(el, idx);
+          } else {
+            idx = nextRefId++;
+            while (claimedRefs.has(idx)) {
+              idx = nextRefId++;
+            }
+            elementRefMap.set(el, idx);
+          }
+        }
+      }
+      claimedRefs.add(idx);
+      elementsList[idx] = el;
+
+      const item = {
+        ref: `@${idx}`,
+        index: idx,
+        ...meta
+      };
+      items.push(item);
+      itemsByRef.set(idx, cloneItemForBaseline(item));
+      signatureByRef.set(idx, signature);
+      elementsByRef.set(idx, el);
+    }
+
     window.__AP_INTERNAL__.snapshotElements = elementsList;
+    return { items, itemsByRef, signatureByRef, elementsByRef };
+  }
+
+  function buildFullSnapshotPayload(items, format, meta = null) {
+    const viewport = {
+      width: window.innerWidth || document.documentElement.clientWidth || 1280,
+      height: window.innerHeight || document.documentElement.clientHeight || 800,
+      devicePixelRatio: window.devicePixelRatio || 1
+    };
+    const scrollX = window.scrollX || window.pageXOffset || 0;
+    const scrollY = window.scrollY || window.pageYOffset || 0;
 
     if (format === "json") {
-      return {
+      const payload = {
         url: window.location.href,
         title: document.title,
         totalInteractive: items.length,
-        viewport: {
-          width: window.innerWidth || document.documentElement.clientWidth || 1280,
-          height: window.innerHeight || document.documentElement.clientHeight || 800,
-          devicePixelRatio: window.devicePixelRatio || 1
-        },
-        scrollX: window.scrollX || window.pageXOffset || 0,
-        scrollY: window.scrollY || window.pageYOffset || 0,
+        viewport,
+        scrollX,
+        scrollY,
         elements: items
+      };
+      if (meta) {
+        Object.assign(payload, meta);
+      }
+      return payload;
+    }
+
+    const lines = [`Page: "${document.title}" (${window.location.href})`];
+    if (meta && meta.snapshotId) {
+      const extra = meta.changeRatio !== undefined ? `; changeRatio: ${meta.changeRatio}` : "";
+      lines.push(`[full snapshot #${meta.snapshotId}; reason: ${meta.fallbackReason}${extra}]`);
+    }
+    lines.push(`Interactive Elements (${items.length} found - use ref like @1 or CSS selector in click/type):`);
+    for (const it of items) {
+      lines.push(formatSnapshotItemLine(it));
+    }
+    return lines.join("\n");
+  }
+
+  function computeSnapshotDiff(prev, itemsByRef, items) {
+    const added = [];
+    const removed = [];
+    const changed = [];
+    let unchangedCount = 0;
+
+    for (const it of items) {
+      const prevIt = prev.itemsByRef.get(it.index);
+      if (!prevIt) {
+        added.push(it);
+        continue;
+      }
+      const changes = {};
+      let hasFieldChange = false;
+      for (const field of SEMANTIC_DIFF_FIELDS) {
+        if (prevIt[field] !== it[field]) {
+          changes[field] = { before: prevIt[field], after: it[field] };
+          hasFieldChange = true;
+        }
+      }
+      if (hasFieldChange) {
+        changed.push({ ...it, changes });
+      } else {
+        unchangedCount++;
+      }
+    }
+
+    for (const [refIdx, prevIt] of prev.itemsByRef.entries()) {
+      if (!itemsByRef.has(refIdx)) {
+        removed.push(prevIt);
+      }
+    }
+
+    return { added, removed, changed, unchangedCount };
+  }
+
+  function formatDiffChangeSummary(changes) {
+    const parts = [];
+    for (const [field, pair] of Object.entries(changes || {})) {
+      const before = pair.before === undefined ? "unset" : JSON.stringify(pair.before);
+      const after = pair.after === undefined ? "unset" : JSON.stringify(pair.after);
+      parts.push(`${field}: ${before} -> ${after}`);
+    }
+    return parts.join(", ");
+  }
+
+  function getInteractiveSnapshot(maxElements, format = "text", options = {}) {
+    const opts = options && typeof options === "object" ? options : {};
+    const wantsDiff = Boolean(opts.diff || opts.snapshotDiff);
+    const scopeKey = resolveBaselineScope(opts);
+    const currentUrl = window.location.href;
+    const currentTitle = document.title;
+    const scrollX = window.scrollX || window.pageXOffset || 0;
+    const scrollY = window.scrollY || window.pageYOffset || 0;
+    const prev = baselineByScope.get(scopeKey) || null;
+    const hasExplicitMax = maxElements !== undefined && maxElements !== null && maxElements !== "" && Number(maxElements) > 0;
+    const effectiveMaxInput = hasExplicitMax
+      ? maxElements
+      : (wantsDiff && prev && prev.maxElements ? prev.maxElements : SNAPSHOT_DEFAULT_ELEMENTS);
+    maxElements = Math.min(Math.max(Number(effectiveMaxInput) || SNAPSHOT_DEFAULT_ELEMENTS, SNAPSHOT_MIN_ELEMENTS), SNAPSHOT_MAX_FROM_CALLER);
+    const candidates = scanInteractiveElements(maxElements);
+    const maxElementsChanged = Boolean(
+      wantsDiff &&
+      prev &&
+      hasExplicitMax &&
+      prev.maxElements &&
+      prev.maxElements !== maxElements &&
+      (prev.totalInteractive >= prev.maxElements || candidates.length >= maxElements)
+    );
+
+    // Non-diff mode: preserve exact v1.6.3 output shape while recording baseline for this scope.
+    if (!wantsDiff) {
+      const denseReset = Boolean(opts.resetBaseline) || baselineByScope.size <= 1 || (prev && prev.url !== currentUrl);
+      const { items, itemsByRef, signatureByRef, elementsByRef } = assignSnapshotRefs(candidates, {
+        denseReset,
+        prevBaseline: prev
+      });
+      const snapshotId = ++snapshotSeq;
+      setBaselineForScope(scopeKey, {
+        snapshotId,
+        url: currentUrl,
+        title: currentTitle,
+        scrollX,
+        scrollY,
+        maxElements,
+        totalInteractive: items.length,
+        itemsByRef,
+        signatureByRef,
+        elementsByRef
+      });
+      return buildFullSnapshotPayload(items, format, null);
+    }
+
+    // Diff mode: check fallback conditions (no baseline, explicit reset, URL change, maxElements change).
+    if (!prev || opts.resetBaseline || prev.url !== currentUrl || maxElementsChanged) {
+      const fallbackReason = !prev
+        ? "no_baseline"
+        : (opts.resetBaseline ? "reset" : (prev.url !== currentUrl ? "url_changed" : "max_elements_changed"));
+      const denseReset = Boolean(opts.resetBaseline) || (prev && prev.url !== currentUrl) || baselineByScope.size <= 1;
+      const { items, itemsByRef, signatureByRef, elementsByRef } = assignSnapshotRefs(candidates, {
+        denseReset,
+        prevBaseline: prev
+      });
+      const snapshotId = ++snapshotSeq;
+      setBaselineForScope(scopeKey, {
+        snapshotId,
+        url: currentUrl,
+        title: currentTitle,
+        scrollX,
+        scrollY,
+        maxElements,
+        totalInteractive: items.length,
+        itemsByRef,
+        signatureByRef,
+        elementsByRef
+      });
+      return buildFullSnapshotPayload(items, format, {
+        mode: "full",
+        snapshotId,
+        fallbackReason
+      });
+    }
+
+    // Diff mode with same-URL baseline: preserve sticky refs and compute delta.
+    const { items, itemsByRef, signatureByRef, elementsByRef } = assignSnapshotRefs(candidates, {
+      denseReset: false,
+      prevBaseline: prev
+    });
+    const snapshotId = ++snapshotSeq;
+    const { added, removed, changed, unchangedCount } = computeSnapshotDiff(prev, itemsByRef, items);
+    const parsedThreshold = Number(opts.diffThreshold);
+    const threshold = Number.isFinite(parsedThreshold) && parsedThreshold > 0
+      ? Math.min(Math.max(parsedThreshold, 0.1), 1.0)
+      : 0.6;
+    const denom = Math.max(prev.totalInteractive, items.length, 1);
+    const changeRatio = (added.length + removed.length + changed.length) / denom;
+
+    setBaselineForScope(scopeKey, {
+      snapshotId,
+      url: currentUrl,
+      title: currentTitle,
+      scrollX,
+      scrollY,
+      maxElements,
+      totalInteractive: items.length,
+      itemsByRef,
+      signatureByRef,
+      elementsByRef
+    });
+
+    const deltaCount = added.length + removed.length + changed.length;
+    const shouldFallbackFull = prev.totalInteractive > 0 && denom > 5 && threshold < 1.0 && (
+      changeRatio > threshold ||
+      (removed.length > items.length && deltaCount > items.length)
+    );
+    if (shouldFallbackFull) {
+      return buildFullSnapshotPayload(items, format, {
+        mode: "full",
+        snapshotId,
+        fallbackReason: "threshold_exceeded",
+        changeRatio: Number(changeRatio.toFixed(2))
+      });
+    }
+
+    const titleChanged = prev.title !== currentTitle;
+    const scrollChanged = Math.round(prev.scrollX || 0) !== Math.round(scrollX) || Math.round(prev.scrollY || 0) !== Math.round(scrollY);
+    const hasChanges = added.length > 0 || removed.length > 0 || changed.length > 0;
+    const viewport = {
+      width: window.innerWidth || document.documentElement.clientWidth || 1280,
+      height: window.innerHeight || document.documentElement.clientHeight || 800,
+      devicePixelRatio: window.devicePixelRatio || 1
+    };
+
+    if (format === "json") {
+      return {
+        mode: "delta",
+        snapshotId,
+        baseSnapshotId: prev.snapshotId,
+        url: currentUrl,
+        title: currentTitle,
+        hasChanges,
+        totalInteractive: items.length,
+        unchangedCount,
+        titleChanged,
+        scrollChanged,
+        added,
+        removed,
+        changed,
+        viewport,
+        scrollX,
+        scrollY
       };
     }
 
-    const lines = [
-      `Page: "${document.title}" (${window.location.href})`,
-      `Interactive Elements (${items.length} found - use ref like @1 or CSS selector in click/type):`
-    ];
-
-    for (const it of items) {
-      let desc = `[${it.index}] <${it.tagName}`;
-      if (it.type && it.type !== "text") desc += ` type="${it.type}"`;
-      if (it.id) desc += ` id="${it.id}"`;
-      if (it.name) desc += ` name="${it.name}"`;
-      if (it.role) desc += ` role="${it.role}"`;
-      if (it.disabled) desc += ` disabled`;
-      desc += ">";
-
-      if (it.label) desc += ` "${it.label}"`;
-      if (it.value !== undefined) desc += ` [value="${it.value}"]`;
-      if (it.checked !== undefined && (it.type === "checkbox" || it.type === "radio")) desc += ` [checked=${it.checked}]`;
-
-      desc += ` (pos: ${it.rect.x},${it.rect.y})`;
-      lines.push(desc);
+    if (!hasChanges && !titleChanged && !scrollChanged) {
+      return [
+        `Page: "${currentTitle}" (${currentUrl})`,
+        `Snapshot Diff (#${snapshotId} vs #${prev.snapshotId}): No changes (${items.length} interactive elements unchanged)`
+      ].join("\n");
     }
 
+    const metaNotes = [];
+    if (titleChanged) metaNotes.push(`title: "${prev.title}" -> "${currentTitle}"`);
+    if (scrollChanged) metaNotes.push(`scroll: (${Math.round(prev.scrollX || 0)},${Math.round(prev.scrollY || 0)}) -> (${Math.round(scrollX)},${Math.round(scrollY)})`);
+    const metaSuffix = metaNotes.length > 0 ? `; ${metaNotes.join("; ")}` : "";
+
+    const lines = [
+      `Page: "${currentTitle}" (${currentUrl})`,
+      `Snapshot Diff (#${snapshotId} vs #${prev.snapshotId}): +${added.length} added, -${removed.length} removed, ~${changed.length} changed (${unchangedCount} unchanged; existing @refs remain valid)${metaSuffix}`
+    ];
+    for (const it of added) {
+      lines.push(`+ ${formatSnapshotItemLine(it)}`);
+    }
+    for (const it of changed) {
+      lines.push(`~ ${formatSnapshotItemLine(it)} (was: ${formatDiffChangeSummary(it.changes)})`);
+    }
+    for (const it of removed) {
+      const labelPart = it.label ? ` "${it.label}"` : "";
+      lines.push(`- [${it.index}] <${it.tagName}>${labelPart}`);
+    }
     return lines.join("\n");
   }
 
@@ -1474,6 +1854,7 @@
     isInspectorActive: () => isInspectorActive,
     getDetailedElementInfo,
     getInteractiveSnapshot,
+    resetSnapshotBaseline,
     getElementSelector,
     getXPath,
     getLockedElement: () => (lockedElement ? getDetailedElementInfo(lockedElement, true) : null),

@@ -26,9 +26,25 @@
         "description": "Capture and return an interactive page snapshot after dragging (default: false)",
         "type": "boolean"
       },
+      "quietMs": {
+        "description": "Quiet window in milliseconds for settle (default: 150)",
+        "type": "integer"
+      },
+      "settle": {
+        "description": "Wait for DOM mutations to settle (MutationObserver quiet window) after dragging",
+        "type": "boolean"
+      },
+      "settleTimeoutMs": {
+        "description": "Maximum wait in milliseconds for settle before returning gracefully (default: 2500)",
+        "type": "integer"
+      },
       "sleepMs": {
         "description": "Alias for waitMs: milliseconds to sleep after dragging",
         "type": "integer"
+      },
+      "snapshotDiff": {
+        "description": "Return a compact delta snapshot instead of full snapshot (implies includeSnapshot: true)",
+        "type": "boolean"
       },
       "steps": {
         "description": "Number of interpolation steps (default: 8)",
@@ -96,9 +112,25 @@
         "description": "Capture and return an interactive page snapshot after dragging (default: false)",
         "type": "boolean"
       },
+      "quietMs": {
+        "description": "Quiet window in milliseconds for settle (default: 150)",
+        "type": "integer"
+      },
+      "settle": {
+        "description": "Wait for DOM mutations to settle (MutationObserver quiet window) after dragging",
+        "type": "boolean"
+      },
+      "settleTimeoutMs": {
+        "description": "Maximum wait in milliseconds for settle before returning gracefully (default: 2500)",
+        "type": "integer"
+      },
       "sleepMs": {
         "description": "Alias for waitMs: milliseconds to sleep after dragging",
         "type": "integer"
+      },
+      "snapshotDiff": {
+        "description": "Return a compact delta snapshot instead of full snapshot (implies includeSnapshot: true)",
+        "type": "boolean"
       },
       "steps": {
         "description": "Number of interpolation steps (default: 8)",

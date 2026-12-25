@@ -1,5 +1,5 @@
 {
-  "description": "Smart wait until a selector or text appears, disappears, or meets state condition with timeout — or sleep for a fixed duration (waitMs/sleepMs/ms), or wait for document.readyState === 'complete' when called with no arguments.",
+  "description": "Smart event-driven wait (MutationObserver + poll fallback) until a selector or text appears/disappears, DOM mutations settle (settle: true, quietMs, settleTimeoutMs), network goes idle (networkIdle: true), fixed sleep duration (waitMs/sleepMs/ms), or document.readyState === 'complete' when called with no arguments.",
   "inputSchema": {
     "properties": {
       "contextId": {
@@ -18,9 +18,21 @@
         "description": "Wait until zero non-streaming HTTP requests remain in flight for idleMs",
         "type": "boolean"
       },
+      "quietMs": {
+        "description": "Quiet window in milliseconds required for settle (default: 150)",
+        "type": "integer"
+      },
       "selector": {
         "description": "Optional CSS selector or @ref to wait for",
         "type": "string"
+      },
+      "settle": {
+        "description": "Wait for DOM mutations to stay quiet for quietMs (MutationObserver quiet window; caps gracefully at settleTimeoutMs)",
+        "type": "boolean"
+      },
+      "settleTimeoutMs": {
+        "description": "Maximum wait in milliseconds for settle before returning gracefully (default: 2500)",
+        "type": "integer"
       },
       "sleepMs": {
         "description": "Alias for waitMs: milliseconds to sleep",
@@ -73,9 +85,21 @@
         "description": "Wait until zero non-streaming HTTP requests remain in flight for idleMs",
         "type": "boolean"
       },
+      "quietMs": {
+        "description": "Quiet window in milliseconds required for settle (default: 150)",
+        "type": "integer"
+      },
       "selector": {
         "description": "Optional CSS selector or @ref to wait for",
         "type": "string"
+      },
+      "settle": {
+        "description": "Wait for DOM mutations to stay quiet for quietMs (MutationObserver quiet window; caps gracefully at settleTimeoutMs)",
+        "type": "boolean"
+      },
+      "settleTimeoutMs": {
+        "description": "Maximum wait in milliseconds for settle before returning gracefully (default: 2500)",
+        "type": "integer"
       },
       "sleepMs": {
         "description": "Alias for waitMs: milliseconds to sleep",

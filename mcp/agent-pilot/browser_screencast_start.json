@@ -1,5 +1,5 @@
 {
-  "description": "Record the target tab to MP4 using Chrome's built-in encoder, without FFmpeg. Requires Chrome with Page.startScreenRecording support. The recording continues until browser_screencast_stop.",
+  "description": "Record the target tab to MP4 using Chrome's built-in encoder, without FFmpeg. The Agent Pilot viewport lock border is always hidden during recording and the virtual cursor is hidden by default (showCursor: false). Requires Chrome with Page.startScreenRecording support. The recording continues until browser_screencast_stop.",
   "inputSchema": {
     "properties": {
       "contextId": {
@@ -13,6 +13,10 @@
       "fps": {
         "description": "Frame rate 1..60, default 20",
         "type": "number"
+      },
+      "showCursor": {
+        "description": "Show the virtual cursor and click ripples during video recording (default: false). The viewport lock border is always hidden during recording.",
+        "type": "boolean"
       },
       "tabId": {
         "description": "Target tab ID",
@@ -35,6 +39,10 @@
       "fps": {
         "description": "Frame rate 1..60, default 20",
         "type": "number"
+      },
+      "showCursor": {
+        "description": "Show the virtual cursor and click ripples during video recording (default: false). The viewport lock border is always hidden during recording.",
+        "type": "boolean"
       },
       "tabId": {
         "description": "Target tab ID",

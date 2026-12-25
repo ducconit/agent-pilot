@@ -301,12 +301,12 @@ Kỹ sư kiểm thử tự động và AI Agent có thể điều khiển Chrome
 | `hover` | `agent-pilot hover <selector>` | Di chuột ảo vào phần tử DOM để kích hoạt hiệu ứng CSS `:hover` và popup tooltip | ❌ Không |
 | `drag` | `agent-pilot drag <from> <to>` | Kéo thả phần tử hoặc tọa độ (`--from-x`, `--from-y`, `--to-x`, `--to-y`); hỗ trợ `--hold` và `--via cdp` | ⚙️ Tùy chọn (`--via cdp`) |
 | `key` | `agent-pilot key <key1> [key2...]` | Gửi phím đơn, tổ hợp phím tắt (`Ctrl+A`, `Ctrl+V`), hoặc chuỗi phím (`--delay`, `--repeat`) | ❌ Không |
-| `wait` | `agent-pilot wait [selector\|text\|ms]` | Chờ selector, đoạn text, trạng thái (`visible`, `attached`), hoặc sleep số mili-giây cố định | ❌ Không |
+| `wait` | `agent-pilot wait [selector\|text\|ms]` | Chờ selector/text (tăng tốc bằng `MutationObserver`), ổn định DOM (`--settle`, `--quiet-ms`, `--settle-timeout`), `--network-idle`, hoặc sleep cố định | ❌ Không |
 | `upload` | `agent-pilot upload <selector> <files...>` | Tải file từ máy lên ô input file qua CDP hoặc cơ chế fallback synthetic `DataTransfer` | ⚙️ Tùy chọn (`--via auto`) |
 | `dialog` | `agent-pilot dialog <accept\|dismiss>` | Tự động xử lý các hộp thoại JavaScript (`alert`, `confirm`, `prompt`) kèm nội dung phản hồi | ✅ Có |
 | `inspect` | `agent-pilot inspect <selector>` | Soi tọa độ khung bao (rect), CSS selector, XPath, text và thuộc tính CSS tính toán (`--styles`) | ❌ Không |
-| `snapshot` | `agent-pilot snapshot` | Trích xuất bản đồ tương tác siêu nhẹ (`@1`, `@2`...) tối ưu cho context window của LLM (hỗ trợ `-s` chụp ảnh SoM) | ❌ Không |
-| `screenshot` | `agent-pilot screenshot` | Chụp ảnh màn hình độ nét cao kèm chú thích (`-i`/`--annotate-interactive`, `--som-color`, `--highlight`, `--step`) | ✅ Có (tab ngầm) |
+| `snapshot` | `agent-pilot snapshot` | Trích xuất bản đồ tương tác siêu nhẹ (`@1`, `@2`...) hoặc delta giữ sticky `@ref` (`--diff`, `--reset-baseline`, `--diff-threshold`, `--settle`, `-s` SoM) | ❌ Không |
+| `screenshot` | `agent-pilot screenshot` | Chụp ảnh không viền độ nét cao kèm chú thích (`-i`/`--annotate-interactive`, `--som-color`, `--highlight`, `--step`, tùy chọn `--show-cursor`/`--cursor-target`) | ✅ Có (tab ngầm) |
 | `close` | `agent-pilot close [ids...\|--all]` | Đóng tab hiện tại, danh sách tab ID chỉ định hoặc toàn bộ tab trong nhóm `🤖 Agent Pilot` | ❌ Không |
 | `tabs` | `agent-pilot tabs` | Liệt kê danh sách tất cả các tab đang mở trong nhóm `🤖 Agent Pilot` (Alias: `list`, `ls`) | ❌ Không |
 
@@ -349,8 +349,13 @@ agent-pilot open "https://example.com" --active
 # Tải lại trang bỏ qua bộ nhớ đệm
 agent-pilot navigate reload --ignore-cache --tab 12345
 
-# Chụp cây DOM tương tác siêu nhẹ (@1, @2...)
-agent-pilot snapshot --tab 12345
+# Chụp baseline DOM tương tác siêu nhẹ (@1, @2...)
+agent-pilot snapshot --tab 12345 --settle
+
+# Chụp delta giữ nguyên sticky @ref & kết hợp settle + snapshot-diff (v1.7.0)
+agent-pilot snapshot --diff --settle --tab 12345
+agent-pilot click ".btn-search" --settle --quiet-ms 120 --snapshot-diff --tab 12345
+agent-pilot wait --settle --quiet-ms 150 --settle-timeout 2500 --tab 12345
 
 # Gõ văn bản vào ô tìm kiếm và nhấn Enter
 agent-pilot type "#search-box" "laptop gaming" --clear --enter

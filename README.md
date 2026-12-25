@@ -39,9 +39,9 @@
 
 It provides **effortless, token-efficient browser control**, empowering AI coding agents and QA engineers with a complete native **Web Testing, QA/QC, and Web Debugging** toolkit:
 
-- **Ultra-Low Token Footprint (>50% Savings, up to 96.9% MCP Schema Reduction)**: Compact interactive DOM snapshots (`@1`, `@2`), single-roundtrip Batch Execution, and default Pure-Go **MCP Code Mode** (`agent-pilot mcp`) minimize context token consumption across **Skills + CLI** and **MCP** modes.
-- **Annotated Screenshots & Visual QA**: Capture viewport, full-page, or element screenshots with automatic bounding-box highlights, custom QA title banners, and Set-of-Marks interactive badges (@1, @2) with zero DOM mutations.
-- **Workflow Video Recording**: Record smooth `.mp4` screencasts of automated browser runs and bug reproductions (including virtual neon cursor trajectories and click ripples).
+- **Ultra-Low Token Footprint (>50% Savings, up to 71.9% Multi-Turn Diff Savings, 96.9% MCP Schema Reduction)**: Sticky-ref DOM/AX snapshot diffs (`diff: true` / `snapshotDiff: true`), event-driven `MutationObserver` auto-settle (`settle: true`), single-roundtrip Batch Execution, and default Pure-Go **MCP Code Mode** (`agent-pilot mcp`) cut both token volume and latency across **Skills + CLI** and **MCP** modes.
+- **Borderless Annotated Screenshots & Visual QA**: Capture clean, borderless viewport, full-page, or element screenshots (lock border hidden automatically; virtual cursor opt-in via `--show-cursor` / `--cursor-target`) with automatic bounding-box highlights, custom QA title banners, and Set-of-Marks interactive badges (`@1`, `@2`) with zero DOM mutations.
+- **Borderless Workflow Video Recording**: Record smooth `.mp4` screencasts of automated browser runs and bug reproductions (lock border always hidden; virtual neon cursor opt-in via `showCursor: true`).
 - **Action Recorder, Replay & Playwright Export**: Record live user or AI interactions, replay test flows deterministically, and export directly to production-ready **Playwright** test code.
 - **Performance & Lighthouse Auditing**: Run native Lighthouse audits, measure Core Web Vitals (LCP, CLS, INP), and analyze performance traces.
 - **Memory Leak Detection (V8 Heap Diff)**: Capture and diff V8 Heap snapshots before/after user flows to pinpoint memory leaks and detached DOM nodes.

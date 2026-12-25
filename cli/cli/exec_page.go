@@ -742,36 +742,68 @@ func ExecWaitFor(selector, text, state string, timeoutMs int, tabID interface{})
 }
 
 func ExecWaitForWithOptions(selector, text, state string, timeoutMs, idleMs int, networkIdle bool, tabID interface{}) error {
+	return ExecWaitForFull(WaitArgs{
+		Selector:    selector,
+		Text:        text,
+		State:       state,
+		TimeoutMs:   timeoutMs,
+		IdleMs:      idleMs,
+		NetworkIdle: networkIdle,
+		TabID:       tabID,
+	})
+}
+
+func ExecWaitForFull(wa WaitArgs) error {
 	params := map[string]interface{}{}
-	if selector != "" {
-		params["selector"] = selector
+	if wa.Selector != "" {
+		params["selector"] = wa.Selector
 	}
-	if text != "" {
-		params["text"] = text
+	if wa.Text != "" {
+		params["text"] = wa.Text
 	}
-	if networkIdle && selector == "" && text == "" {
+	if wa.NetworkIdle && wa.Selector == "" && wa.Text == "" {
 		params["networkIdle"] = true
-		if idleMs > 0 {
-			params["idleMs"] = idleMs
+		if wa.IdleMs > 0 {
+			params["idleMs"] = wa.IdleMs
 		}
-		if timeoutMs > 0 {
-			params["timeoutMs"] = timeoutMs
+		if wa.TimeoutMs > 0 {
+			params["timeoutMs"] = wa.TimeoutMs
 		}
-	} else if state == "sleep" && selector == "" && text == "" {
-		if timeoutMs > 0 {
-			params["waitMs"] = timeoutMs
-			params["timeoutMs"] = timeoutMs
+	} else if wa.Settle && wa.Selector == "" && wa.Text == "" {
+		params["settle"] = true
+		if wa.QuietMs > 0 {
+			params["quietMs"] = wa.QuietMs
+		}
+		if wa.SettleTimeoutMs > 0 {
+			params["settleTimeoutMs"] = wa.SettleTimeoutMs
+			params["timeoutMs"] = wa.SettleTimeoutMs
+		} else if wa.TimeoutMs > 0 {
+			params["timeoutMs"] = wa.TimeoutMs
+		}
+	} else if wa.State == "sleep" && wa.Selector == "" && wa.Text == "" {
+		if wa.TimeoutMs > 0 {
+			params["waitMs"] = wa.TimeoutMs
+			params["timeoutMs"] = wa.TimeoutMs
 		}
 	} else {
-		if state != "" {
-			params["state"] = state
+		if wa.State != "" {
+			params["state"] = wa.State
 		}
-		if timeoutMs > 0 {
-			params["timeoutMs"] = timeoutMs
+		if wa.TimeoutMs > 0 {
+			params["timeoutMs"] = wa.TimeoutMs
+		}
+		if wa.Settle {
+			params["settle"] = true
+			if wa.QuietMs > 0 {
+				params["quietMs"] = wa.QuietMs
+			}
+			if wa.SettleTimeoutMs > 0 {
+				params["settleTimeoutMs"] = wa.SettleTimeoutMs
+			}
 		}
 	}
-	if tabID != nil {
-		params["tabId"] = tabID
+	if wa.TabID != nil {
+		params["tabId"] = wa.TabID
 	}
 	res, err := bridge.DispatchCommand("page.waitFor", params, config.DefaultBridgePort())
 	if err != nil {
@@ -792,14 +824,23 @@ func ExecWaitForWithOptions(selector, text, state string, timeoutMs, idleMs int,
 		case st == "network-idle":
 			fmt.Printf("✅ Wait successful (network-idle, %vms)\n", waited)
 			return nil
+		case st == "settled":
+			settled, _ := resMap["settled"].(bool)
+			muts := normalizeJSONNumbersForDisplay(resMap["mutationsObserved"])
+			if settled {
+				fmt.Printf("✅ Wait successful (settled, %vms, %v mutations)\n", waited, muts)
+			} else {
+				fmt.Printf("✅ Wait capped (settle timeout, %vms, %v mutations)\n", waited, muts)
+			}
+			return nil
 		case st == "slept":
 			fmt.Printf("✅ Wait successful (slept %vms)\n", waited)
 			return nil
-		case text != "":
-			fmt.Printf("✅ Wait successful (text %q, %vms)\n", text, waited)
+		case wa.Text != "":
+			fmt.Printf("✅ Wait successful (text %q, %vms)\n", wa.Text, waited)
 			return nil
-		case selector != "":
-			fmt.Printf("✅ Wait successful (selector %q, %vms)\n", selector, waited)
+		case wa.Selector != "":
+			fmt.Printf("✅ Wait successful (selector %q, %vms)\n", wa.Selector, waited)
 			return nil
 		}
 	}

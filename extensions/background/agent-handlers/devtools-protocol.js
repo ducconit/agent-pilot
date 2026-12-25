@@ -1,7 +1,24 @@
 /** Raw CDP relay for the embedded Puppeteer/Lighthouse host; no debugging port. */
 import { ensureCdpAttached, sendCdpCommand } from "../cdp-connection.js";
 import { collectCssStyles } from "../cdp-css.js";
-import { NO_TARGET_TAB_ERROR } from "../constants.js";
+import { NO_TARGET_TAB_ERROR, tabLockStates } from "../constants.js";
+
+function clearRecordingOverlay(tabId) {
+  const numericTabId = Number(tabId);
+  if (!numericTabId) return;
+  const state = tabLockStates.get(numericTabId);
+  if (!state?.recordingOverlay) return;
+  state.recordingOverlay = null;
+  try {
+    if (typeof chrome !== "undefined" && typeof chrome.tabs?.sendMessage === "function") {
+      chrome.tabs.sendMessage(
+        numericTabId,
+        { action: "set_capture_overlay", scope: "screencast", active: false },
+        () => { void chrome.runtime?.lastError; }
+      );
+    }
+  } catch (_) {}
+}
 
 const relays = new Map();
 const styleHeaders = new Map();
@@ -20,6 +37,7 @@ function listen() {
     if (relay) relay.broadcastFn({ type: "DEVTOOLS_PROTOCOL_EVENT", tabId: source.tabId, source, method, params });
   });
   chrome.debugger.onDetach.addListener(source => {
+    clearRecordingOverlay(source.tabId);
     const relay = relays.get(source.tabId);
     if (relay) relay.broadcastFn({ type: "DEVTOOLS_PROTOCOL_CLOSED", tabId: source.tabId });
     relays.delete(source.tabId);
@@ -67,6 +85,7 @@ export const devtoolsProtocolHandlers = {
   },
   "devtools.protocol.close": async (client, params, respond) => {
     const tabId = Number(params.tabId);
+    clearRecordingOverlay(tabId);
     relays.delete(tabId);
     // Lighthouse disables domains on cleanup. Restore native telemetry.
     await Promise.all(["Runtime", "Network", "Page", "DOM", "Performance"].map(domain => sendCdpCommand(tabId, `${domain}.enable`, {}).catch(() => {})));

@@ -55,7 +55,7 @@ ls ~/.agents/skills/agent-pilot/SKILL.md
 
 ## 2. OS-Specific All-in-One Bundle Installation (Recommended)
 
-Each release provides 3 OS-specific bundles (`agent-pilot-v1.6.0-linux.zip`, `agent-pilot-v1.6.0-macos.zip`, `agent-pilot-v1.6.0-windows.zip`) containing:
+Each release provides 3 OS-specific bundles (`agent-pilot-v1.7.0-linux.zip`, `agent-pilot-v1.7.0-macos.zip`, `agent-pilot-v1.7.0-windows.zip`) containing:
 - `extensions/` — Chrome/Brave/Edge Manifest V3 unpacked extension
 - `skills/agent-pilot/scripts/agent-pilot` (`agent-pilot.exe` on Windows) — Pre-compiled standalone CLI & MCP server for that OS
 - `install.sh` / `install.ps1` — 1-step automated installer
@@ -65,18 +65,18 @@ Each release provides 3 OS-specific bundles (`agent-pilot-v1.6.0-linux.zip`, `ag
 ### Step 1: Run the 1-Step Installer (CLI + Background Service + Skill)
 - **Ubuntu / Linux**:
   ```bash
-  unzip agent-pilot-v1.6.0-linux.zip -d /tmp/agent-pilot
-  cd /tmp/agent-pilot/agent-pilot-v1.6.0-linux && ./install.sh
+  unzip agent-pilot-v1.7.0-linux.zip -d /tmp/agent-pilot
+  cd /tmp/agent-pilot/agent-pilot-v1.7.0-linux && ./install.sh
   ```
 - **macOS (Apple Silicon)**:
   ```bash
-  unzip agent-pilot-v1.6.0-macos.zip -d /tmp/agent-pilot
-  cd /tmp/agent-pilot/agent-pilot-v1.6.0-macos && ./install.sh
+  unzip agent-pilot-v1.7.0-macos.zip -d /tmp/agent-pilot
+  cd /tmp/agent-pilot/agent-pilot-v1.7.0-macos && ./install.sh
   ```
 - **Windows (PowerShell)**:
   ```powershell
-  Expand-Archive .\agent-pilot-v1.6.0-windows.zip -DestinationPath "$env:TEMP\agent-pilot"
-  cd "$env:TEMP\agent-pilot\agent-pilot-v1.6.0-windows"
+  Expand-Archive .\agent-pilot-v1.7.0-windows.zip -DestinationPath "$env:TEMP\agent-pilot"
+  cd "$env:TEMP\agent-pilot\agent-pilot-v1.7.0-windows"
   powershell -ExecutionPolicy Bypass -File .\install.ps1
   ```
 

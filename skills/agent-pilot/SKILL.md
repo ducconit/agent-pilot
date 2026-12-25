@@ -54,10 +54,11 @@ agent-pilot batch - --format json <<'EOF'
 ]}
 EOF
 
-# 4. Observe & wait (avoid blind sleeps)
-agent-pilot snapshot --tab 123                                  # add --screenshot (-s) for SoM image
-agent-pilot wait --network-idle --idle-ms 500 --tab 123         # or: wait "#sel" / wait --text "OK"
-agent-pilot click "@1" --include-snapshot --tab 123             # add --dblclick or --via cdp
+# 4. Observe & wait (avoid blind sleeps — prefer settle + diff!)
+agent-pilot snapshot --tab 123                                  # full baseline; add --screenshot (-s) for SoM image
+agent-pilot snapshot --diff --settle --tab 123                  # compact +added/-removed/~changed delta (sticky @refs)
+agent-pilot wait --settle --quiet-ms 150 --tab 123              # event-driven DOM quiet window (or --network-idle)
+agent-pilot click "@1" --settle --snapshot-diff --tab 123       # click + settle + delta in 1 round-trip
 agent-pilot type "#email" "a@b.com" --clear --enter --tab 123
 agent-pilot key Ctrl+a Backspace 1 2 3 Enter --selector "#otp" --tab 123
 
@@ -82,8 +83,9 @@ agent-pilot screenshot -i --som-color amber --tab 123           # Set-of-Marks @
 
 ## Screenshot annotations (`OffscreenCanvas`, zero DOM mutation)
 
+Viewport lock border is always hidden in screenshots and screencasts; virtual cursor is hidden by default (`--show-cursor` / `showCursor: true` opts in, and `--cursor-target <target>` / `cursorTarget` aims the pointer for click guides).
 Banner: `--step "1/5"`, `--title` / `-c`, `--description` / `--desc`, `--caption-pos bottom|top`.
-Overlays (`<target>` = `@ref`, CSS selector, or `x,y[,w,h]`): `--highlight`, `--box "<t>|color|dashed:label"`, `--circle`, `--arrow "<from->to|t>|color:label"`, `--callout "<t>:text|color|top|bottom|left|right"`, `--badge "<n>:<t>:label|color"`, `--icon "<check|error|warn|info|click>:<t>"`, `--redact "<t>"`, `--spotlight`, `-i`/`--annotate-interactive` + `--som-color amber|cyan|green|red|purple`.
+Overlays (`<target>` = `@ref`, CSS selector, or `x,y[,w,h]`): `--highlight`, `--box "<t>|color|dashed:label"`, `--circle`, `--arrow "<from->to|t>|color:label"`, `--callout "<t>:text|color|top|bottom|left|right"`, `--badge "<n>:<t>:label|color"`, `--icon "<check|error|warn|info|click>:<t>"`, `--redact "<t>"`, `--spotlight`, `--show-cursor`, `--cursor-target "<t>"`, `-i`/`--annotate-interactive` + `--som-color amber|cyan|green|red|purple`.
 
 ## Capability notes
 

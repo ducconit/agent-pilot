@@ -3,7 +3,7 @@
  * Moved verbatim from bridge-client.js; behaviour must stay identical.
  */
 
-import { attachedTabs, agentControlledTabs, NO_TARGET_TAB_ERROR, logDebug } from "../constants.js";
+import { attachedTabs, agentControlledTabs, getTabLockState, NO_TARGET_TAB_ERROR, logDebug } from "../constants.js";
 import { handleJavaScriptDialog, getActiveDialog, attachDebugger } from "../cdp-manager.js";
 import { safelyRemoveTab } from "../tab-manager.js";
 
@@ -89,5 +89,28 @@ export const pageSessionHandlers = {
       isAgentBusy: Boolean(pingRes?.isAgentBusy),
       isAgentTab: Boolean(pingRes?.isAgentTab)
     });
+  },
+
+  "page.setCaptureOverlay": async (client, params, respond) => {
+    const tabId = await client.getTargetTabId(params.tabId, params.agentId);
+    if (!tabId) return respond(null, new Error(NO_TARGET_TAB_ERROR));
+    const scope = String(params.scope || "capture");
+    const active = Boolean(params.active);
+    const overlay = {
+      hideBorder: params.hideBorder !== false,
+      hideCursor: Boolean(params.hideCursor),
+      hideCursorCoords: Boolean(params.hideCursorCoords),
+      forceShowCursor: Boolean(params.forceShowCursor)
+    };
+    if (scope === "screencast") {
+      getTabLockState(tabId).recordingOverlay = active ? overlay : null;
+    }
+    await client.sendTabMessageWithRetry(tabId, {
+      action: "set_capture_overlay",
+      scope,
+      active,
+      ...overlay
+    }).catch(() => null);
+    respond({ success: true, tabId, scope, active });
   }
 };

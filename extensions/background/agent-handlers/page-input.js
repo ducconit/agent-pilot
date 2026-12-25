@@ -234,20 +234,25 @@ export async function evaluateInTab(tabId, script, broadcastFn = null, evalArgsO
 }
 
 /**
- * Executes optional inline wait (and optional post-action `includeSnapshot`) on a target tab:
+ * Executes optional inline wait (and optional post-action `includeSnapshot` / `snapshotDiff`) on a target tab:
  * 1. If params.waitForSelector or params.waitForText is non-empty, sends a `wait_for`
  *    command to the content script on `tabId` (throwing if the wait times out).
- * 2. If a positive sleep duration is specified via `waitMs`, `sleepMs`, `sleep`, or
+ * 2. If params.settle is enabled, sends `wait_for_settle` (MutationObserver quiet window).
+ * 3. If a positive sleep duration is specified via `waitMs`, `sleepMs`, `sleep`, or
  *    numeric `wait`, sleeps for that many milliseconds.
- * 3. If params.includeSnapshot is true, captures an interactive snapshot after waiting.
- * Returns metadata `{ waitedMs, waitForResult, snapshot }` when any wait or snapshot was executed, or `null` otherwise.
+ * 4. If params.includeSnapshot or params.snapshotDiff is true, captures an interactive snapshot (or delta) after waiting.
+ * Returns metadata `{ waitedMs, waitForResult, settleResult, snapshot }` when any wait or snapshot was executed, or `null` otherwise.
  */
 export async function runInlineWait(client, tabId, params = {}) {
   if (!params || typeof params !== "object") return null;
 
   const waitForSelector = typeof params.waitForSelector === "string" ? params.waitForSelector.trim() : "";
   const waitForText = typeof params.waitForText === "string" ? params.waitForText.trim() : "";
-  const includeSnapshot = Boolean(params.includeSnapshot);
+  const wantsSettle = Boolean(params.settle) || (typeof params.settle === "number" && params.settle > 0);
+  const quietMs = params.quietMs ?? params.settleMs ?? ((typeof params.settle === "number" && params.settle > 0) ? params.settle : undefined);
+  const settleTimeoutMs = params.settleTimeoutMs;
+  const wantsSnapshotDiff = Boolean(params.snapshotDiff || params.diffSnapshot);
+  const includeSnapshot = Boolean(params.includeSnapshot || wantsSnapshotDiff);
   let sleepMs = 0;
   try {
     sleepMs = getPositiveNumber(params.waitMs, params.sleepMs, params.sleep, params.wait) || 0;
@@ -255,13 +260,14 @@ export async function runInlineWait(client, tabId, params = {}) {
     sleepMs = 0;
   }
 
-  if (!waitForSelector && !waitForText && sleepMs <= 0 && !includeSnapshot) {
+  if (!waitForSelector && !waitForText && !wantsSettle && sleepMs <= 0 && !includeSnapshot) {
     return null;
   }
 
   const startTime = Date.now();
   let waitForResult = undefined;
-  const hasWait = Boolean(waitForSelector || waitForText || sleepMs > 0);
+  let settleResult = undefined;
+  const hasWait = Boolean(waitForSelector || waitForText || wantsSettle || sleepMs > 0);
 
   if ((waitForSelector || waitForText) && client && typeof client.sendTabMessageWithRetry === "function") {
     let timeoutMs = DEFAULTS.WAIT_FOR_TIMEOUT_MS;
@@ -281,6 +287,13 @@ export async function runInlineWait(client, tabId, params = {}) {
     }
   }
 
+  if (wantsSettle && client && typeof client.sendTabMessageWithRetry === "function") {
+    const settleMsg = { action: "wait_for_settle" };
+    if (quietMs !== undefined && quietMs !== null) settleMsg.quietMs = quietMs;
+    if (settleTimeoutMs !== undefined && settleTimeoutMs !== null) settleMsg.timeoutMs = settleTimeoutMs;
+    settleResult = await client.sendTabMessageWithRetry(tabId, settleMsg);
+  }
+
   if (sleepMs > 0) {
     await new Promise((r) => setTimeout(r, sleepMs));
   }
@@ -289,11 +302,25 @@ export async function runInlineWait(client, tabId, params = {}) {
   let snapshot = undefined;
   if (includeSnapshot && client && typeof client.sendTabMessageWithRetry === "function") {
     try {
-      const snapRes = await client.sendTabMessageWithRetry(tabId, {
+      const wantsDiff = Boolean(wantsSnapshotDiff || params.diff);
+      const explicitMax = params.snapshotMaxElements ?? params.maxElements;
+      const snapMsg = {
         action: "get_snapshot",
-        maxElements: params.snapshotMaxElements || params.maxElements || LIMITS.SNAPSHOT_MAX_ELEMENTS_DEFAULT,
-        format: params.snapshotFormat || "text"
-      });
+        format: params.snapshotFormat || "text",
+        diff: wantsDiff,
+        resetBaseline: Boolean(params.resetBaseline)
+      };
+      if (explicitMax !== undefined && explicitMax !== null && explicitMax !== "") {
+        snapMsg.maxElements = explicitMax;
+      } else if (!wantsDiff) {
+        snapMsg.maxElements = LIMITS.SNAPSHOT_MAX_ELEMENTS_DEFAULT;
+      }
+      if (params.diffThreshold !== undefined && params.diffThreshold !== null) {
+        snapMsg.diffThreshold = params.diffThreshold;
+      }
+      if (params.agentId) snapMsg.agentId = params.agentId;
+      if (params.baselineScope) snapMsg.baselineScope = params.baselineScope;
+      const snapRes = await client.sendTabMessageWithRetry(tabId, snapMsg);
       snapshot = snapRes?.result !== undefined ? snapRes.result : snapRes;
     } catch (err) {
       logDebug("runInlineWait includeSnapshot error", err);
@@ -303,6 +330,7 @@ export async function runInlineWait(client, tabId, params = {}) {
   return {
     ...(waitedMs !== undefined ? { waitedMs } : {}),
     ...(waitForResult ? { waitForResult } : {}),
+    ...(settleResult ? { settleResult } : {}),
     ...(snapshot !== undefined ? { snapshot } : {})
   };
 }
@@ -314,6 +342,7 @@ export function mergeWaitMeta(res, waitMeta) {
       ...res,
       ...(waitMeta.waitedMs !== undefined ? { waitedMs: (Number(res.waitedMs) || 0) + waitMeta.waitedMs } : {}),
       ...(waitMeta.waitForResult ? { waitForResult: waitMeta.waitForResult } : {}),
+      ...(waitMeta.settleResult ? { settleResult: waitMeta.settleResult } : {}),
       ...(waitMeta.snapshot !== undefined ? { snapshot: waitMeta.snapshot } : {})
     };
   }
@@ -610,6 +639,20 @@ export const pageInputHandlers = {
         .catch(err => respond(null, err));
       return;
     }
+    const wantsSettle = Boolean(params.settle) || (typeof params.settle === "number" && params.settle > 0);
+    const quietMs = params.quietMs ?? params.settleMs ?? ((typeof params.settle === "number" && params.settle > 0) ? params.settle : undefined);
+    const settleTimeoutMs = params.settleTimeoutMs;
+    if (wantsSettle && !params.selector && !params.text) {
+      const settleMsg = {
+        action: "wait_for_settle",
+        timeoutMs: settleTimeoutMs !== undefined && settleTimeoutMs !== null ? settleTimeoutMs : (params.timeoutMs || params.timeout)
+      };
+      if (quietMs !== undefined && quietMs !== null) settleMsg.quietMs = quietMs;
+      client.sendTabMessageWithRetry(tabId, settleMsg)
+        .then(res => respond(res || { success: true }))
+        .catch(err => respond(null, err));
+      return;
+    }
     let sleepMs = 0;
     try {
       sleepMs = getPositiveNumber(params.waitMs, params.sleepMs, params.sleep, params.ms, params.duration, params.wait) || 0;
@@ -622,6 +665,9 @@ export const pageInputHandlers = {
       text: params.text,
       state: params.state || "visible",
       timeoutMs,
+      ...(wantsSettle ? { settle: params.settle } : {}),
+      ...(quietMs !== undefined && quietMs !== null ? { quietMs } : {}),
+      ...(settleTimeoutMs !== undefined && settleTimeoutMs !== null ? { settleTimeoutMs } : {}),
       ...(sleepMs > 0 ? { waitMs: sleepMs } : {})
     })
       .then(res => respond(res || { success: true }))

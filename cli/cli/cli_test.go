@@ -406,6 +406,8 @@ func TestOpenWithTabFlagCloseMultipleAndTabsAliases(t *testing.T) {
 		"--icon", "click:@3",
 		"--redact", "#token",
 		"--spotlight",
+		"--show-cursor",
+		"--cursor-target", "@3",
 		"--tab", "1734693237",
 	)
 	if err != nil {
@@ -417,7 +419,7 @@ func TestOpenWithTabFlagCloseMultipleAndTabsAliases(t *testing.T) {
 	shotParams, _ := received[0]["params"].(map[string]interface{})
 	badgesSlice, _ := shotParams["badges"].([]interface{})
 	iconsSlice, _ := shotParams["icons"].([]interface{})
-	if len(badgesSlice) != 2 || len(iconsSlice) != 2 || shotParams["spotlight"] != true {
+	if len(badgesSlice) != 2 || len(iconsSlice) != 2 || shotParams["spotlight"] != true || shotParams["showCursor"] != true || shotParams["cursorTarget"] != "@3" {
 		t.Fatalf("unexpected screenshot annotation params: %#v", shotParams)
 	}
 }

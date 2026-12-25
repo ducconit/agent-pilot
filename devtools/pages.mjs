@@ -35,25 +35,258 @@ export async function element(tab, selector) {
   if (!handle) throw new Error(`Element not found or snapshot reference expired: ${selector}`);
   return handle;
 }
-export async function accessibilitySnapshot(tab, params) {
+const MAX_DEVTOOLS_BASELINE_SCOPES = 16;
+const AX_SEMANTIC_FIELDS = ["role", "name", "value", "description"];
+
+function setDevtoolsBaseline(tab, scopeKey, baseline) {
+  if (!(tab.snapshotBaselines instanceof Map)) tab.snapshotBaselines = new Map();
+  if (tab.snapshotBaselines.has(scopeKey)) {
+    tab.snapshotBaselines.delete(scopeKey);
+  }
+  tab.snapshotBaselines.set(scopeKey, baseline);
+  while (tab.snapshotBaselines.size > MAX_DEVTOOLS_BASELINE_SCOPES) {
+    const oldest = tab.snapshotBaselines.keys().next().value;
+    if (oldest === undefined) break;
+    tab.snapshotBaselines.delete(oldest);
+  }
+}
+
+function getCurrentTabUrl(tab) {
+  if (typeof tab?.page?.url === "function") {
+    try { return tab.page.url() || ""; } catch (_) {}
+  }
+  return "";
+}
+
+export async function accessibilitySnapshot(tab, params = {}) {
   const { nodes } = await tab.client.send("Accessibility.getFullAXTree");
-  tab.refs.clear();
+  const wantsDiff = Boolean(params.diff || params.snapshotDiff || params.diffSnapshot);
+  const scopeKey = String(params.baselineScope || params.agentId || "__default__").trim() || "__default__";
+  const currentUrl = getCurrentTabUrl(tab);
+  if (!(tab.backendNodeToRef instanceof Map)) tab.backendNodeToRef = new Map();
+  if (!(tab.snapshotBaselines instanceof Map)) tab.snapshotBaselines = new Map();
+  if (typeof tab.nextRefId !== "number" || tab.nextRefId < 1) tab.nextRefId = 1;
+  if (typeof tab.snapshotSeq !== "number") tab.snapshotSeq = 0;
+
+  const prev = tab.snapshotBaselines.get(scopeKey) || null;
+  const visibleNodes = nodes.filter(n => params.verbose || !n.ignored);
+  const rawMax = params.maxElements;
+  const hasExplicitMax = rawMax !== undefined && rawMax !== null && rawMax !== "" && Number(rawMax) > 0;
+  const fallbackDefaultMax = Number(params.defaultMaxElements) || 1000;
+  const effectiveMax = hasExplicitMax
+    ? rawMax
+    : (wantsDiff && prev && prev.maxElements ? prev.maxElements : fallbackDefaultMax);
+  const limit = Math.min(10000, Math.max(1, Number(effectiveMax) || fallbackDefaultMax));
+  const maxElementsChanged = Boolean(
+    wantsDiff &&
+    prev &&
+    hasExplicitMax &&
+    prev.maxElements &&
+    prev.maxElements !== limit &&
+    (prev.truncated || limit < visibleNodes.length)
+  );
+  const useDenseReset = Boolean(params.resetBaseline) || (!wantsDiff && tab.snapshotBaselines.size <= 1) || (prev && prev.url !== currentUrl);
+
+  if (useDenseReset) {
+    tab.refs.clear();
+    tab.backendNodeToRef.clear();
+    tab.nextRefId = 1;
+  }
+
+  const nextRefs = new Map();
   const result = [];
-  const limit = Math.min(10000, Math.max(1, params.maxElements || 1000));
-  for (const node of nodes) {
-    if (node.ignored && !params.verbose) continue;
-    const ref = node.backendDOMNodeId ? `@${tab.refs.size + 1}` : undefined;
-    if (ref) tab.refs.set(ref, node.backendDOMNodeId);
-    result.push({ ref, nodeId: node.nodeId, parentId: node.parentId, childIds: node.childIds, role: node.role?.value, name: node.name?.value, value: node.value?.value, description: node.description?.value, properties: node.properties, backendNodeId: node.backendDOMNodeId });
+  const itemsByRef = new Map();
+  for (const node of visibleNodes) {
+    let ref;
+    if (node.backendDOMNodeId !== undefined && node.backendDOMNodeId !== null) {
+      if (!useDenseReset && tab.backendNodeToRef.has(node.backendDOMNodeId)) {
+        ref = tab.backendNodeToRef.get(node.backendDOMNodeId);
+      } else {
+        ref = `@${tab.nextRefId++}`;
+        tab.backendNodeToRef.set(node.backendDOMNodeId, ref);
+      }
+      nextRefs.set(ref, node.backendDOMNodeId);
+    }
+    const item = {
+      ref,
+      nodeId: node.nodeId,
+      parentId: node.parentId,
+      childIds: node.childIds,
+      role: node.role?.value,
+      name: node.name?.value,
+      value: node.value?.value,
+      description: node.description?.value,
+      properties: node.properties,
+      backendNodeId: node.backendDOMNodeId
+    };
+    result.push(item);
+    if (ref) itemsByRef.set(ref, item);
     if (result.length >= limit) break;
   }
-  return { tabId: tab.tabId, nodes: result, truncated: result.length < nodes.filter(n => params.verbose || !n.ignored).length };
+
+  // Keep refs map synchronized with live nodes from the latest scan while keeping sticky ref IDs intact.
+  for (const [ref, backendId] of nextRefs.entries()) {
+    tab.refs.set(ref, backendId);
+  }
+  const truncated = result.length < visibleNodes.length;
+  const snapshotId = ++tab.snapshotSeq;
+  setDevtoolsBaseline(tab, scopeKey, {
+    snapshotId,
+    url: currentUrl,
+    maxElements: limit,
+    truncated,
+    totalNodes: itemsByRef.size,
+    itemsByRef
+  });
+
+  if (!wantsDiff) {
+    return { tabId: tab.tabId, nodes: result, truncated };
+  }
+
+  if (!prev || params.resetBaseline || prev.url !== currentUrl || maxElementsChanged) {
+    const fallbackReason = !prev
+      ? "no_baseline"
+      : (params.resetBaseline ? "reset" : (prev.url !== currentUrl ? "url_changed" : "max_elements_changed"));
+    return {
+      tabId: tab.tabId,
+      mode: "full",
+      snapshotId,
+      fallbackReason,
+      nodes: result,
+      truncated
+    };
+  }
+
+  const added = [];
+  const removed = [];
+  const changed = [];
+  let unchangedCount = 0;
+
+  for (const [ref, it] of itemsByRef.entries()) {
+    const prevIt = prev.itemsByRef.get(ref);
+    if (!prevIt) {
+      added.push(it);
+      continue;
+    }
+    const changes = {};
+    let hasFieldChange = false;
+    for (const field of AX_SEMANTIC_FIELDS) {
+      if (prevIt[field] !== it[field]) {
+        changes[field] = { before: prevIt[field], after: it[field] };
+        hasFieldChange = true;
+      }
+    }
+    if (hasFieldChange) {
+      changed.push({ ...it, changes });
+    } else {
+      unchangedCount++;
+    }
+  }
+
+  for (const [ref, prevIt] of prev.itemsByRef.entries()) {
+    if (!itemsByRef.has(ref)) {
+      removed.push(prevIt);
+    }
+  }
+
+  const parsedThreshold = Number(params.diffThreshold);
+  const threshold = Number.isFinite(parsedThreshold) && parsedThreshold > 0
+    ? Math.min(Math.max(parsedThreshold, 0.1), 1.0)
+    : 0.6;
+  const denom = Math.max(prev.totalNodes, itemsByRef.size, 1);
+  const changeRatio = (added.length + removed.length + changed.length) / denom;
+
+  const deltaCount = added.length + removed.length + changed.length;
+  const shouldFallbackFull = prev.totalNodes > 0 && denom > 5 && threshold < 1.0 && (
+    changeRatio > threshold ||
+    (removed.length > itemsByRef.size && deltaCount > itemsByRef.size)
+  );
+  if (shouldFallbackFull) {
+    return {
+      tabId: tab.tabId,
+      mode: "full",
+      snapshotId,
+      fallbackReason: "threshold_exceeded",
+      changeRatio: Number(changeRatio.toFixed(2)),
+      nodes: result,
+      truncated
+    };
+  }
+
+  return {
+    tabId: tab.tabId,
+    mode: "delta",
+    snapshotId,
+    baseSnapshotId: prev.snapshotId,
+    hasChanges: added.length > 0 || removed.length > 0 || changed.length > 0,
+    totalNodes: itemsByRef.size,
+    unchangedCount,
+    added,
+    removed,
+    changed,
+    truncated
+  };
 }
-export async function inlineWait(tab, params) {
+
+export async function waitForSettleInPage(tab, params = {}) {
+  const quietCandidate = (typeof params.settle === "number" && params.settle > 0) ? params.settle : undefined;
+  const rawQuiet = Number(params.quietMs ?? params.settleMs ?? quietCandidate ?? 150);
+  const quietMs = Number.isFinite(rawQuiet) && rawQuiet > 0 ? Math.min(Math.max(Math.round(rawQuiet), 20), 5000) : 150;
+  const rawTimeout = Number(params.settleTimeoutMs ?? params.timeoutMs ?? params.timeout ?? 2500);
+  const timeoutMs = Number.isFinite(rawTimeout) && rawTimeout > 0 ? Math.min(Math.max(Math.round(rawTimeout), 100), 60000) : 2500;
+  const payload = JSON.stringify({ quietMs, timeoutMs });
+  return evaluateInTab(tab, `((opts) => new Promise((resolve) => {
+    const startTime = Date.now();
+    const root = document.documentElement || document.body;
+    if (typeof MutationObserver !== "function" || !root) {
+      setTimeout(() => resolve({ success: true, state: "settled", settled: true, timedOut: false, waitedMs: Date.now() - startTime, quietMs: opts.quietMs, mutationsObserved: 0 }), Math.min(opts.quietMs, opts.timeoutMs));
+      return;
+    }
+    let finished = false;
+    let quietTimer = null;
+    let maxTimer = null;
+    let observer = null;
+    let mutationsObserved = 0;
+    const finish = (settled) => {
+      if (finished) return;
+      finished = true;
+      if (quietTimer !== null) clearTimeout(quietTimer);
+      if (maxTimer !== null) clearTimeout(maxTimer);
+      if (observer) { try { observer.disconnect(); } catch (_) {} observer = null; }
+      resolve({ success: true, state: "settled", settled: Boolean(settled), timedOut: !settled, waitedMs: Date.now() - startTime, quietMs: opts.quietMs, mutationsObserved });
+    };
+    const scheduleQuiet = () => {
+      if (finished) return;
+      if (quietTimer !== null) clearTimeout(quietTimer);
+      const remaining = opts.timeoutMs - (Date.now() - startTime);
+      if (remaining <= 0) { finish(false); return; }
+      if (remaining < opts.quietMs) { quietTimer = null; return; }
+      quietTimer = setTimeout(() => finish(true), opts.quietMs);
+    };
+    observer = new MutationObserver((records) => {
+      if (finished) return;
+      if (records && records.length > 0) {
+        mutationsObserved += records.length;
+        scheduleQuiet();
+      }
+    });
+    observer.observe(root, { childList: true, subtree: true, attributes: true, characterData: true });
+    maxTimer = setTimeout(() => finish(false), opts.timeoutMs);
+    scheduleQuiet();
+  }))(${payload})`);
+}
+
+export async function inlineWait(tab, params = {}) {
   if (params.waitForSelector) { const handle = await tab.page.waitForSelector(params.waitForSelector, { timeout: params.timeoutMs || 10000 }); await handle?.dispose(); }
   if (params.waitForText) await tab.page.waitForFunction(text => document.body?.innerText.includes(text), { timeout: params.timeoutMs || 10000 }, params.waitForText);
+  let settleResult;
+  const wantsSettle = Boolean(params.settle) || (typeof params.settle === "number" && params.settle > 0);
+  if (wantsSettle) {
+    settleResult = await waitForSettleInPage(tab, params);
+  }
   const ms = Number(params.waitMs ?? params.sleepMs ?? params.ms) || 0;
   if (ms > 0) await new Promise(resolve => setTimeout(resolve, Math.min(ms, 120000)));
+  return settleResult ? { settleResult } : null;
 }
 
 async function evaluateInTab(tab, expression) {
@@ -117,18 +350,41 @@ export async function pageCommand(tab, method, p) {
     case "developerTools.execute": return { toolName: p.toolName, result: await executePageDeveloperTool(tab, p) };
     case "tabs.update":
       tab.refs.clear();
+      if (tab.backendNodeToRef instanceof Map) tab.backendNodeToRef.clear();
+      if (tab.snapshotBaselines instanceof Map) tab.snapshotBaselines.clear();
+      tab.nextRefId = 1;
       if (p.username !== undefined) await page.authenticate({ username: String(p.username), password: String(p.password || "") });
       if (p.url) await page.goto(normalizeUrl(p.url), { waitUntil: "load", timeout: p.timeoutMs || 30000 });
       if (p.active) await page.bringToFront();
       return { tabId: tab.tabId, id: tab.tabId, url: page.url() };
     case "tabs.remove": await page.close(); return { success: true, closedTabId: tab.tabId };
-    case "page.snapshot": return accessibilitySnapshot(tab, { ...p, maxElements: p.maxElements || 80 });
+    case "page.snapshot":
+      await inlineWait(tab, p);
+      return accessibilitySnapshot(tab, { ...p, defaultMaxElements: 80 });
     case "page.click": {
-      if (p.selector) { const handle = await element(tab, p.selector); try { await handle.click({ clickCount: p.dblClick ? 2 : 1 }); } finally { await handle.dispose(); } }
-      else await page.mouse.click(Number(p.x), Number(p.y));
+      if (p.selector) {
+        const handle = await element(tab, p.selector);
+        try {
+          const box = await handle.boundingBox().catch(() => null);
+          if (box) tab.lastCursor = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+          await handle.click({ clickCount: p.dblClick ? 2 : 1 });
+        } finally { await handle.dispose(); }
+      } else {
+        const x = Number(p.x), y = Number(p.y);
+        if (Number.isFinite(x) && Number.isFinite(y)) tab.lastCursor = { x, y };
+        await page.mouse.click(x, y);
+      }
       break;
     }
-    case "page.hover": { const handle = await element(tab, p.selector); try { await handle.hover(); } finally { await handle.dispose(); } break; }
+    case "page.hover": {
+      const handle = await element(tab, p.selector);
+      try {
+        const box = await handle.boundingBox().catch(() => null);
+        if (box) tab.lastCursor = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+        await handle.hover();
+      } finally { await handle.dispose(); }
+      break;
+    }
     case "page.type": {
       if (p.selector) { const handle = await element(tab, p.selector); try { await handle.focus(); } finally { await handle.dispose(); } }
       if (p.clear) { await page.keyboard.down("Control"); await page.keyboard.press("a"); await page.keyboard.up("Control"); await page.keyboard.press("Backspace"); }
@@ -169,14 +425,20 @@ export async function pageCommand(tab, method, p) {
         finally { await handle.dispose(); }
       }
       await page.mouse.move(from.x, from.y); await page.mouse.down();
-      try { await page.mouse.move(to.x, to.y, { steps: Math.min(120, Math.max(2, p.steps || 12)) }); }
+      try { await page.mouse.move(to.x, to.y, { steps: Math.min(120, Math.max(2, p.steps || 12)) }); tab.lastCursor = { x: to.x, y: to.y }; }
       finally { await page.mouse.up(); }
       break;
     }
-    case "page.waitFor":
+    case "page.waitFor": {
+      const wantsSettle = Boolean(p.settle) || (typeof p.settle === "number" && p.settle > 0);
       if (p.selector) await page.waitForSelector(p.selector, { visible: p.state !== "attached" && p.state !== "hidden", hidden: p.state === "hidden", timeout: p.timeoutMs || 10000 });
       else if (p.text) await page.waitForFunction((text, hidden) => !!document.body?.innerText.includes(text) !== hidden, { timeout: p.timeoutMs || 10000 }, p.text, p.state === "hidden");
+      if (wantsSettle) {
+        const settleRes = await waitForSettleInPage(tab, p);
+        return { ...settleRes, tabId: tab.tabId };
+      }
       break;
+    }
     case "page.handleDialog":
       if (!tab.dialog) throw new Error("No pending dialog");
       if (p.accept === false || p.action === "dismiss") await tab.dialog.dismiss(); else await tab.dialog.accept(p.promptText);
@@ -197,12 +459,59 @@ export async function pageCommand(tab, method, p) {
         type: fmt.type,
         ...(fmt.quality !== undefined ? { quality: fmt.quality } : {})
       };
+      const cursorTarget = p.cursorTarget || p.cursorSelector || "";
+      const showCursor = Boolean(p.showCursor || cursorTarget);
+      let cursorPoint = null;
+      if (showCursor) {
+        const resolveDocPoint = async (spec) => {
+          if (!spec) return null;
+          if (typeof spec === "object" && Number.isFinite(Number(spec.x)) && Number.isFinite(Number(spec.y))) {
+            return { x: Number(spec.x) + (Number(spec.width) || 0) / 2, y: Number(spec.y) + (Number(spec.height) || 0) / 2 };
+          }
+          const str = String(spec).trim();
+          const coordMatch = str.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
+          if (coordMatch) {
+            return { x: Number(coordMatch[1]), y: Number(coordMatch[2]) };
+          }
+          try {
+            const handle = await element(tab, str);
+            try {
+              const box = await handle.boundingBox();
+              if (box) return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+            } finally { await handle.dispose(); }
+          } catch {}
+          return null;
+        };
+        if (cursorTarget) cursorPoint = await resolveDocPoint(cursorTarget);
+        if (!cursorPoint && (p.highlightSelector || p.highlight)) cursorPoint = await resolveDocPoint(p.highlightSelector || p.highlight);
+        if (!cursorPoint && tab.lastCursor) cursorPoint = { ...tab.lastCursor };
+      }
+
+      let injectedCursor = false;
       let data;
-      if (p.selector) {
-        const handle = await element(tab, p.selector);
-        try { data = await handle.screenshot(shotOpts); } finally { await handle.dispose(); }
-      } else {
-        data = await page.screenshot({ ...shotOpts, fullPage: p.mode === "full", ...(p.clip ? { clip: p.clip } : {}) });
+      try {
+        if (cursorPoint && Number.isFinite(cursorPoint.x) && Number.isFinite(cursorPoint.y)) {
+          await page.evaluate(({ x, y }) => {
+            document.getElementById("__ap_temp_cursor__")?.remove();
+            const el = document.createElement("div");
+            el.id = "__ap_temp_cursor__";
+            el.style.cssText = `position:fixed;left:${x}px;top:${y}px;pointer-events:none;z-index:2147483647;transform:translate(0,0);`;
+            el.innerHTML = '<div style="position:absolute;left:-12px;top:-12px;width:24px;height:24px;border-radius:50%;border:2px solid #0ea5e9;background:rgba(14,165,233,0.14);"></div>' +
+              '<svg width="24" height="28" viewBox="0 0 24 28" fill="none" xmlns="http://www.w3.org/2000/svg" style="position:absolute;left:0;top:0;filter:drop-shadow(0 2px 4px rgba(15,23,42,0.45));"><path d="M1 1 L1 22 L6.5 16.8 L10.8 25 L14 23.4 L9.8 15.2 L17.2 15.2 Z" fill="#ffffff" stroke="#0f172a" stroke-width="2" stroke-linejoin="round"/></svg>';
+            (document.body || document.documentElement)?.appendChild(el);
+          }, cursorPoint);
+          injectedCursor = true;
+        }
+        if (p.selector) {
+          const handle = await element(tab, p.selector);
+          try { data = await handle.screenshot(shotOpts); } finally { await handle.dispose(); }
+        } else {
+          data = await page.screenshot({ ...shotOpts, fullPage: p.mode === "full", ...(p.clip ? { clip: p.clip } : {}) });
+        }
+      } finally {
+        if (injectedCursor) {
+          await page.evaluate(() => document.getElementById("__ap_temp_cursor__")?.remove()).catch(() => {});
+        }
       }
       if (p.base64 && !outFile) return { dataUrl: `data:${fmt.mimeType};base64,${Buffer.from(data).toString("base64")}` };
       return writeArtifact(await outputPath(outFile, fmt.allowedExts, "screenshot"), data, {
@@ -374,6 +683,23 @@ export async function pageCommand(tab, method, p) {
     case "session.end": if (p.closeTab) await page.close(); return { success: true, tabId: tab.tabId };
     default: throw new Error(`Command not supported in an isolated context: ${method}`);
   }
-  await inlineWait(tab, p);
-  return { success: true, tabId: tab.tabId };
+  const waitMeta = await inlineWait(tab, p);
+  const wantsSnapshotDiff = Boolean(p.snapshotDiff || p.diffSnapshot);
+  const wantsSnapshot = Boolean(p.includeSnapshot || wantsSnapshotDiff);
+  let snapshot;
+  if (wantsSnapshot) {
+    const explicitSnapMax = p.snapshotMaxElements ?? p.maxElements;
+    snapshot = await accessibilitySnapshot(tab, {
+      ...p,
+      ...(explicitSnapMax !== undefined && explicitSnapMax !== null && explicitSnapMax !== "" ? { maxElements: explicitSnapMax } : { maxElements: undefined }),
+      defaultMaxElements: 80,
+      diff: Boolean(wantsSnapshotDiff || p.diff)
+    });
+  }
+  return {
+    success: true,
+    tabId: tab.tabId,
+    ...(waitMeta?.settleResult ? { settleResult: waitMeta.settleResult } : {}),
+    ...(snapshot !== undefined ? { snapshot } : {})
+  };
 }

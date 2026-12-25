@@ -80,6 +80,8 @@ TÙY CHỌN BỔ SUNG:
   --icon <type:target:label>    Vẽ icon vector (check|error|warn|info|click, VD: "check:@1")
   --redact <target>             Tô đen che kín phần tử/vùng thông tin nhạy cảm trên screenshot
   --spotlight                   Làm tối nền xung quanh để làm nổi bật các vùng được chú thích
+  --show-cursor                 Hiện con trỏ chuột trên screenshot (mặc định ẩn; viền lock luôn ẩn)
+  --cursor-target <target>      Đặt con trỏ chuột vào selector, @ref hoặc 'x,y' (tự bật --show-cursor)
   --via <synthetic|cdp|auto>    Backend cho click/drag/upload (upload mặc định: auto = CDP + synthetic fallback)
   --path <dir>                  Thư mục gốc cài skill (mặc định: ~/.agents/skills)
   --agy, --antigravity          Cài skill vào ~/.gemini/config/skills (Antigravity)
