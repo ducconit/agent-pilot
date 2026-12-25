@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.6.3] - 2026-12-26
+
+### 🐛 Fixed
+- **Preserve Tab Group Case & Color (`extensions/background/tab-manager.js`)**: `assignTabToAgentGroupInner` now preserves an existing Agent Pilot Tab Group when follow-up calls omit an explicit `agentName`/`groupName` (carrying only a lowercased scoped `agentId`) and matches existing group titles case-/separator-insensitively so colored groups like `🤖 R3-Security` (red) are never split into duplicate lowercased groups.
+- **Allow Antigravity Brain Scratch Eval Output (`cli/bridge/upload.go`)**: Added `~/.gemini/antigravity/brain` as an allowed root in `isWithinAllowedEvalOutputRoot` so `browser_evaluate` `filePath` writes cleanly to conversation scratch directories while keeping `mcp_config.json`, inner dot-directories (`.system_generated/`, `.env`), and executable extensions strictly blocked.
+- **Isolated Context `id` Alias & Validation (`devtools/browser.mjs`)**: `contexts.create` and `contexts.list` now return `id: contextId` alongside `contextId`, and `contexts.close` reports a clear `Missing required parameter 'contextId'` error when omitted.
+
+### 🔄 Changed
+- **Default DevTools Artifacts to OS Temp Dir (`devtools/artifacts.mjs`)**: Changed default `artifactRoot` from `~/.agent-pilot/artifacts` to `<os.tmpdir()>/agent-pilot/artifacts` so temporary screenshots, MP4 recordings, traces, Lighthouse reports, and heap snapshots reclaim automatically on reboot (override via `AGENT_PILOT_ARTIFACT_DIR` or pass explicit paths for long-term artifacts).
+- **Visible-First Parallel Subagent & Storage Guidance (`cli/mcp/codemode_tools.go`, `cli/mcp/tools.go`, `cli/mcp/tools_devtools.go`, `skills/agent-pilot/`, `docs/DEVTOOLS.md`)**: Updated schemas, skill docs, and examples to prefer visible Chrome Extension Tab Groups when parallel subagents share one login (reserving `createContext` for separate cookies/RBAC, defaulting to visible `headless: false`) and default temporary media captures to the OS temp directory.
+
+---
+
 ## [1.6.2] - 2026-12-26
 
 ### 🐛 Fixed
