@@ -46,6 +46,8 @@ Extension management via `browser_manage_extensions` supports `list`, `setEnable
 {"tool":"browser_analyze_heapsnapshot","arguments":{"action":"compare","baseFilePath":"/tmp/before.heapsnapshot","currentFilePath":"/tmp/after.heapsnapshot"}}
 ```
 
+> **Default artifact storage:** Omitting `path`, `filePath`, or `outputDirPath` saves screenshots, MP4 recordings, traces, Lighthouse reports, and heap snapshots to the OS temporary directory (`<os.tmpdir()>/agent-pilot/artifacts/`, reclaimed automatically on reboot so disk stays clean). Pass an explicit project or destination path only when you need to keep an artifact long-term (override the default root via `AGENT_PILOT_ARTIFACT_DIR`).
+
 ## Environment Emulation
 
 `browser_emulate` configures CPU throttling, network throttling (offline/3G/4G/custom speeds), dark/light theme, reduced motion, forced colors, geolocation, user agent/client hints, custom HTTP headers, locale, timezone, and viewport/mobile/touch/landscape/DPR:

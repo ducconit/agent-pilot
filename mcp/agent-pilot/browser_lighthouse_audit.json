@@ -41,7 +41,7 @@
         "type": "string"
       },
       "outputDirPath": {
-        "description": "Directory for HTML and JSON reports",
+        "description": "Directory for HTML and JSON reports (defaults to OS temp directory '\u003cos.tmpdir()\u003e/agent-pilot/artifacts'; pass an explicit directory to keep reports long-term).",
         "type": "string"
       },
       "tabId": {
@@ -97,7 +97,7 @@
         "type": "string"
       },
       "outputDirPath": {
-        "description": "Directory for HTML and JSON reports",
+        "description": "Directory for HTML and JSON reports (defaults to OS temp directory '\u003cos.tmpdir()\u003e/agent-pilot/artifacts'; pass an explicit directory to keep reports long-term).",
         "type": "string"
       },
       "tabId": {

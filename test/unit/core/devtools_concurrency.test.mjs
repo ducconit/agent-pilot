@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { writeArtifact } from "../../../devtools/artifacts.mjs";
+import { artifactRoot, outputPath, writeArtifact } from "../../../devtools/artifacts.mjs";
 import { Browsers } from "../../../devtools/browser.mjs";
 
 console.log("==================================================================");
@@ -161,8 +161,44 @@ try {
     assert.equal(afterClose.contexts.length, 0);
     assert.equal(closed.length, 2);
   });
+
+  await test("10. Browsers.context exposes id alias on create/list and rejects missing contextId clearly", async () => {
+    const browsers = new Browsers(() => Promise.resolve({}));
+    browsers.managedBrowser = {
+      createBrowserContext: async () => ({ close: async () => {} })
+    };
+
+    const created = await browsers.context("create", { agentId: "mcp_9", name: "alias-test" });
+    assert.equal(created.id, created.contextId);
+
+    const listed = await browsers.context("list", { agentId: "mcp_9" });
+    assert.equal(listed.contexts.length, 1);
+    assert.equal(listed.contexts[0].id, created.contextId);
+
+    await assert.rejects(
+      () => browsers.context("close", { agentId: "mcp_9" }),
+      /Missing required parameter 'contextId'/
+    );
+
+    await browsers.context("close", { agentId: "mcp_9", contextId: created.id });
+  });
+
+  await test("11. artifactRoot defaults to OS temp dir and outputPath honors explicit long-term paths", async () => {
+    if (!process.env.AGENT_PILOT_ARTIFACT_DIR) {
+      assert.equal(artifactRoot, path.join(os.tmpdir(), "agent-pilot", "artifacts"));
+    }
+    const shotPath = await outputPath("", [".webp", ".png"], "screenshot");
+    const recPath = await outputPath("", ".mp4", "recording");
+    assert.equal(path.dirname(shotPath), path.resolve(artifactRoot));
+    assert.ok(shotPath.endsWith(".webp"));
+    assert.equal(path.dirname(recPath), path.resolve(artifactRoot));
+    assert.ok(recPath.endsWith(".mp4"));
+
+    const explicit = path.join(tmpDir, "long-term", "keep.mp4");
+    assert.equal(await outputPath(explicit, ".mp4", "recording"), path.resolve(explicit));
+  });
 } finally {
   await fs.rm(tmpDir, { recursive: true, force: true });
 }
 
-console.log(`\n🎉 ALL ${passed}/9 DEVTOOLS CONCURRENCY TESTS PASSED!`);
+console.log(`\n🎉 ALL ${passed}/11 DEVTOOLS CONCURRENCY TESTS PASSED!`);

@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 
-export const artifactRoot = process.env.AGENT_PILOT_ARTIFACT_DIR || path.join(os.homedir(), ".agent-pilot", "artifacts");
+export const artifactRoot = process.env.AGENT_PILOT_ARTIFACT_DIR || path.join(os.tmpdir(), "agent-pilot", "artifacts");
 
 const forbiddenSystemPrefixes = [
   "/etc", "/proc", "/sys", "/dev", "/boot", "/root",

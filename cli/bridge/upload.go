@@ -220,6 +220,13 @@ func isWithinAllowedEvalOutputRoot(targetAbs string) (bool, error) {
 			}
 		}
 	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		brainRoot := filepath.Clean(filepath.Join(home, ".gemini", "antigravity", "brain"))
+		roots = append(roots, brainRoot)
+		if evalBrain, sErr := filepath.EvalSymlinks(brainRoot); sErr == nil && evalBrain != "" {
+			roots = append(roots, filepath.Clean(evalBrain))
+		}
+	}
 
 	for _, root := range roots {
 		rel, err := filepath.Rel(root, targetAbs)

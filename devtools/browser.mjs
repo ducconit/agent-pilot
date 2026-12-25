@@ -67,7 +67,7 @@ export class Browsers {
   }
   async context(action, params) {
     const owner = this.owner(params);
-    if (action === "list") return { contexts: [...this.contexts].filter(([, c]) => this.owns(c.owner, owner)).map(([contextId, c]) => ({ contextId, name: c.name, owner: c.owner, tabs: [...this.tabs].filter(([, t]) => t.contextId === contextId).map(([tabId]) => tabId) })) };
+    if (action === "list") return { contexts: [...this.contexts].filter(([, c]) => this.owns(c.owner, owner)).map(([contextId, c]) => ({ contextId, id: contextId, name: c.name, owner: c.owner, tabs: [...this.tabs].filter(([, t]) => t.contextId === contextId).map(([tabId]) => tabId) })) };
     if (action === "create") {
       const browser = await this.browser(params);
       const name = params.name || params.isolatedContext || randomUUID();
@@ -80,7 +80,10 @@ export class Browsers {
         catch (error) { await context.close(); throw error; }
       }
       this.contexts.set(contextId, { context, owner, name });
-      return { contextId, name, isolated: true };
+      return { contextId, id: contextId, name, isolated: true };
+    }
+    if (typeof params.contextId !== "string" || !params.contextId.trim()) {
+      throw new Error("Missing required parameter 'contextId' (use ctx.contextId returned by createContext)");
     }
     const entry = this.contexts.get(params.contextId);
     if (!entry || !this.owns(entry.owner, owner)) throw new Error("Context not found for this agent");

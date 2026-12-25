@@ -9,10 +9,15 @@
 //      if the user closes it, `pilot.openTab` automatically recreates it in the same group.
 //      Only close extra `newTab: true` tabs or isolated `contextId`s (`pilot.closeContext` in `finally`).
 //   3. Filter, slice, and summarize inside JS so `return` stays compact (< 2 KB).
-//   4. Save screenshots to disk (`format: "webp", quality: 75`) and return paths, not base64.
+//   4. Omit `path`/`filePath` for temporary screenshots/videos so they auto-save to the OS temp dir
+//      (`format: "webp", quality: 75`; return `shot.path`, not base64); pass an explicit path only
+//      for long-term artifacts.
 //   5. `pilot.*` calls are synchronous (use `try/catch`, not `.catch()`/`.then()`); no `fs`/`fetch`/`process`.
-//   6. For separate logins/RBAC or heavy parallel visual captures, isolate each worker with
-//      `pilot.createContext({ name, headless: true })`.
+//   6. For parallel subagents sharing one login, prefer Chrome Extension Tab Groups
+//      (Example 8: distinct `agentName` + `agentColor`, NO `createContext`) so the user
+//      can watch every agent live. Use `pilot.createContext({ name, headless: false })`
+//      (Example 7) ONLY for separate cookies/logins on the same domain (RBAC/multi-account);
+//      pass `headless: true` only for hidden/CI runs.
 
 // ============================================================================
 // 1. Multi-route health sweep + conditional screenshot on failure
@@ -38,14 +43,14 @@ for (const route of routes) {
   const consoleErrs = diag.consoleErrors || diag.console || [];
   const netErrs = diag.failedRequests || diag.network || [];
   if (consoleErrs.length > 0 || netErrs.length > 0) {
-    const shotPath = `fail-${route.replace(/\W+/g, "_") || "home"}.webp`;
-    pilot.screenshot({ tabId: tab.id, mode: "visible", format: "webp", quality: 75, path: shotPath });
+    // Omit `path` for temp checks (auto-saves to OS temp dir); pass `path` only to keep long-term.
+    const shot = pilot.screenshot({ tabId: tab.id, mode: "visible", format: "webp", quality: 75 });
     failures.push({
       route,
       consoleCount: consoleErrs.length,
       networkCount: netErrs.length,
       firstError: String(consoleErrs[0]?.text || netErrs[0]?.url || "").slice(0, 180),
-      screenshot: shotPath
+      screenshot: shot.path || shot.savedPath || null
     });
   }
 }
@@ -140,20 +145,19 @@ const shots = [];
 for (const vp of viewports) {
   pilot.resizePage({ tabId: tab.id, width: vp.width, height: vp.height, mobile: vp.mobile });
   pilot.sleep(300);
-  const outPath = `pricing-${vp.name}.webp`;
-  pilot.screenshot({
+  // Omit `path` for temp checks (auto-saves to OS temp dir); pass `path` only to keep long-term.
+  const shot = pilot.screenshot({
     tabId: tab.id,
     mode: "visible",
     format: "webp",
     quality: 75,
-    title: `Pricing (${vp.name} ${vp.width}x${vp.height})`,
-    path: outPath
+    title: `Pricing (${vp.name} ${vp.width}x${vp.height})`
   });
   const hasOverflow = pilot.evaluate({
     tabId: tab.id,
     expression: "() => document.documentElement.scrollWidth > window.innerWidth"
   });
-  shots.push({ viewport: vp.name, hasHorizontalOverflow: Boolean(hasOverflow), path: outPath });
+  shots.push({ viewport: vp.name, hasHorizontalOverflow: Boolean(hasOverflow), path: shot.path || shot.savedPath || null });
 }
 return { tabId: tab.id, shots };
 */
@@ -199,32 +203,33 @@ return {
 */
 
 // ============================================================================
-// 7. Parallel subagent worker using an isolated headless context
-//    Pass a distinct `agentName` / `agentColor` per worker (or at top-level
-//    `pilot_execute({ agentName, agentColor, code })`).
+// 7. Isolated browser context for RBAC / multi-account testing on same domain
+//    Use this ONLY when workers need separate cookies/logins (prefer Example 8
+//    visible Chrome Tab Groups when subagents share one logged-in account).
+//    Default `headless: false` keeps the window visible; pass `headless: true`
+//    only for hidden/CI runs. Always close `ctx.contextId` in `finally`.
 // ============================================================================
 /*
-const ctx = pilot.createContext({ name: "qa-worker-ops", headless: true });
+const ctx = pilot.createContext({ name: "qa-rbac-worker", headless: false });
 let tabId = null;
 try {
   const tab = pilot.openTab({
     contextId: ctx.contextId,
     url: "http://127.0.0.1:3000/admin/dashboard",
-    agentName: "QA-Ops",
+    agentName: "QA-RBAC",
     agentColor: "blue"
   });
   tabId = tab.id;
   pilot.waitFor({ contextId: ctx.contextId, tabId, networkIdle: true, idleMs: 500 });
-  pilot.screenshot({
+  // Omit `path` for temp checks (auto-saves to OS temp dir); pass `path` only to keep long-term.
+  const shot = pilot.screenshot({
     contextId: ctx.contextId,
     tabId,
     mode: "visible",
     format: "webp",
-    quality: 75,
-    overwrite: true,
-    path: "qa-ops-dashboard.webp"
+    quality: 75
   });
-  return { tabId, ok: true };
+  return { tabId, ok: true, screenshot: shot.path || shot.savedPath || null };
 } catch (err) {
   return { ok: false, error: String(err.message || err).slice(0, 200) };
 } finally {

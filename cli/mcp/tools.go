@@ -271,7 +271,7 @@ var mcpTools = []ToolInfo{
 				"tabId":             map[string]interface{}{"type": "integer", "description": "Target tab ID"},
 				"format":            map[string]interface{}{"type": "string", "enum": []string{"png", "jpeg", "webp"}, "description": "Screenshot image format: 'png' (default), 'jpeg', or 'webp'"},
 				"quality":           map[string]interface{}{"type": "integer", "description": "Compression quality (1..100) for jpeg/webp formats (default: 85)"},
-				"path":              map[string]interface{}{"type": "string", "description": "Output file path to save screenshot image (default: OS temp directory screenshot_<ts>.<ext>)"},
+				"path":              map[string]interface{}{"type": "string", "description": "Output file path to save screenshot image. Omit for quick/temporary checks (auto-saved to OS temp directory so disk stays clean after reboot); pass an explicit project or destination path only for screenshots kept long-term."},
 				"savePath":          map[string]interface{}{"type": "string", "description": "Alias for path: output file path to save screenshot image"},
 				"overwrite":         map[string]interface{}{"type": "boolean", "description": "Overwrite existing file when path is explicitly provided (default: true). Set false to fail with EEXIST if the file already exists."},
 				"bringToFront":      map[string]interface{}{"type": "boolean", "description": "Temporarily activate background tab to capture via visible-tab fallback and immediately restore previous active tab when CDP is blocked (default: false)"},

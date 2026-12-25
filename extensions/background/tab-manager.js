@@ -560,7 +560,8 @@ async function assignTabToAgentGroupInner(initialTab, options = {}) {
     return;
   }
 
-  const { title: targetTitle, color: targetColor, isDefault, hasExplicitName } = resolveAgentGroupSpec(options);
+  const hasCallerExplicitName = Boolean(String(options?.agentName || options?.groupName || "").trim());
+  const { title: targetTitle, color: targetColor, isDefault } = resolveAgentGroupSpec(options);
   const windowId = tab.windowId;
   let groups = [];
 
@@ -572,18 +573,22 @@ async function assignTabToAgentGroupInner(initialTab, options = {}) {
     }
   }
 
-  // Preserve an existing named agent group when caller did not specify a name.
-  if (tab.groupId && tab.groupId > 0 && !hasExplicitName) {
+  // Preserve an existing named agent group when caller did not explicitly pass a new
+  // agentName/groupName (e.g. follow-up calls carrying only a lowercased scoped agentId),
+  // or when the existing group already matches case-/separator-insensitively.
+  if (tab.groupId && tab.groupId > 0) {
     const currentGroup = groups.find((g) => g && g.id === tab.groupId);
-    if (currentGroup && isAgentGroupTitle(currentGroup.title)) {
+    if (
+      currentGroup &&
+      isAgentGroupTitle(currentGroup.title) &&
+      (!hasCallerExplicitName || groupTitlesMatch(currentGroup.title, targetTitle, isDefault))
+    ) {
       updateAgentActionBadge(tab.id, currentGroup.title);
       return;
     }
   }
 
-  const existing = groups.find((g) =>
-    g && (g.title === targetTitle || (isDefault && g.title === "Agent Pilot"))
-  );
+  const existing = groups.find((g) => g && groupTitlesMatch(g.title, targetTitle, isDefault));
   const targetGroupId = existing ? existing.id : null;
 
   // Skip redundant chrome.tabs.group when tab is already in the exact target group.

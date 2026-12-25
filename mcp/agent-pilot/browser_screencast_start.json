@@ -7,7 +7,7 @@
         "type": "string"
       },
       "filePath": {
-        "description": "MP4 path; defaults to the local artifacts directory; existing files are never replaced",
+        "description": "MP4 path. Omit for temporary recordings (defaults to OS temp directory '\u003cos.tmpdir()\u003e/agent-pilot/artifacts' so disk clears on reboot); pass an explicit project/destination path for recordings kept long-term. Existing files are never replaced.",
         "type": "string"
       },
       "fps": {
@@ -29,7 +29,7 @@
         "type": "string"
       },
       "filePath": {
-        "description": "MP4 path; defaults to the local artifacts directory; existing files are never replaced",
+        "description": "MP4 path. Omit for temporary recordings (defaults to OS temp directory '\u003cos.tmpdir()\u003e/agent-pilot/artifacts' so disk clears on reboot); pass an explicit project/destination path for recordings kept long-term. Existing files are never replaced.",
         "type": "string"
       },
       "fps": {

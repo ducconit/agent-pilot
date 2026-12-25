@@ -552,4 +552,25 @@ await test("14. ephemeral :run_N worker does not steal base worker tab and falls
   assert.equal(ephemeralSpec.hasExplicitName, false);
 });
 
-console.log(`\n🎉 ALL ${passed}/14 TAB LIFECYCLE TESTS PASSED!`);
+await test("15. follow-up calls with lowercased scoped agentId or name preserve existing group title and color", async () => {
+  const { events, tabMap, groupMap } = setupChromeMock({
+    tabs: [
+      { id: 98, url: "https://roles.test", groupId: 33, windowId: 1, active: false }
+    ],
+    groups: [{ id: 33, title: "🤖 R3-Security", color: "red", windowId: 1 }]
+  });
+  agentControlledTabs.add(98);
+
+  // Follow-up call carrying only lowercased scoped agentId (no agentName/agentColor)
+  await assignTabToAgentGroup(98, { agentId: "mcp_2773363_1798220026813895884:r3-security" });
+  // Explicit call with different casing
+  await assignTabToAgentGroup(98, { agentName: "r3-security" });
+
+  assert.equal(groupMap.size, 1);
+  assert.equal(tabMap.get(98).groupId, 33);
+  assert.equal(groupMap.get(33).title, "🤖 R3-Security");
+  assert.equal(groupMap.get(33).color, "red");
+  assert.equal(events.filter((e) => e.op === "group").length, 0);
+});
+
+console.log(`\n🎉 ALL ${passed}/15 TAB LIFECYCLE TESTS PASSED!`);

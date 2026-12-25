@@ -304,16 +304,23 @@ func TestValidateEvalOutputPathBlocksDotDirsBinariesAndOutsideWorkspace(t *testi
 		"out/malicious.exe",
 		"out/malicious.service",
 	}
-	for _, p := range blocked {
-		if _, err := ValidateEvalOutputPath(p); err == nil {
-			t.Errorf("expected ValidateEvalOutputPath(%q) to be rejected, got nil", p)
-		}
-	}
-
 	allowed := []string{
 		"eval_result.json",
 		"artifacts/output.txt",
 		filepath.Join(t.TempDir(), "temp_eval.json"),
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		allowed = append(allowed, filepath.Join(home, ".gemini", "antigravity", "brain", "conv-123", "scratch", "r3-minvoice-b64.json"))
+		blocked = append(blocked,
+			filepath.Join(home, ".gemini", "antigravity", "mcp_config.json"),
+			filepath.Join(home, ".gemini", "antigravity", "brain", "conv-123", ".system_generated", "x.json"),
+			filepath.Join(home, ".gemini", "antigravity", "brain", "conv-123", "scratch", "evil.sh"),
+		)
+	}
+	for _, p := range blocked {
+		if _, err := ValidateEvalOutputPath(p); err == nil {
+			t.Errorf("expected ValidateEvalOutputPath(%q) to be rejected, got nil", p)
+		}
 	}
 	for _, p := range allowed {
 		if _, err := ValidateEvalOutputPath(p); err != nil {

@@ -148,7 +148,7 @@
         "type": "boolean"
       },
       "path": {
-        "description": "Output file path to save screenshot image (default: OS temp directory screenshot_\u003cts\u003e.\u003cext\u003e)",
+        "description": "Output file path to save screenshot image. Omit for quick/temporary checks (auto-saved to OS temp directory so disk stays clean after reboot); pass an explicit project or destination path only for screenshots kept long-term.",
         "type": "string"
       },
       "quality": {
@@ -383,7 +383,7 @@
         "type": "boolean"
       },
       "path": {
-        "description": "Output file path to save screenshot image (default: OS temp directory screenshot_\u003cts\u003e.\u003cext\u003e)",
+        "description": "Output file path to save screenshot image. Omit for quick/temporary checks (auto-saved to OS temp directory so disk stays clean after reboot); pass an explicit project or destination path only for screenshots kept long-term.",
         "type": "string"
       },
       "quality": {
