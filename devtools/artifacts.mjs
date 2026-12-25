@@ -29,13 +29,18 @@ export function validateSafeOutputPath(targetPath) {
 }
 
 export async function outputPath(requested, extension, prefix) {
+  const allowed = (Array.isArray(extension) ? extension : [extension]).map((ext) => String(ext).toLowerCase());
+  const defaultExt = allowed[0] || "";
   let destination;
   if (requested) {
     destination = validateSafeOutputPath(requested);
   } else {
-    destination = path.resolve(path.join(artifactRoot, `${prefix}-${Date.now()}-${randomUUID().slice(0, 8)}${extension}`));
+    destination = path.resolve(path.join(artifactRoot, `${prefix}-${Date.now()}-${randomUUID().slice(0, 8)}${defaultExt}`));
   }
-  if (!destination.toLowerCase().endsWith(extension)) throw new Error(`Output file must end with ${extension}`);
+  const lowerDest = destination.toLowerCase();
+  if (!allowed.some((ext) => lowerDest.endsWith(ext))) {
+    throw new Error(`Output file must end with ${allowed.join(" or ")}`);
+  }
   await fs.mkdir(path.dirname(destination), { recursive: true });
   return destination;
 }

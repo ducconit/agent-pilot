@@ -40,6 +40,10 @@
         },
         "type": "array"
       },
+      "bringToFront": {
+        "description": "Temporarily activate background tab to capture via visible-tab fallback and immediately restore previous active tab when CDP is blocked (default: false)",
+        "type": "boolean"
+      },
       "callouts": {
         "description": "Optional callout text boxes with arrows pointing to elements (e.g. ['@1:Click to login|green'])",
         "items": {
@@ -266,6 +270,10 @@
           ]
         },
         "type": "array"
+      },
+      "bringToFront": {
+        "description": "Temporarily activate background tab to capture via visible-tab fallback and immediately restore previous active tab when CDP is blocked (default: false)",
+        "type": "boolean"
       },
       "callouts": {
         "description": "Optional callout text boxes with arrows pointing to elements (e.g. ['@1:Click to login|green'])",

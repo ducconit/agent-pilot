@@ -65,8 +65,8 @@ const (
 	CodeModeDefaultTimeoutMs = 60000
 	CodeModeMinTimeoutMs     = 100
 	CodeModeMaxTimeoutMs     = 300000
-	CodeModeDefaultMaxCalls  = 50
-	CodeModeMaxCalls         = 200
+	CodeModeDefaultMaxCalls  = 150
+	CodeModeMaxCalls         = 500
 	CodeModeMaxLogEntries    = 200
 	CodeModeMaxLogBytes      = 64 * 1024
 	CodeModeMaxOutputBytes   = 512 * 1024

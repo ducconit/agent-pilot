@@ -8,6 +8,25 @@ import { executeWebMcpTool, listWebMcpTools } from "./webmcp.mjs";
 
 const isolatedHeapBaselines = new Map();
 
+export function resolveDevtoolsScreenshotFormat(params = {}, outFile = "") {
+  let raw = String(params.format || "").toLowerCase().trim();
+  if (!raw && outFile) {
+    const lowerPath = String(outFile).toLowerCase().trim();
+    if (lowerPath.endsWith(".webp")) raw = "webp";
+    else if (lowerPath.endsWith(".jpg") || lowerPath.endsWith(".jpeg")) raw = "jpeg";
+    else if (lowerPath.endsWith(".png")) raw = "png";
+  }
+  const type = raw === "jpg" || raw === "jpeg" ? "jpeg" : raw === "webp" ? "webp" : "png";
+  const mimeType = type === "jpeg" ? "image/jpeg" : type === "webp" ? "image/webp" : "image/png";
+  const allowedExts = type === "jpeg" ? [".jpg", ".jpeg"] : type === "webp" ? [".webp"] : [".png"];
+  let quality;
+  if (type === "jpeg" || type === "webp") {
+    const parsed = Number(params.quality);
+    quality = Number.isFinite(parsed) && parsed > 0 ? Math.max(1, Math.min(100, Math.round(parsed))) : 85;
+  }
+  return { type, mimeType, quality, allowedExts };
+}
+
 export async function element(tab, selector) {
   if (!selector) throw new Error("selector is required");
   const handle = /^@\d+$/.test(selector)
@@ -172,11 +191,21 @@ export async function pageCommand(tab, method, p) {
     }
     case "page.screenshot": {
       await inlineWait(tab, p);
+      const outFile = p.path || p.savePath || p.outputPath || "";
+      const fmt = resolveDevtoolsScreenshotFormat(p, outFile);
+      const shotOpts = {
+        type: fmt.type,
+        ...(fmt.quality !== undefined ? { quality: fmt.quality } : {})
+      };
       let data;
-      if (p.selector) { const handle = await element(tab, p.selector); try { data = await handle.screenshot({ type: "png" }); } finally { await handle.dispose(); } }
-      else data = await page.screenshot({ type: "png", fullPage: p.mode === "full", ...(p.clip ? { clip: p.clip } : {}) });
-      if (p.base64 && !p.path) return { dataUrl: `data:image/png;base64,${Buffer.from(data).toString("base64")}` };
-      return writeArtifact(await outputPath(p.path || p.savePath, ".png", "screenshot"), data);
+      if (p.selector) {
+        const handle = await element(tab, p.selector);
+        try { data = await handle.screenshot(shotOpts); } finally { await handle.dispose(); }
+      } else {
+        data = await page.screenshot({ ...shotOpts, fullPage: p.mode === "full", ...(p.clip ? { clip: p.clip } : {}) });
+      }
+      if (p.base64 && !outFile) return { dataUrl: `data:${fmt.mimeType};base64,${Buffer.from(data).toString("base64")}` };
+      return writeArtifact(await outputPath(outFile, fmt.allowedExts, "screenshot"), data);
     }
     case "page.getElement": {
       const handle = await element(tab, p.selector);

@@ -540,6 +540,20 @@ func TestPilotExecuteValidationErrors(t *testing.T) {
 		{name: "maxCalls zero", args: map[string]interface{}{"code": "return 1;", "maxCalls": float64(0)}, wantSub: ">= 1"},
 	}
 
+	if got := config.CodeModeDefaultMaxCalls; got != 150 {
+		t.Fatalf("CodeModeDefaultMaxCalls = %d, want 150", got)
+	}
+	if got := config.CodeModeMaxCalls; got != 500 {
+		t.Fatalf("CodeModeMaxCalls = %d, want 500", got)
+	}
+
+	rawDefault, isErr := runCodeModeScript(context.Background(), map[string]interface{}{
+		"code": `for (let i = 0; i < 65; i++) pilot.listTabs(); return 65;`,
+	}, noop)
+	if isErr || !strings.Contains(rawDefault, `"callsUsed": 65`) {
+		t.Fatalf("expected default maxCalls=150 to allow 65 calls, got isErr=%v raw=%s", isErr, rawDefault)
+	}
+
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			raw, isErr := runCodeModeScript(context.Background(), tc.args, noop)

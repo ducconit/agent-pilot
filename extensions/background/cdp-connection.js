@@ -261,7 +261,11 @@ export function sendCdpCommand(tabId, method, params = {}, timeoutMs = TIMEOUTS.
       if (timedOut) return;
       clearTimeout(timer);
       if (chrome.runtime.lastError) {
-        reject(new Error(chrome.runtime.lastError.message));
+        const msg = chrome.runtime.lastError.message || "";
+        if (/not attached|no debugger/i.test(msg)) {
+          cleanupDebuggerState(tabId);
+        }
+        reject(new Error(msg));
       } else {
         resolve(result);
       }

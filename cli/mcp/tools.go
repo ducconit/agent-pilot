@@ -270,6 +270,7 @@ var mcpTools = []ToolInfo{
 				"quality":           map[string]interface{}{"type": "integer", "description": "Compression quality (1..100) for jpeg/webp formats (default: 85)"},
 				"path":              map[string]interface{}{"type": "string", "description": "Output file path to save screenshot image (default: OS temp directory screenshot_<ts>.<ext>)"},
 				"savePath":          map[string]interface{}{"type": "string", "description": "Alias for path: output file path to save screenshot image"},
+				"bringToFront":      map[string]interface{}{"type": "boolean", "description": "Temporarily activate background tab to capture via visible-tab fallback and immediately restore previous active tab when CDP is blocked (default: false)"},
 				"base64":            map[string]interface{}{"type": "boolean", "description": "Return raw base64 dataUrl in response instead of saving to file (default: false)"},
 				"caption":           map[string]interface{}{"type": "string", "description": "Optional banner title/caption drawn directly onto the screenshot PNG (alias for title)"},
 				"title":             map[string]interface{}{"type": "string", "description": "Optional bold step title drawn on the screenshot annotation banner"},

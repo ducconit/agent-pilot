@@ -3,7 +3,7 @@
  * Captures high-resolution tab screenshots via CDP (background tabs) or captureVisibleTab
  */
 
-import { attachedTabs, CDP_SCREENSHOT_TIMEOUT_MS, logDebug } from "./constants.js";
+import { attachedTabs, CDP_SCREENSHOT_TIMEOUT_MS, cleanupDebuggerState, logDebug } from "./constants.js";
 import { attachDebugger, sendCdpCommand } from "./cdp-manager.js";
 import { sendTabMessageWithRetry } from "./tab-manager.js";
 import {
@@ -18,9 +18,16 @@ export { annotateDataUrlInWorker, parseAnnotationSpecItem };
 
 /**
  * Normalize screenshot format ("png" | "jpeg" | "webp") and quality (1..100).
+ * When rawFormat is omitted, infers the format from rawPath extension if recognized.
  */
-export function normalizeScreenshotFormat(rawFormat, rawQuality) {
-  const lower = String(rawFormat || "png").toLowerCase().trim();
+export function normalizeScreenshotFormat(rawFormat, rawQuality, rawPath = "") {
+  let lower = String(rawFormat || "").toLowerCase().trim();
+  if (!lower && rawPath) {
+    const lowerPath = String(rawPath).toLowerCase().trim();
+    if (lowerPath.endsWith(".webp")) lower = "webp";
+    else if (lowerPath.endsWith(".jpg") || lowerPath.endsWith(".jpeg")) lower = "jpeg";
+    else if (lowerPath.endsWith(".png")) lower = "png";
+  }
   const format = lower === "jpg" || lower === "jpeg" ? "jpeg" : lower === "webp" ? "webp" : "png";
   const mimeType = format === "jpeg" ? "image/jpeg" : format === "webp" ? "image/webp" : "image/png";
   let quality = undefined;
@@ -450,8 +457,10 @@ export async function captureTabScreenshot(tabId, params = {}) {
   }
 
   const annotationOpts = await resolveAnnotationOptions(tabId, params, targetTab, clip, mode);
-  const formatOpts = normalizeScreenshotFormat(params.format, params.quality);
+  const outPathHint = params.path || params.savePath || params.outputPath || "";
+  const formatOpts = normalizeScreenshotFormat(params.format, params.quality, outPathHint);
 
+  let cdpFailureReason = "";
   // If targetTab is running in background or CDP is attached or full page requested, capture via CDP
   if (!isTabActive || attachedTabs.has(tabId) || isFullPage) {
     let attachRes = null;
@@ -495,6 +504,10 @@ export async function captureTabScreenshot(tabId, params = {}) {
           res = await sendCdpCommand(tabId, "Page.captureScreenshot", cdpParams, CDP_SCREENSHOT_TIMEOUT_MS);
         } catch (firstErr) {
           logDebug("CDP screenshot initial attempt note", firstErr);
+          if (/not attached|no debugger/i.test(firstErr?.message || "")) {
+            cleanupDebuggerState(tabId);
+            await attachDebugger(tabId).catch(() => {});
+          }
           res = await sendCdpCommand(
             tabId,
             "Page.captureScreenshot",
@@ -545,20 +558,70 @@ export async function captureTabScreenshot(tabId, params = {}) {
         };
       } catch (cdpErr) {
         logDebug(`CDP screenshot failed on tab ${tabId}`, cdpErr);
-        if (!isTabActive) {
-          throw new Error(`CDP screenshot failed on background tab ${tabId}: ${cdpErr?.message || cdpErr}`);
+        cdpFailureReason = cdpErr?.message || String(cdpErr);
+        if (!isTabActive && isFullPage) {
+          throw new Error(`CDP screenshot failed on background tab ${tabId}: ${cdpFailureReason}`);
         }
       }
     } else if (!isTabActive) {
-      throw new Error(`Cannot capture background tab ${tabId}: CDP debugger attachment failed${attachRes?.error ? ` (${attachRes.error})` : ""}`);
+      cdpFailureReason = attachRes?.error ? String(attachRes.error) : "CDP debugger attachment failed";
     }
   }
 
   if (!isTabActive) {
+    if (!isFullPage) {
+      const fallbackCheck = await canFallbackActivateWithoutFocusTheft(targetTab, params);
+      if (fallbackCheck.allowed) {
+        let prevTabId = null;
+        try {
+          if (typeof chrome.tabs?.query === "function" && targetTab?.windowId !== undefined) {
+            const activeTabs = await chrome.tabs.query({ windowId: targetTab.windowId, active: true });
+            if (Array.isArray(activeTabs) && activeTabs[0]?.id && activeTabs[0].id !== tabId) {
+              prevTabId = activeTabs[0].id;
+            }
+          }
+          await chrome.tabs.update(tabId, { active: true });
+          await new Promise((r) => setTimeout(r, 80));
+          const shot = await captureVisibleTabAndProcess(tabId, targetTab, mode, clip, formatOpts, annotationOpts, params);
+          return { ...shot, isBackgroundTab: true, fallbackCapture: "visibleTab" };
+        } finally {
+          if (prevTabId !== null) {
+            try { await chrome.tabs.update(prevTabId, { active: true }); } catch (_) {}
+          }
+        }
+      }
+    }
+
+    if (/chrome-extension:\/\//i.test(cdpFailureReason)) {
+      throw new Error(
+        `Cannot capture background tab ${tabId}: CDP blocked by another Chrome extension's iframe (${cdpFailureReason}). Retry with bringToFront: true for an instant capture-and-restore fallback, or use an isolated DevTools context (createContext / isolatedContext).`
+      );
+    }
+    if (cdpFailureReason) {
+      throw new Error(`Cannot capture background tab ${tabId}: CDP debugger attachment failed (${cdpFailureReason})`);
+    }
     throw new Error(`Cannot capture background tab ${tabId} without active CDP`);
   }
 
-  // Fallback to captureVisibleTab (captures active tab in the window)
+  return captureVisibleTabAndProcess(tabId, targetTab, mode, clip, formatOpts, annotationOpts, params);
+}
+
+async function canFallbackActivateWithoutFocusTheft(targetTab, params = {}) {
+  if (params.bringToFront) {
+    return { allowed: true, reason: "bringToFront" };
+  }
+  try {
+    if (typeof chrome !== "undefined" && typeof chrome.windows?.get === "function" && targetTab?.windowId !== undefined) {
+      const win = await chrome.windows.get(targetTab.windowId);
+      if (win && win.focused === false) {
+        return { allowed: true, reason: "unfocusedWindow" };
+      }
+    }
+  } catch (_) {}
+  return { allowed: false, reason: "" };
+}
+
+function captureVisibleTabAndProcess(tabId, targetTab, mode, clip, formatOpts, annotationOpts, params = {}) {
   const winId = targetTab?.windowId || null;
   const visibleFormat = formatOpts.format === "jpeg" ? "jpeg" : "png";
   const visibleOpts = {

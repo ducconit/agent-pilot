@@ -950,6 +950,7 @@ func newScreenshotCommand() *cobra.Command {
 			FlagDef{Name: "spotlight", Aliases: []string{"dim"}, IsBool: true},
 			FlagDef{Name: "annotate-interactive", Aliases: []string{"interactive", "som", "set-of-marks", "i"}, IsBool: true},
 			FlagDef{Name: "som-color", Aliases: []string{"som-theme"}},
+			FlagDef{Name: "bring-to-front", IsBool: true},
 			FlagDef{Name: "timeout"},
 		))
 		if err != nil {
@@ -1036,6 +1037,9 @@ func newScreenshotCommand() *cobra.Command {
 		if somColor := cmdArgs.String("som-color", ""); somColor != "" {
 			extra["somColor"] = somColor
 		}
+		if cmdArgs.Bool("bring-to-front") {
+			extra["bringToFront"] = true
+		}
 		if err := cmdArgs.ApplyInlineWait(extra); err != nil {
 			fmt.Fprintf(os.Stderr, "❌ Error: %v\n", err)
 			return errUsage
@@ -1069,6 +1073,7 @@ func newScreenshotCommand() *cobra.Command {
 	f.Bool("spotlight", false, "Dim background outside highlighted/annotated elements")
 	f.BoolP("annotate-interactive", "i", false, "Overlay interactive element marks (@1, @2...) and boxes onto screenshot")
 	f.String("som-color", "amber", "Set-of-Marks color theme: amber|cyan|green|red|purple")
+	f.Bool("bring-to-front", false, "Temporarily activate background tab and restore previous tab when CDP is blocked")
 	f.Int("timeout", 0, "Screenshot timeout in milliseconds")
 	registerInlineWaitPflags(cmd)
 	return cmd

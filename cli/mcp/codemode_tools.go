@@ -46,7 +46,7 @@ var codeModeTools = []ToolInfo{
 				},
 				"maxCalls": map[string]interface{}{
 					"type":        "integer",
-					"description": "Maximum number of `pilot.*` tool calls allowed in this script (default: 50, max: 200).",
+					"description": "Maximum number of `pilot.*` tool calls allowed in this script (default: 150, max: 500).",
 				},
 			},
 			"required": []string{"code"},
