@@ -8,8 +8,9 @@
  *
  * Options for `install`:
  *   --version <vX.Y.Z>   Release tag to download (default: v<package.json version>)
- *   --dir <path>         Bundle extraction directory
- *   --bin-dir <path>     Directory to install the native agent-pilot executable
+ *   --dir <path>         Root install directory (default: ~/.agent-pilot)
+ *   --bin-dir <path>     Directory to install the native agent-pilot executable (default: ~/.agent-pilot/bin)
+ *   --no-path            Skip adding the binary directory to your shell/User PATH
  *   --no-service         Skip registering/restarting the background bridge daemon
  *   --no-skill           Skip running `agent-pilot skill install --force`
  *   --dry-run            Resolve URLs and paths without downloading or writing files
@@ -39,30 +40,34 @@ function readPackageVersion() {
   }
 }
 
-export function resolvePlatformSpec(platform = process.platform, arch = process.arch, env = process.env, homeDir = os.homedir()) {
+export function resolvePlatformSpec(platform = process.platform, arch = process.arch, _env = process.env, homeDir = os.homedir()) {
+  const defaultInstallDir = path.join(homeDir, ".agent-pilot");
+  const defaultBinDir = path.join(defaultInstallDir, "bin");
   if (platform === "linux" && arch === "x64") {
     return {
       osKey: "linux",
       binaryName: "agent-pilot",
-      defaultBundleDir: path.join(homeDir, ".agent-pilot", "bundle"),
-      defaultBinDir: path.join(homeDir, ".local", "bin"),
+      defaultInstallDir,
+      defaultBundleDir: defaultInstallDir,
+      defaultBinDir,
     };
   }
   if (platform === "darwin" && arch === "arm64") {
     return {
       osKey: "macos",
       binaryName: "agent-pilot",
-      defaultBundleDir: path.join(homeDir, ".agent-pilot", "bundle"),
-      defaultBinDir: path.join(homeDir, ".local", "bin"),
+      defaultInstallDir,
+      defaultBundleDir: defaultInstallDir,
+      defaultBinDir,
     };
   }
   if (platform === "win32" && arch === "x64") {
-    const localAppData = env.LOCALAPPDATA || path.join(homeDir, "AppData", "Local");
     return {
       osKey: "windows",
       binaryName: "agent-pilot.exe",
-      defaultBundleDir: path.join(localAppData, "AgentPilot", "bundle"),
-      defaultBinDir: path.join(localAppData, "Programs", "agent-pilot"),
+      defaultInstallDir,
+      defaultBundleDir: defaultInstallDir,
+      defaultBinDir,
     };
   }
   throw new Error(
@@ -83,6 +88,7 @@ export function parseInstallerArgs(argv, defaultVersion = readPackageVersion()) 
     version: defaultVersion,
     bundleDir: "",
     binDir: "",
+    noPath: false,
     noService: false,
     noSkill: false,
     dryRun: false,
@@ -93,7 +99,9 @@ export function parseInstallerArgs(argv, defaultVersion = readPackageVersion()) 
     if (arg === "-h" || arg === "--help") {
       return { mode: "help" };
     }
-    if (arg === "--no-service") {
+    if (arg === "--no-path") {
+      opts.noPath = true;
+    } else if (arg === "--no-service") {
       opts.noService = true;
     } else if (arg === "--no-skill") {
       opts.noSkill = true;
@@ -323,10 +331,137 @@ async function fetchBuffer(url) {
   return Buffer.from(await res.arrayBuffer());
 }
 
+function replaceDir(srcDir, destDir) {
+  fs.rmSync(destDir, { recursive: true, force: true });
+  try {
+    fs.renameSync(srcDir, destDir);
+  } catch {
+    fs.cpSync(srcDir, destDir, { recursive: true, force: true });
+  }
+}
+
+function installManagedBundleEntries(extractedRoot, installDir) {
+  fs.mkdirSync(installDir, { recursive: true });
+  for (const dirName of ["extensions", "skills"]) {
+    const src = path.join(extractedRoot, dirName);
+    if (fs.existsSync(src)) {
+      replaceDir(src, path.join(installDir, dirName));
+    }
+  }
+  for (const fileName of ["README.md", "install.sh", "install.ps1"]) {
+    const src = path.join(extractedRoot, fileName);
+    if (fs.existsSync(src) && fs.statSync(src).isFile()) {
+      const dest = path.join(installDir, fileName);
+      fs.copyFileSync(src, dest);
+      if (process.platform !== "win32" && fileName.endsWith(".sh")) {
+        fs.chmodSync(dest, 0o755);
+      }
+    }
+  }
+}
+
+export function ensureBinInPath(binDir, options = {}) {
+  const platform = options.platform || process.platform;
+  const homeDir = options.homeDir || os.homedir();
+  const env = options.env || process.env;
+  const log = options.log || (() => {});
+  const resolvedBin = path.resolve(binDir);
+
+  if (platform === "win32") {
+    const psScript = [
+      "$dir = $env:AP_BIN_DIR",
+      "if (-not $dir) { exit 1 }",
+      "$norm = $dir.Trim().TrimEnd('\\','/')",
+      "$cur = [Environment]::GetEnvironmentVariable('Path','User')",
+      "if ([string]::IsNullOrWhiteSpace($cur)) { $cur = '' }",
+      "$parts = $cur -split ';' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }",
+      "$exists = $false",
+      "foreach ($p in $parts) { if ($p.Trim().TrimEnd('\\','/') -ieq $norm) { $exists = $true; break } }",
+      "if ($exists) { Write-Output 'ALREADY'; exit 0 }",
+      "$next = if ($cur -eq '') { $dir } else { \"$dir;$cur\" }",
+      "[Environment]::SetEnvironmentVariable('Path', $next, 'User')",
+      "Write-Output 'UPDATED'",
+    ].join("; ");
+    const res = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", psScript], {
+      env: { ...env, AP_BIN_DIR: resolvedBin },
+      encoding: "utf8",
+    });
+    const out = (res.stdout || "").trim();
+    if (res.status === 0 && out === "ALREADY") {
+      return { updatedFiles: [], skippedFiles: ["User PATH"] };
+    }
+    if (res.status === 0 && out === "UPDATED") {
+      return { updatedFiles: ["User PATH"], skippedFiles: [] };
+    }
+    log(`Note: could not update User PATH automatically (add "${resolvedBin}" manually if desired).`);
+    return { updatedFiles: [], skippedFiles: [], failed: true };
+  }
+
+  const resolvedHome = path.resolve(homeDir);
+  let displayBin = resolvedBin;
+  let exportExpr = `"${resolvedBin.replace(/(["\\$`])/g, "\\$1")}:$PATH"`;
+  let fishExpr = `"${resolvedBin.replace(/(["\\$`])/g, "\\$1")}"`;
+  if (resolvedBin === resolvedHome || resolvedBin.startsWith(resolvedHome + path.sep)) {
+    const relPosix = path.relative(resolvedHome, resolvedBin).split(path.sep).join("/");
+    displayBin = `$HOME/${relPosix}`;
+    exportExpr = `"$HOME/${relPosix}:$PATH"`;
+    fishExpr = `"$HOME/${relPosix}"`;
+  }
+  const exportLine = `export PATH=${exportExpr}`;
+  const fishLine = `fish_add_path -p ${fishExpr}`;
+
+  const shellName = path.basename(env.SHELL || "").toLowerCase();
+  const primaryRc = shellName === "zsh"
+    ? ".zshrc"
+    : shellName === "bash"
+      ? ".bashrc"
+      : platform === "darwin"
+        ? ".zshrc"
+        : ".bashrc";
+
+  const targets = new Set([path.join(resolvedHome, primaryRc)]);
+  for (const rc of [".bashrc", ".zshrc", ".profile"]) {
+    const full = path.join(resolvedHome, rc);
+    if (fs.existsSync(full)) targets.add(full);
+  }
+
+  const updatedFiles = [];
+  const skippedFiles = [];
+  const hasEntry = (content, needle) => content.includes(resolvedBin) || content.includes(needle);
+
+  for (const rcPath of targets) {
+    const content = fs.existsSync(rcPath) ? fs.readFileSync(rcPath, "utf8") : "";
+    if (hasEntry(content, displayBin)) {
+      skippedFiles.push(rcPath);
+      continue;
+    }
+    const prefix = content.length > 0 && !content.endsWith("\n") ? "\n" : "";
+    fs.mkdirSync(path.dirname(rcPath), { recursive: true });
+    fs.appendFileSync(rcPath, `${prefix}\n# Agent Pilot\n${exportLine}\n`, "utf8");
+    updatedFiles.push(rcPath);
+  }
+
+  const fishDir = path.join(resolvedHome, ".config", "fish");
+  const fishConfig = path.join(fishDir, "config.fish");
+  if (fs.existsSync(fishConfig) || fs.existsSync(fishDir)) {
+    const content = fs.existsSync(fishConfig) ? fs.readFileSync(fishConfig, "utf8") : "";
+    if (hasEntry(content, displayBin)) {
+      skippedFiles.push(fishConfig);
+    } else {
+      const prefix = content.length > 0 && !content.endsWith("\n") ? "\n" : "";
+      fs.mkdirSync(fishDir, { recursive: true });
+      fs.appendFileSync(fishConfig, `${prefix}\n# Agent Pilot\n${fishLine}\n`, "utf8");
+      updatedFiles.push(fishConfig);
+    }
+  }
+
+  return { updatedFiles, skippedFiles };
+}
+
 export async function downloadAndInstallBundle(opts = {}) {
   const spec = opts.spec || resolvePlatformSpec();
   const requestedVersion = opts.version || readPackageVersion();
-  const bundleDir = path.resolve(opts.bundleDir || spec.defaultBundleDir);
+  const installDir = path.resolve(opts.installDir || opts.bundleDir || spec.defaultInstallDir || spec.defaultBundleDir);
   const binDir = path.resolve(opts.binDir || spec.defaultBinDir);
   const log = opts.logToStderr ? (...a) => console.error(...a) : (...a) => console.log(...a);
 
@@ -335,6 +470,7 @@ export async function downloadAndInstallBundle(opts = {}) {
   const zipUrl = `${baseUrl}/${assetName}`;
   const sumsUrl = `${baseUrl}/checksums.txt`;
   const installedBin = path.join(binDir, spec.binaryName);
+  const extensionsDir = path.join(installDir, "extensions");
 
   if (opts.dryRun) {
     log(`Dry run (nothing downloaded or written):`);
@@ -342,9 +478,10 @@ export async function downloadAndInstallBundle(opts = {}) {
     log(`  Release    : ${tag}`);
     log(`  Bundle URL : ${zipUrl}`);
     log(`  Checksums  : ${sumsUrl}`);
-    log(`  Bundle dir : ${bundleDir}`);
+    log(`  Install dir: ${installDir}`);
     log(`  Binary dst : ${installedBin}`);
-    return { tag, assetName, zipUrl, sumsUrl, bundleDir, installedBin, extensionsDir: path.join(bundleDir, "extensions"), dryRun: true };
+    log(`  Extensions : ${extensionsDir}`);
+    return { tag, assetName, zipUrl, sumsUrl, installDir, bundleDir: installDir, installedBin, extensionsDir, dryRun: true };
   }
 
   log(`Downloading ${assetName} and checksums.txt (${tag})...`);
@@ -356,8 +493,8 @@ export async function downloadAndInstallBundle(opts = {}) {
   const actualHash = verifySha256(zipBuf, expectedHash);
   log(`Verified SHA-256: ${actualHash.slice(0, 16)}...`);
 
-  fs.mkdirSync(path.dirname(bundleDir), { recursive: true });
-  const stageDir = fs.mkdtempSync(path.join(path.dirname(bundleDir), ".agent-pilot-stage-"));
+  fs.mkdirSync(path.dirname(installDir), { recursive: true });
+  const stageDir = fs.mkdtempSync(path.join(path.dirname(installDir), ".agent-pilot-stage-"));
   try {
     extractZipBuffer(zipBuf, stageDir);
     const extractedRoot = findBundleRoot(stageDir, spec.binaryName);
@@ -366,15 +503,23 @@ export async function downloadAndInstallBundle(opts = {}) {
       try { spawnSync("xattr", ["-dr", "com.apple.quarantine", extractedRoot], { stdio: "ignore" }); } catch {}
     }
 
-    fs.rmSync(bundleDir, { recursive: true, force: true });
-    fs.renameSync(extractedRoot, bundleDir);
+    const srcBin = path.join(extractedRoot, "skills", "agent-pilot", "scripts", spec.binaryName);
+    installManagedBundleEntries(extractedRoot, installDir);
+    const installedSrcBin = path.join(installDir, "skills", "agent-pilot", "scripts", spec.binaryName);
+    atomicCopyExecutable(fs.existsSync(installedSrcBin) ? installedSrcBin : srcBin, installedBin);
   } finally {
     fs.rmSync(stageDir, { recursive: true, force: true });
   }
 
-  const srcBin = path.join(bundleDir, "skills", "agent-pilot", "scripts", spec.binaryName);
-  atomicCopyExecutable(srcBin, installedBin);
-  const extensionsDir = path.join(bundleDir, "extensions");
+  let pathResult = { updatedFiles: [], skippedFiles: [] };
+  if (!opts.noPath) {
+    pathResult = ensureBinInPath(binDir, {
+      platform: opts.platform || process.platform,
+      homeDir: opts.homeDir || os.homedir(),
+      env: opts.env || process.env,
+      log,
+    });
+  }
 
   if (!opts.noService) {
     const svc = spawnSync(installedBin, ["service", "install"], { stdio: opts.logToStderr ? "ignore" : "inherit" });
@@ -392,10 +537,20 @@ export async function downloadAndInstallBundle(opts = {}) {
     }
   }
 
+  const pathSummary = opts.noPath
+    ? "skipped (--no-path)"
+    : pathResult.updatedFiles.length > 0
+      ? `added to ${pathResult.updatedFiles.join(", ")} (restart shell or source rc file)`
+      : pathResult.skippedFiles.length > 0
+        ? `already configured (${pathResult.skippedFiles.join(", ")})`
+        : "update manually if needed";
+
   log("");
   log(`Agent Pilot ${tag} installed successfully!`);
+  log(`  Install dir: ${installDir}`);
   log(`  Binary     : ${installedBin}`);
   log(`  Extensions : ${extensionsDir}`);
+  log(`  PATH       : ${pathSummary}`);
   log("");
   log("Next steps:");
   log(`  1. Open chrome://extensions -> Developer mode -> Load unpacked -> select: ${extensionsDir}`);
@@ -410,13 +565,18 @@ export async function downloadAndInstallBundle(opts = {}) {
     },
   }, null, 2));
 
-  return { tag, assetName, zipUrl, sumsUrl, bundleDir, installedBin, extensionsDir, sha256: actualHash };
+  return { tag, assetName, zipUrl, sumsUrl, installDir, bundleDir: installDir, installedBin, extensionsDir, sha256: actualHash, pathResult };
 }
 
 function findExistingBinary(spec) {
+  const home = os.homedir();
+  const localAppData = process.env.LOCALAPPDATA || path.join(home, "AppData", "Local");
   const candidates = [
     path.join(spec.defaultBinDir, spec.binaryName),
-    path.join(spec.defaultBundleDir, "skills", "agent-pilot", "scripts", spec.binaryName),
+    path.join(spec.defaultInstallDir || spec.defaultBundleDir, "skills", "agent-pilot", "scripts", spec.binaryName),
+    process.platform === "win32"
+      ? path.join(localAppData, "Programs", "agent-pilot", spec.binaryName)
+      : path.join(home, ".local", "bin", spec.binaryName),
   ];
   for (const candidate of candidates) {
     if (fs.existsSync(candidate)) {
@@ -440,8 +600,9 @@ Usage:
 
 Install options:
   --version <vX.Y.Z|latest>   Release tag to download (default: ${readPackageVersion()})
-  --dir <path>                Bundle extraction directory
-  --bin-dir <path>            Binary installation directory
+  --dir <path>                Root install directory (default: ~/.agent-pilot)
+  --bin-dir <path>            Binary installation directory (default: ~/.agent-pilot/bin)
+  --no-path                   Skip adding the binary directory to shell/User PATH
   --no-service                Skip registering/starting background daemon
   --no-skill                  Skip installing the agent-pilot skill
   --dry-run                   Print resolved URLs and target paths only

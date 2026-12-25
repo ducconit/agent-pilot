@@ -133,14 +133,17 @@ func candidateBinaryPaths(goos, homeDir, localAppData string) []string {
 	switch goos {
 	case "windows":
 		var paths []string
+		if trimmedHome != "" {
+			paths = append(paths, filepath.Join(trimmedHome, ".agent-pilot", "bin", "agent-pilot.exe"))
+		}
 		if trimmedAppData != "" {
 			paths = append(paths, filepath.Join(trimmedAppData, "Programs", "agent-pilot", "agent-pilot.exe"))
 		}
 		if trimmedHome != "" {
 			paths = append(
 				paths,
-				filepath.Join(trimmedHome, ".agk", "bin", "agent-pilot.exe"),
 				filepath.Join(trimmedHome, ".local", "bin", "agent-pilot.exe"),
+				filepath.Join(trimmedHome, ".agk", "bin", "agent-pilot.exe"),
 			)
 		}
 		return paths
@@ -149,8 +152,9 @@ func candidateBinaryPaths(goos, homeDir, localAppData string) []string {
 		if trimmedHome != "" {
 			paths = append(
 				paths,
-				filepath.Join(trimmedHome, ".agk", "bin", "agent-pilot"),
+				filepath.Join(trimmedHome, ".agent-pilot", "bin", "agent-pilot"),
 				filepath.Join(trimmedHome, ".local", "bin", "agent-pilot"),
+				filepath.Join(trimmedHome, ".agk", "bin", "agent-pilot"),
 			)
 		}
 		paths = append(paths, "/opt/homebrew/bin/agent-pilot", "/usr/local/bin/agent-pilot")
@@ -160,8 +164,9 @@ func candidateBinaryPaths(goos, homeDir, localAppData string) []string {
 		if trimmedHome != "" {
 			paths = append(
 				paths,
-				filepath.Join(trimmedHome, ".agk", "bin", "agent-pilot"),
+				filepath.Join(trimmedHome, ".agent-pilot", "bin", "agent-pilot"),
 				filepath.Join(trimmedHome, ".local", "bin", "agent-pilot"),
+				filepath.Join(trimmedHome, ".agk", "bin", "agent-pilot"),
 			)
 		}
 		paths = append(paths, "/usr/local/bin/agent-pilot")

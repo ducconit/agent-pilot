@@ -39,8 +39,9 @@ func TestGetTargetBinaryPath(t *testing.T) {
 func TestCandidateBinaryPaths_ByOS(t *testing.T) {
 	linuxPaths := candidateBinaryPaths("linux", "/home/ubuntu", "")
 	expectedLinux := []string{
-		"/home/ubuntu/.agk/bin/agent-pilot",
+		"/home/ubuntu/.agent-pilot/bin/agent-pilot",
 		"/home/ubuntu/.local/bin/agent-pilot",
+		"/home/ubuntu/.agk/bin/agent-pilot",
 		"/usr/local/bin/agent-pilot",
 	}
 	if strings.Join(linuxPaths, "|") != strings.Join(expectedLinux, "|") {
@@ -49,8 +50,9 @@ func TestCandidateBinaryPaths_ByOS(t *testing.T) {
 
 	darwinPaths := candidateBinaryPaths("darwin", "/Users/dev", "")
 	expectedDarwin := []string{
-		"/Users/dev/.agk/bin/agent-pilot",
+		"/Users/dev/.agent-pilot/bin/agent-pilot",
 		"/Users/dev/.local/bin/agent-pilot",
+		"/Users/dev/.agk/bin/agent-pilot",
 		"/opt/homebrew/bin/agent-pilot",
 		"/usr/local/bin/agent-pilot",
 	}
@@ -59,11 +61,14 @@ func TestCandidateBinaryPaths_ByOS(t *testing.T) {
 	}
 
 	winPaths := candidateBinaryPaths("windows", `C:\Users\Alice`, `C:\Users\Alice\AppData\Local`)
-	if len(winPaths) != 3 {
-		t.Fatalf("expected 3 windows candidate paths, got %d: %v", len(winPaths), winPaths)
+	if len(winPaths) != 4 {
+		t.Fatalf("expected 4 windows candidate paths, got %d: %v", len(winPaths), winPaths)
 	}
-	if !strings.HasSuffix(winPaths[0], `Programs\agent-pilot\agent-pilot.exe`) && !strings.HasSuffix(winPaths[0], `Programs/agent-pilot/agent-pilot.exe`) {
-		t.Errorf("expected first windows path to be under Programs/agent-pilot/agent-pilot.exe, got %s", winPaths[0])
+	if !strings.HasSuffix(winPaths[0], `.agent-pilot\bin\agent-pilot.exe`) && !strings.HasSuffix(winPaths[0], `.agent-pilot/bin/agent-pilot.exe`) {
+		t.Errorf("expected first windows path to be under .agent-pilot/bin/agent-pilot.exe, got %s", winPaths[0])
+	}
+	if !strings.HasSuffix(winPaths[1], `Programs\agent-pilot\agent-pilot.exe`) && !strings.HasSuffix(winPaths[1], `Programs/agent-pilot/agent-pilot.exe`) {
+		t.Errorf("expected second windows path to be under Programs/agent-pilot/agent-pilot.exe, got %s", winPaths[1])
 	}
 	for _, p := range winPaths {
 		if !strings.HasSuffix(p, "agent-pilot.exe") {
@@ -73,13 +78,27 @@ func TestCandidateBinaryPaths_ByOS(t *testing.T) {
 
 	// Windows without LOCALAPPDATA should omit the LocalAppData entry gracefully
 	winNoAppData := candidateBinaryPaths("windows", `C:\Users\Alice`, "   ")
-	if len(winNoAppData) != 2 {
-		t.Errorf("expected 2 windows candidate paths when LOCALAPPDATA is empty, got %d: %v", len(winNoAppData), winNoAppData)
+	if len(winNoAppData) != 3 {
+		t.Errorf("expected 3 windows candidate paths when LOCALAPPDATA is empty, got %d: %v", len(winNoAppData), winNoAppData)
 	}
 }
 
 func TestResolveTargetBinaryPath_ByOS(t *testing.T) {
-	// 1. Matches first existing candidate on Windows
+	// 0. Prefers unified ~/.agent-pilot/bin over legacy ~/.agk/bin and ~/.local/bin
+	preferred := resolveTargetBinaryPath(
+		"linux",
+		"/home/ubuntu",
+		"",
+		"/tmp/agent-pilot",
+		func(p string) bool {
+			return p == "/home/ubuntu/.agent-pilot/bin/agent-pilot" || p == "/home/ubuntu/.agk/bin/agent-pilot"
+		},
+	)
+	if preferred != "/home/ubuntu/.agent-pilot/bin/agent-pilot" {
+		t.Errorf("expected ~/.agent-pilot/bin/agent-pilot to take priority, got %s", preferred)
+	}
+
+	// 1. Matches LocalAppData fallback on Windows when ~/.agent-pilot/bin does not exist
 	winResolved := resolveTargetBinaryPath(
 		"windows",
 		`C:\Users\Alice`,
@@ -93,7 +112,7 @@ func TestResolveTargetBinaryPath_ByOS(t *testing.T) {
 		t.Errorf("expected Windows LocalAppData binary path, got %s", winResolved)
 	}
 
-	// 2. Matches /opt/homebrew/bin/agent-pilot on macOS when ~/.local/bin doesn't exist
+	// 2. Matches /opt/homebrew/bin/agent-pilot on macOS when ~/.agent-pilot/bin and ~/.local/bin don't exist
 	macResolved := resolveTargetBinaryPath(
 		"darwin",
 		"/Users/dev",

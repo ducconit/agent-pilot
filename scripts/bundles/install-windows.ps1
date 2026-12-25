@@ -1,5 +1,5 @@
 ﻿# Agent Pilot — Windows One-Step Installer (PowerShell)
-# Cai dat agent-pilot.exe vao %LOCALAPPDATA%\Programs\agent-pilot, them vao User PATH,
+# Cai dat thong nhat vao %USERPROFILE%\.agent-pilot\{bin,extensions}, them vao User PATH,
 # dang ky dich vu chay ngam (Windows Task Scheduler / Startup) va cai dat Agent Skill.
 
 $ErrorActionPreference = "Stop"
@@ -75,16 +75,16 @@ if ($env:OS -eq "Windows_NT" -or (Get-Variable IsWindows -ErrorAction SilentlyCo
     try { Unblock-File -Path $BinarySrc -ErrorAction SilentlyContinue } catch { $null = $_ }
 }
 
-# Xac dinh thu muc cai dat (%LOCALAPPDATA%\Programs\agent-pilot)
-$LocalAppData = $env:LOCALAPPDATA
-if ([string]::IsNullOrWhiteSpace($LocalAppData)) {
-    $LocalAppData = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
+# Xac dinh thu muc cai dat thong nhat (%USERPROFILE%\.agent-pilot\{bin,extensions})
+$UserProfileDir = $env:USERPROFILE
+if ([string]::IsNullOrWhiteSpace($UserProfileDir)) {
+    $UserProfileDir = [Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile)
 }
-if ([string]::IsNullOrWhiteSpace($LocalAppData)) {
-    $LocalAppData = Join-Path $env:USERPROFILE "AppData\Local"
-}
-$InstallDir = Join-Path $LocalAppData "Programs\agent-pilot"
+$InstallRoot = Join-Path $UserProfileDir ".agent-pilot"
+$InstallDir = Join-Path $InstallRoot "bin"
 $BinaryDst = Join-Path $InstallDir "agent-pilot.exe"
+$ExtensionsSrc = [System.IO.Path]::Combine([string[]]@($ScriptDir, "extensions"))
+$ExtensionsDst = Join-Path $InstallRoot "extensions"
 
 # Tao thu muc cai dat neu chua co
 if (-not (Test-Path $InstallDir)) {
@@ -118,6 +118,17 @@ if ($env:OS -eq "Windows_NT" -or (Get-Variable IsWindows -ErrorAction SilentlyCo
     try { Unblock-File -Path $BinaryDst -ErrorAction SilentlyContinue } catch { $null = $_ }
 }
 Write-Host "✅ Da cai dat binary vao: $BinaryDst" -ForegroundColor Green
+
+# Dong bo thu muc extensions vao %USERPROFILE%\.agent-pilot\extensions (giu nguyen inbox\ va artifacts\)
+if (Test-Path -Path $ExtensionsSrc -PathType Container) {
+    $srcResolved = (Resolve-Path $ExtensionsSrc).Path.TrimEnd('\', '/')
+    $dstResolved = if (Test-Path $ExtensionsDst) { (Resolve-Path $ExtensionsDst).Path.TrimEnd('\', '/') } else { "" }
+    if ($srcResolved -ine $dstResolved) {
+        if (Test-Path $ExtensionsDst) { Remove-Item -Path $ExtensionsDst -Recurse -Force }
+        Copy-Item -Path $ExtensionsSrc -Destination $ExtensionsDst -Recurse -Force
+    }
+    Write-Host "✅ Da cai dat extension vao: $ExtensionsDst" -ForegroundColor Green
+}
 
 # Them vao User PATH an toan (tranh trung lap va giu nguyen PATH hien tai)
 $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
@@ -212,7 +223,7 @@ try { & $BinaryDst skill install --force } catch { Write-Warning "Cai dat skill 
 try { & $BinaryDst skill install --agy --force } catch { Write-Warning "Cai dat skill cho Antigravity: $_" }
 
 $EscapedBinaryDst = $BinaryDst.Replace("\", "\\")
-$ExtensionsDir = [System.IO.Path]::Combine([string[]]@($ScriptDir, "extensions"))
+$ExtensionsDir = if (Test-Path $ExtensionsDst) { $ExtensionsDst } else { $ExtensionsSrc }
 
 Write-Host ""
 Write-Host "==================================================================" -ForegroundColor Green
