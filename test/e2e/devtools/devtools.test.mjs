@@ -22,7 +22,7 @@ function extension(method, params = {}, timeoutMs = 45000) {
   const id = ++sequence;
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => { pending.delete(id); reject(new Error(`Extension timeout: ${method}`)); }, timeoutMs);
-    pending.set(id, { resolve, reject, timer }); socket.send(JSON.stringify({ id, method, params }));
+    pending.set(id, { resolve, reject, timer }); socket.send(JSON.stringify({ id, method, params: { agentId: "test-agent", ...params } }));
   });
 }
 function host(method, params = {}, timeoutMs = 90000) {
