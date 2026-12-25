@@ -23,7 +23,7 @@ Các Chrome MCP server thông thường hay mở ra một cửa sổ trình duy�
 
 ### Q2: Agent Pilot có mất phí hay cần API key riêng không?
 
-**Hoàn toàn không.** Agent Pilot là phần mềm mã nguồn mở 100% miễn phí phát hành theo giấy phép MIT License. Toàn bộ binary Go CLI và tiện ích Chrome chạy offline trực tiếp trên máy tính của bạn, không thu thập dữ liệu và không yêu cầu đăng ký tài khoản hay API key đám mây nào.
+**Hoàn toàn không.** Agent Pilot là phần mềm mã nguồn mở 100% miễn phí phát hành theo giấy phép Apache License 2.0. Toàn bộ binary Go CLI và tiện ích Chrome chạy offline trực tiếp trên máy tính của bạn, không thu thập dữ liệu và không yêu cầu đăng ký tài khoản hay API key đám mây nào.
 
 ---
 

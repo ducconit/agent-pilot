@@ -1074,7 +1074,7 @@ npm run pack:bundle:windows   # Chỉ đóng gói bản Windows (windows-amd64)
 ```
 
 ---
-MIT License · Tác giả **DNT** ([@ducconit](https://github.com/ducconit)) · https://github.com/ducconit/agent-pilot
+Apache-2.0 License · Tác giả **DNT** ([@ducconit](https://github.com/ducconit)) · https://github.com/ducconit/agent-pilot
 
 ---
 
@@ -1983,7 +1983,7 @@ agent-pilot close
 | Đổi cổng mặc định `58765` | Đặt biến môi trường `export AGENT_PILOT_PORT=58765` hoặc cấu hình `Environment="AGENT_PILOT_PORT=..."` trong `~/.config/systemd/user/agent-pilot.service`. |
 
 ---
-MIT License · Tác giả **DNT** ([@ducconit](https://github.com/ducconit)) · https://github.com/ducconit/agent-pilot-extension
+Apache-2.0 License · Tác giả **DNT** ([@ducconit](https://github.com/ducconit)) · https://github.com/ducconit/agent-pilot-extension
 
 ---
 
@@ -2129,7 +2129,7 @@ agent-pilot skill install --agy --force    # Antigravity: ~/.gemini/config/skill
 | `Another debugger is already attached` | Đóng cửa sổ DevTools (<kbd>Cmd + Option + I</kbd>) trên tab đang điều khiển rồi thử lại. |
 
 ---
-MIT License · Tác giả **DNT** ([@ducconit](https://github.com/ducconit)) · https://github.com/ducconit/agent-pilot-extension
+Apache-2.0 License · Tác giả **DNT** ([@ducconit](https://github.com/ducconit)) · https://github.com/ducconit/agent-pilot-extension
 
 ---
 
@@ -2282,7 +2282,7 @@ agent-pilot.exe close
 | `Another debugger is already attached` | Đóng cửa sổ DevTools (`F12`) trên tab đang điều khiển rồi thử lại. |
 
 ---
-MIT License · Tác giả **DNT** ([@ducconit](https://github.com/ducconit)) · https://github.com/ducconit/agent-pilot-extension
+Apache-2.0 License · Tác giả **DNT** ([@ducconit](https://github.com/ducconit)) · https://github.com/ducconit/agent-pilot-extension
 
 ---
 
@@ -2462,7 +2462,7 @@ Các Chrome MCP server thông thường hay mở ra một cửa sổ trình duy�
 
 ### Q2: Agent Pilot có mất phí hay cần API key riêng không?
 
-**Hoàn toàn không.** Agent Pilot là phần mềm mã nguồn mở 100% miễn phí phát hành theo giấy phép MIT License. Toàn bộ binary Go CLI và tiện ích Chrome chạy offline trực tiếp trên máy tính của bạn, không thu thập dữ liệu và không yêu cầu đăng ký tài khoản hay API key đám mây nào.
+**Hoàn toàn không.** Agent Pilot là phần mềm mã nguồn mở 100% miễn phí phát hành theo giấy phép Apache License 2.0. Toàn bộ binary Go CLI và tiện ích Chrome chạy offline trực tiếp trên máy tính của bạn, không thu thập dữ liệu và không yêu cầu đăng ký tài khoản hay API key đám mây nào.
 
 ---
 

@@ -89,4 +89,4 @@ npm run pack:bundle:windows   # Windows (windows-amd64)
 ```
 
 ---
-MIT License · Maintained by **DNT** ([@ducconit](https://github.com/ducconit)) · https://github.com/ducconit/agent-pilot
+Apache-2.0 License · Maintained by **DNT** ([@ducconit](https://github.com/ducconit)) · https://github.com/ducconit/agent-pilot
