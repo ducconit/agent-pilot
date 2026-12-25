@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.6.1] - 2026-12-26
+
+### 🐛 Fixed
+- **Extension screenshot `overwrite` parity & safety guards (`cli/bridge/screenshot.go`, `cli/mcp/dispatch.go`)**: Added `SaveScreenshotDataURLWithOptions` so extension captures honor `overwrite` consistently with isolated DevTools captures (`O_EXCL` when `overwrite: false`, refusing symbolic links and directories when `overwrite: true`).
+- **Parent-to-subagent isolated context cleanup (`devtools/browser.mjs`, `devtools/runner.mjs`)**: Added `Browsers.owns(entryOwner, callerOwner)` so parent MCP sessions can list and close leaked child contexts (`<parent>:<subagent>` / `<parent>:run_*`) while keeping sibling subagents and foreign sessions strictly isolated.
+- **MCP affinity fallback & orphan pruning (`cli/mcp/dispatch.go`, `cli/mcp/codemode_exec.go`)**: Added `contextId` affinity fallback when a `tabId` is untracked, pruned child tab identities and `agentLastTabId` on `closeContext`, and tracked implicitly created `isolatedContext` instances plus child-tab cleanup in Code Mode (`unclosedContextIds` / `unclosedTabIds`).
+
+---
+
 ## [1.6.0] - 2026-12-25
 
 ### ⚠️ Breaking Change (Default MCP Mode)
