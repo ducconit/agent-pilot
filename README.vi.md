@@ -39,7 +39,7 @@
 
 Dự án giúp các AI Coding Agent và kỹ sư QA/QC **điều khiển trình duyệt thuận tiện, tốn ít token nhất**, đồng thời trang bị trọn bộ công cụ chuyên dụng cho **Kiểm thử Web (Web Testing), QA/QC và Debug ứng dụng Web**:
 
-- **Tiết Kiệm Tối Đa Token (>50% Savings, giảm 96.9% schema MCP)**: Cây DOM tương tác được rút gọn thông minh (`@1`, `@2`), cơ chế thực thi gộp lệnh (Batch Execution) và **MCP Code Mode** thuần Go (`agent-pilot mcp --mode code`) giảm mạnh lượng token tiêu thụ trên cả hai chế độ **Skills + CLI** và **MCP**.
+- **Tiết Kiệm Tối Đa Token (>50% Savings, giảm 96.9% schema MCP)**: Cây DOM tương tác được rút gọn thông minh (`@1`, `@2`), cơ chế thực thi gộp lệnh (Batch Execution) và **MCP Code Mode** thuần Go mặc định (`agent-pilot mcp`) giảm mạnh lượng token tiêu thụ trên cả hai chế độ **Skills + CLI** và **MCP**.
 - **Chụp Màn Hình & Ghi Chú Thích (Annotated Screenshots & Set-of-Marks)**: Chụp vùng nhìn thấy, toàn trang (full-page) hoặc từng phần tử; tự động khoanh vùng highlight lỗi, dán nhãn số Set-of-Marks (@1, @2...) không làm biến dạng DOM, và đóng dấu tiêu đề báo cáo QA.
 - **Quay Video Luồng Thao Tác (Video Recording)**: Ghi lại video `.mp4` toàn bộ quá trình kiểm thử tự động và tái hiện lỗi (bao gồm quỹ đạo chuột ảo neon và hiệu ứng sóng click).
 - **Ghi Nhận, Replay Thao Tác & Xuất Code Playwright**: Ghi lại chuỗi tương tác thực tế của người dùng hoặc AI, phát lại (replay) kịch bản tức thì và xuất trực tiếp ra mã nguồn kiểm thử **Playwright** hoàn chỉnh.
@@ -80,39 +80,39 @@ Không cài thêm bất kỳ npm dependency nào. Tự nhận diện OS (`linux-
 | 🍎 **macOS (`darwin-arm64`)** | `~/.agent-pilot/bin/agent-pilot` | `~/.agent-pilot/extensions` | `launchd` (`~/Library/LaunchAgents/com.agentpilot.bridge.plist`, log `~/Library/Logs/agent-pilot.{log,err}`) | `~/.agents/skills/agent-pilot` |
 | 🪟 **Windows (`win32-x64`)** | `%USERPROFILE%\.agent-pilot\bin\agent-pilot.exe` | `%USERPROFILE%\.agent-pilot\extensions` | Task Scheduler (`AgentPilotBridge`) | `%USERPROFILE%\.agents\skills\agent-pilot` |
 
-> **Lưu ý:** Dữ liệu người dùng (`inbox/`, `artifacts/`) trong `~/.agent-pilot` luôn được giữ nguyên khi nâng cấp. Việc thêm `PATH` là idempotent (`.bashrc`, `.zshrc`, `.profile`, `fish`, và Windows User `PATH`). Hỗ trợ các cờ `--dry-run`, `--dir <path>`, `--bin-dir <path>`, `--no-path`, `--no-service`, `--no-skill`.
+> **Lưu ý:** Dữ liệu người dùng (`inbox/`, `artifacts/`) trong `~/.agent-pilot` luôn được giữ nguyên khi nâng cấp. Việc thêm `PATH` là idempotent (`.bashrc`, `.zshrc`, `.profile`, `fish`, và Windows User `PATH`). Nếu chỉ dùng **1 IDE MCP duy nhất**, bạn có thể thêm `--no-service` vì `agent-pilot mcp` tự bật Embedded Bridge khi cổng `58765` trống (giữ service nếu chạy đa agent, CLI rời hoặc Feedback Studio). Hỗ trợ `--dry-run`, `--dir <path>`, `--bin-dir <path>`, `--no-path`, `--no-service`, `--no-skill`.
 
-### 🤖 1 Prompt Tự Cài Đặt Bằng AI Agent (MCP Code Mode — Khuyên Dùng)
+### 🤖 1 Prompt Tự Cài Đặt Bằng AI Agent (MCP Code Mode — Mặc Định)
 
-Copy đúng prompt theo hệ điều hành của bạn gửi cho AI coding agent (**Google Antigravity**, **Claude Code**, **Cursor**, **Windsurf**, **Codex** — hỗ trợ tốt cả tiếng Việt lẫn đa ngôn ngữ). Agent sẽ tự tải, cài dịch vụ nền, cài skill và cấu hình sẵn **MCP Code Mode (`--mode code`)**:
+Copy đúng prompt theo hệ điều hành của bạn gửi cho AI coding agent (**Google Antigravity**, **Claude Code**, **Cursor**, **Windsurf**, **Codex** — hỗ trợ tốt cả tiếng Việt lẫn đa ngôn ngữ). Agent sẽ tự tải, cài dịch vụ nền, cài skill và cấu hình sẵn **MCP Code Mode (mặc định)**:
 
 **🐧 Linux / Ubuntu (`linux-x64`):**
 ```text
-Hãy tự cài đặt Agent Pilot trên Linux/Ubuntu và cấu hình sẵn MCP Code Mode (`--mode code`):
-1. Chạy `npx -y github:ducconit/agent-pilot install` (nếu không có `npx`, tải `agent-pilot-*-linux.zip` từ https://github.com/ducconit/agent-pilot/releases/latest, giải nén vào thư mục tạm và chạy `./install.sh`, không dùng sudo nếu không bắt buộc).
-2. Kiểm tra `~/.agent-pilot/bin/agent-pilot --version`, `~/.agent-pilot/bin/agent-pilot service status` và `curl -sS http://127.0.0.1:58765/health`.
-3. Cập nhật cấu hình MCP client của tôi (`mcpServers["agent-pilot"]`, ví dụ `~/.gemini/config/mcp_config.json`, Claude Desktop hoặc Cursor) với `"command": "<đường dẫn tuyệt đối tới ~/.agent-pilot/bin/agent-pilot>"`, `"args": ["mcp", "--mode", "code"]`, `"env": { "AGENT_PILOT_PORT": "58765" }`.
-4. Kiểm tra qua stdio xác nhận `agent-pilot mcp --mode code` trả đúng 2 tool: `pilot_search` và `pilot_execute`.
+Hãy tự cài đặt Agent Pilot trên Linux/Ubuntu và cấu hình sẵn MCP (Code Mode là mặc định):
+1. Chạy `npx -y github:ducconit/agent-pilot install` (thêm `--no-service` nếu chỉ dùng 1 IDE MCP; nếu không có `npx`, tải `agent-pilot-*-linux.zip` từ https://github.com/ducconit/agent-pilot/releases/latest, giải nén vào thư mục tạm và chạy `./install.sh`, không dùng sudo nếu không bắt buộc).
+2. Kiểm tra `~/.agent-pilot/bin/agent-pilot --version`, `~/.agent-pilot/bin/agent-pilot service status` (nếu có cài service) và `curl -sS http://127.0.0.1:58765/health`.
+3. Cập nhật cấu hình MCP client của tôi (`mcpServers["agent-pilot"]`, ví dụ `~/.gemini/config/mcp_config.json`, Claude Desktop hoặc Cursor) với `"command": "<đường dẫn tuyệt đối tới ~/.agent-pilot/bin/agent-pilot>"`, `"args": ["mcp"]`, `"env": { "AGENT_PILOT_PORT": "58765" }`.
+4. Kiểm tra qua stdio xác nhận `agent-pilot mcp` trả đúng 2 tool: `pilot_search` và `pilot_execute`.
 5. In ra đường dẫn tuyệt đối của thư mục extension (`~/.agent-pilot/extensions`) để tôi mở `chrome://extensions` và bấm Load unpacked.
 ```
 
 **🍎 macOS (Apple Silicon `darwin-arm64`):**
 ```text
-Hãy tự cài đặt Agent Pilot trên macOS và cấu hình sẵn MCP Code Mode (`--mode code`):
-1. Chạy `npx -y github:ducconit/agent-pilot install` (tự động gỡ cờ Gatekeeper quarantine và thêm `~/.agent-pilot/bin` vào PATH). Nếu không có `npx`, tải `agent-pilot-*-macos.zip` từ https://github.com/ducconit/agent-pilot/releases/latest, giải nén vào thư mục tạm, chạy `xattr -dr com.apple.quarantine` trên thư mục đó rồi chạy `./install.sh`.
-2. Kiểm tra `~/.agent-pilot/bin/agent-pilot --version`, `~/.agent-pilot/bin/agent-pilot service status` và `curl -sS http://127.0.0.1:58765/health`.
-3. Cập nhật cấu hình MCP client (`mcpServers["agent-pilot"]`) với `"command": "<đường dẫn tuyệt đối tới ~/.agent-pilot/bin/agent-pilot>"`, `"args": ["mcp", "--mode", "code"]`, `"env": { "AGENT_PILOT_PORT": "58765" }`.
-4. Kiểm tra qua stdio xác nhận `agent-pilot mcp --mode code` trả đúng 2 tool: `pilot_search` và `pilot_execute`.
+Hãy tự cài đặt Agent Pilot trên macOS và cấu hình sẵn MCP (Code Mode là mặc định):
+1. Chạy `npx -y github:ducconit/agent-pilot install` (tự động gỡ cờ Gatekeeper quarantine và thêm `~/.agent-pilot/bin` vào PATH; thêm `--no-service` nếu chỉ dùng 1 IDE MCP). Nếu không có `npx`, tải `agent-pilot-*-macos.zip` từ https://github.com/ducconit/agent-pilot/releases/latest, giải nén vào thư mục tạm, chạy `xattr -dr com.apple.quarantine` trên thư mục đó rồi chạy `./install.sh`.
+2. Kiểm tra `~/.agent-pilot/bin/agent-pilot --version`, `~/.agent-pilot/bin/agent-pilot service status` (nếu có cài service) và `curl -sS http://127.0.0.1:58765/health`.
+3. Cập nhật cấu hình MCP client (`mcpServers["agent-pilot"]`) với `"command": "<đường dẫn tuyệt đối tới ~/.agent-pilot/bin/agent-pilot>"`, `"args": ["mcp"]`, `"env": { "AGENT_PILOT_PORT": "58765" }`.
+4. Kiểm tra qua stdio xác nhận `agent-pilot mcp` trả đúng 2 tool: `pilot_search` và `pilot_execute`.
 5. In ra đường dẫn tuyệt đối của thư mục extension (`~/.agent-pilot/extensions`) để tôi nạp unpacked trong `chrome://extensions`.
 ```
 
 **🪟 Windows (`win32-x64`, PowerShell):**
 ```text
-Hãy tự cài đặt Agent Pilot trên Windows (PowerShell) và cấu hình sẵn MCP Code Mode (`--mode code`):
-1. Chạy `npx -y github:ducconit/agent-pilot install` (nếu không có `npx`, tải `agent-pilot-*-windows.zip` từ https://github.com/ducconit/agent-pilot/releases/latest, giải nén vào thư mục tạm và chạy `powershell -ExecutionPolicy Bypass -File .\install.ps1`).
-2. Kiểm tra `& "$env:USERPROFILE\.agent-pilot\bin\agent-pilot.exe" --version`, `& "$env:USERPROFILE\.agent-pilot\bin\agent-pilot.exe" service status` và `Invoke-RestMethod http://127.0.0.1:58765/health`.
-3. Cập nhật cấu hình MCP client (`mcpServers["agent-pilot"]`) với `"command": "<đường dẫn tuyệt đối đã escape \\ tới %USERPROFILE%\\.agent-pilot\\bin\\agent-pilot.exe>"`, `"args": ["mcp", "--mode", "code"]`, `"env": { "AGENT_PILOT_PORT": "58765" }`.
-4. Kiểm tra qua stdio xác nhận `agent-pilot.exe mcp --mode code` trả đúng 2 tool: `pilot_search` và `pilot_execute`.
+Hãy tự cài đặt Agent Pilot trên Windows (PowerShell) và cấu hình sẵn MCP (Code Mode là mặc định):
+1. Chạy `npx -y github:ducconit/agent-pilot install` (thêm `--no-service` nếu chỉ dùng 1 IDE MCP; nếu không có `npx`, tải `agent-pilot-*-windows.zip` từ https://github.com/ducconit/agent-pilot/releases/latest, giải nén vào thư mục tạm và chạy `powershell -ExecutionPolicy Bypass -File .\install.ps1`).
+2. Kiểm tra `& "$env:USERPROFILE\.agent-pilot\bin\agent-pilot.exe" --version`, `& "$env:USERPROFILE\.agent-pilot\bin\agent-pilot.exe" service status` (nếu có cài service) và `Invoke-RestMethod http://127.0.0.1:58765/health`.
+3. Cập nhật cấu hình MCP client (`mcpServers["agent-pilot"]`) với `"command": "<đường dẫn tuyệt đối đã escape \\ tới %USERPROFILE%\\.agent-pilot\\bin\\agent-pilot.exe>"`, `"args": ["mcp"]`, `"env": { "AGENT_PILOT_PORT": "58765" }`.
+4. Kiểm tra qua stdio xác nhận `agent-pilot.exe mcp` trả đúng 2 tool: `pilot_search` và `pilot_execute`.
 5. In ra đường dẫn đầy đủ của thư mục extension (`%USERPROFILE%\.agent-pilot\extensions`) để tôi nạp unpacked trong `chrome://extensions`.
 ```
 
@@ -154,18 +154,18 @@ npx skills add https://github.com/ducconit/agent-pilot -g --all
 *(Gói đa nền tảng chứa sẵn binary cho Linux, macOS và Windows).*
 
 #### Cách B: Cấu Hình MCP Server (`stdio`)
-Thêm vào `claude_desktop_config.json`, `~/.gemini/config/mcp_config.json` hoặc Cursor Settings. **Khuyến nghị dùng Code Mode (`--mode code`)** — chỉ expose 2 tool thuần Go trong sandbox (`pilot_search` và `pilot_execute`, **giảm 96.9% dung lượng schema `tools/list`**, không cần Node.js, gộp vòng lặp/lọc/đóng tab trong 1 lượt):
+Thêm vào `claude_desktop_config.json`, `~/.gemini/config/mcp_config.json` hoặc Cursor Settings. **Pure-Go Code Mode là mặc định** — chỉ expose 2 tool thuần Go trong sandbox (`pilot_search` và `pilot_execute`, **giảm 96.9% dung lượng schema `tools/list`**, không cần Node.js, gộp vòng lặp/lọc/tái sử dụng tab trong 1 lượt):
 ```json
 {
   "mcpServers": {
     "agent-pilot": {
       "command": "agent-pilot",
-      "args": ["mcp", "--mode", "code"]
+      "args": ["mcp"]
     }
   }
 }
 ```
-*(Chỉ bỏ `"--mode", "code"` nếu bạn cần Classic Mode đầy đủ 68 tool `browser_*`, hoặc đặt biến môi trường `AGENT_PILOT_MCP_MODE=code`.)*
+*(Chỉ truyền `"args": ["mcp", "--mode", "classic"]` hoặc đặt `AGENT_PILOT_MCP_MODE=classic` nếu bạn cần Classic Mode đầy đủ 68 tool `browser_*`.)*
 
 #### Cách C: Tự Biên Dịch Từ Mã Nguồn (Dành Cho Nhà Phát Triển)
 ```bash

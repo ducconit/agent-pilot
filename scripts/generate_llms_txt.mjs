@@ -25,7 +25,7 @@ const EN_SECTIONS = [
     heading: "Getting Started & Setup",
     items: [
       { file: "USAGE_GUIDE.md", title: "Usage Guide & Installation", desc: "1-prompt AI agent auto-install (Linux, macOS, Windows), CLI & MCP Code Mode walkthrough." },
-      { file: "ANTIGRAVITY_INTEGRATION.md", title: "AI Agent Integration (Skills, CLI & MCP)", desc: "Recommended MCP Code Mode (`--mode code`), Classic Mode, and multi-agent configuration." },
+      { file: "ANTIGRAVITY_INTEGRATION.md", title: "AI Agent Integration (Skills, CLI & MCP)", desc: "Default Pure-Go MCP Code Mode (`agent-pilot mcp`), opt-in Classic Mode (`--mode classic`), and multi-agent configuration." },
       { file: "PROMPT_RECIPES.md", title: "Prompt Recipes", desc: "Ready-to-use natural language prompts for QA, screenshots, debugging, and automation." },
       { file: "BUNDLE_README.md", title: "OS Release Bundles", desc: "Platform-specific release archives with static Go binaries and 1-step installers." },
     ],
@@ -59,7 +59,7 @@ const VI_SECTIONS = [
     heading: "Bắt Đầu & Cài Đặt",
     items: [
       { file: "vi/USAGE_GUIDE.md", title: "Sổ Tay Sử Dụng & Cài Đặt", desc: "3 prompt tự cài đặt cho AI Agent (Linux, macOS, Windows), hướng dẫn CLI và MCP Code Mode." },
-      { file: "vi/ANTIGRAVITY_INTEGRATION.md", title: "Tích Hợp AI Agent (Skills, CLI & MCP)", desc: "Cấu hình MCP Code Mode (`--mode code`, khuyên dùng), Classic Mode và đa agent." },
+      { file: "vi/ANTIGRAVITY_INTEGRATION.md", title: "Tích Hợp AI Agent (Skills, CLI & MCP)", desc: "MCP Code Mode mặc định (`agent-pilot mcp`), Classic Mode (`--mode classic`) và cấu hình đa agent." },
       { file: "vi/PROMPT_RECIPES.md", title: "Mẫu Prompt Thực Chiến", desc: "Các prompt mẫu cho QA, chụp ảnh chú thích, debug và kiểm thử tự động." },
       { file: "vi/BUNDLE_README.md", title: "Gói Cài Đặt Theo OS", desc: "Cấu trúc gói phát hành tĩnh cho Linux, macOS và Windows." },
     ],
@@ -189,12 +189,13 @@ const en = buildLocale({
   fullTitle: "Agent Pilot",
   summary:
     `Local browser automation bridge (${VERSION}) for AI agents over a single shared port (58765). ` +
-    `Supports Skills + standalone Go CLI and stdio MCP — **Pure-Go MCP Code Mode (\`agent-pilot mcp --mode code\`) is recommended** ` +
-    `(2 sandboxed tools, 96.9% smaller schema, zero Node.js required).`,
+    `Supports Skills + standalone Go CLI and stdio MCP — **Pure-Go MCP Code Mode (\`agent-pilot mcp\`) is the default** ` +
+    `(2 sandboxed tools, 96.9% smaller schema, zero Node.js required; use \`--mode classic\` for 68 discrete tools).`,
   introLines: [
     "Key facts for AI agents:",
-    "- Recommended MCP setup: `\"command\": \"agent-pilot\", \"args\": [\"mcp\", \"--mode\", \"code\"]` (or `AGENT_PILOT_MCP_MODE=code`).",
+    "- Default MCP setup (Code Mode): `\"command\": \"agent-pilot\", \"args\": [\"mcp\"]` (use `\"--mode\", \"classic\"` or `AGENT_PILOT_MCP_MODE=classic` only for 68 discrete tools).",
     "- Code Mode exposes `pilot_search` and `pilot_execute` inside a Pure-Go Sobek JS sandbox (`timeoutMs` default `60000`, `maxCalls` default `150`, max `500`).",
+    "- Single-IDE MCP users can skip the background service (`--no-service`) because `agent-pilot mcp` auto-starts an embedded bridge when port `58765` is free.",
     "- Multi-agent isolation uses per-agent Chrome Tab Groups (`🤖 <AgentName>`) and `tabOwners` persistence.",
     "- Repository: https://github.com/ducconit/agent-pilot | Releases: https://github.com/ducconit/agent-pilot/releases",
   ],
@@ -213,12 +214,13 @@ const vi = buildLocale({
   fullTitle: "Agent Pilot (Tiếng Việt)",
   summary:
     `Cầu nối điều khiển trình duyệt cục bộ (${VERSION}) cho AI Agent trên một cổng chung (58765). ` +
-    `Hỗ trợ Skills + Go CLI độc lập và stdio MCP — **khuyến nghị dùng Pure-Go MCP Code Mode (\`agent-pilot mcp --mode code\`)** ` +
-    `(2 tool trong sandbox, giảm 96.9% schema, không cần Node.js).`,
+    `Hỗ trợ Skills + Go CLI độc lập và stdio MCP — **Pure-Go MCP Code Mode (\`agent-pilot mcp\`) là mặc định** ` +
+    `(2 tool trong sandbox, giảm 96.9% schema, không cần Node.js; dùng \`--mode classic\` nếu cần 68 tool rời).`,
   introLines: [
     "Thông tin quan trọng cho AI Agent:",
-    "- Cấu hình MCP khuyên dùng: `\"command\": \"agent-pilot\", \"args\": [\"mcp\", \"--mode\", \"code\"]` (hoặc `AGENT_PILOT_MCP_MODE=code`).",
+    "- Cấu hình MCP mặc định (Code Mode): `\"command\": \"agent-pilot\", \"args\": [\"mcp\"]` (chỉ thêm `\"--mode\", \"classic\"` hoặc `AGENT_PILOT_MCP_MODE=classic` nếu cần 68 tool rời).",
     "- Code Mode chỉ expose `pilot_search` và `pilot_execute` trong sandbox Pure-Go Sobek (`timeoutMs` mặc định `60000`, `maxCalls` mặc định `150`, tối đa `500`).",
+    "- Người dùng chỉ chạy 1 IDE MCP có thể cài kèm `--no-service` vì `agent-pilot mcp` tự mở Embedded Bridge khi cổng `58765` trống.",
     "- Cô lập đa agent qua Chrome Tab Group riêng (`🤖 <AgentName>`) và `tabOwners`.",
     "- Repository: https://github.com/ducconit/agent-pilot | Releases: https://github.com/ducconit/agent-pilot/releases",
   ],

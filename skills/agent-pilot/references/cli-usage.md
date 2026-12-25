@@ -482,11 +482,14 @@ agent-pilot feedback wait 120
 # Start standalone bridge server in foreground (default port 58765)
 agent-pilot server [--port 58765]
 
-# Start MCP server over stdio (Recommended: Pure-Go Code Mode with 2 tools)
-agent-pilot mcp --mode code
+# Start MCP server over stdio (Default: Pure-Go Code Mode with 2 tools)
+agent-pilot mcp
 
-# Export all MCP JSON tool schemas to target directory
-agent-pilot export-mcp ./mcp/agent-pilot
+# Opt-in Classic Mode (68 discrete browser_* tools)
+agent-pilot mcp --mode classic
+
+# Export MCP JSON tool schemas (default: code mode; pass --mode classic for all 68 schemas)
+agent-pilot export-mcp ./mcp/agent-pilot --mode classic
 ```
 
 ---

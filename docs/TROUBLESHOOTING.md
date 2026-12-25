@@ -149,12 +149,12 @@ In your MCP configuration file (`claude_desktop_config.json`, `~/.gemini/antigra
   "mcpServers": {
     "agent-pilot": {
       "command": "/Users/YOUR_USERNAME/.agent-pilot/bin/agent-pilot",
-      "args": ["mcp", "--mode", "code"]
+      "args": ["mcp"]
     }
   }
 }
 ```
-*(Recommended: **MCP Code Mode** `--mode code`; omit `"--mode", "code"` only for Classic 68-tool mode.)*
+*(Pure-Go **MCP Code Mode** is the default since `v1.6.0`; add `"--mode", "classic"` only for Classic 68-tool mode.)*
 
 ---
 
@@ -241,7 +241,7 @@ Windows file paths use backslashes (`\`). In JSON configuration files, unescaped
 Double every backslash in your JSON paths:
 ```json
 {
-  "command": "C:\\Users\\Username\\.local\\bin\\agent-pilot.exe"
+  "command": "C:\\Users\\Username\\.agent-pilot\\bin\\agent-pilot.exe"
 }
 ```
 Or use forward slashes, which Windows handles correctly:

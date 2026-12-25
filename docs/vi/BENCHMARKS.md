@@ -70,13 +70,13 @@ Video và ảnh chụp màn hình thực tế trong quá trình benchmark:
 
 ---
 
-## 🚀 Benchmark MCP Code Mode Thuần Go (`--mode code`)
+## 🚀 Benchmark MCP Code Mode Thuần Go (Mặc Định)
 
 ### 1. Dung Lượng Schema & RAM Đa Agent (Stdio Cô Lập)
 
-Đo trên binary `agent-pilot` thực tế (`v1.4.0`, `github.com/grafana/sobek`, không cần Node.js):
+Đo trên binary `agent-pilot` thực tế (`github.com/grafana/sobek`, không cần Node.js):
 
-| Chỉ số | MCP Classic (`--mode classic`) | MCP Code Mode (`--mode code`) | Chênh lệch |
+| Chỉ số | MCP Classic (`--mode classic`) | MCP Code Mode (Mặc định) | Chênh lệch |
 | :--- | :---: | :---: | :---: |
 | Số tool trong `tools/list` | 68 | 2 (`pilot_search`, `pilot_execute`) | -66 tool |
 | Payload `tools/list` (minified) | 67,620 B (≈ 16,905 tok) | 2,077 B (≈ 519 tok) | **-96.9%** |
@@ -102,12 +102,12 @@ Video và ảnh chụp màn hình thực tế trong quá trình benchmark:
 
 ## 💡 Khuyến Nghị Khi Cấu Hình Cho AI Agent
 
-1. **Dùng MCP Code Mode (`agent-pilot mcp --mode code`) — Khuyến nghị mặc định cho MCP & QA nhiều bước**:
+1. **Dùng MCP Code Mode (`agent-pilot mcp`) — Mặc định cho MCP & QA nhiều bước**:
    - Phù hợp nhất khi quét nhiều route, phân trang, lọc log/DOM ngay trong JS, chạy trên host không có shell hoặc muốn giảm số turn trên context dài.
    - Giữ giá trị `return` gọn (< 2 KB) và luôn đóng tab trong `finally`.
 2. **Dùng Standalone CLI (`agent-pilot`) khi cần kết hợp chặt với shell**:
    - Lý tưởng cho CI, script seed DB/file, pipe qua `jq`, tải file nhị phân có cookie (`agent-pilot download`) và kiểm tra nhanh 1–2 lệnh rời.
-3. **Dùng MCP Classic (`agent-pilot mcp`) chỉ khi cần khám phá từng bước & duyệt quyền theo từng tool**:
+3. **Dùng MCP Classic (`agent-pilot mcp --mode classic`) chỉ khi cần khám phá từng bước & duyệt quyền theo từng tool**:
    - Tốt nhất khi hệ thống yêu cầu xác nhận riêng từng hành động trình duyệt.
 4. **Quy tắc chạy đồng thời nhiều Agent (Concurrency Rule)**:
    - Khi chạy nhiều agent đồng thời, đặt tên nhóm tab riêng (`--agent-name` / MCP `clientInfo.name`), truyền `--tab <id>` và `--port <58765>` rõ ràng để tránh xung đột tab giữa các agent.

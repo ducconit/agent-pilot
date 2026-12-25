@@ -27,24 +27,24 @@ Once installed, the agent automatically learns how to run compact CLI commands (
 ### Mode B: Model Context Protocol (MCP) Server
 For MCP-enabled IDEs and desktop clients, Agent Pilot includes a built-in stdio MCP server with two modes (both share the same bridge and require zero Node.js):
 
-1. **Code Mode — Recommended (`--mode code` or `AGENT_PILOT_MCP_MODE=code`, 2 tools: `pilot_search`, `pilot_execute`):** runs sandboxed JavaScript inside an embedded Pure-Go `grafana/sobek` runtime. Cuts `tools/list` schema size by **96.9%** (`67,620 B` → `2,077 B`) and lets agents execute loops, conditionals, filtering, and `try/catch` / `finally` tab cleanup in a single tool call. Supports both sync (`pilot.openTab(...)`) and `await` syntax; see `skills/agent-pilot/examples/codemode-examples.js` for 6 ready-to-use patterns.
-2. **Classic Mode (default fallback, 68 discrete `browser_*` tools):** use only when step-by-step exploratory browsing or granular per-tool approval UIs are required.
+1. **Code Mode — Default (`agent-pilot mcp`, 2 tools: `pilot_search`, `pilot_execute`):** runs sandboxed JavaScript inside an embedded Pure-Go `grafana/sobek` runtime. Cuts `tools/list` schema size by **96.9%** (`67,620 B` → `2,077 B`) and lets agents execute loops, conditionals, filtering, and `try/catch` / `finally` tab cleanup in a single tool call. Supports both sync (`pilot.openTab(...)`) and `await` syntax; see `skills/agent-pilot/examples/codemode-examples.js` for 6 ready-to-use patterns.
+2. **Classic Mode (opt-in via `--mode classic` or `AGENT_PILOT_MCP_MODE=classic`, 68 discrete `browser_*` tools):** use only when step-by-step exploratory browsing or granular per-tool approval UIs are required.
 
 ```json
 {
   "mcpServers": {
     "agent-pilot": {
       "command": "agent-pilot",
-      "args": ["mcp", "--mode", "code"]
+      "args": ["mcp"]
     }
   }
 }
 ```
-*(Omit `"--mode", "code"` for Classic Mode with all 68 tools. Sandbox guardrails enforce `256 KiB` script cap, `timeoutMs` default `60000` (max `300000`), `maxCalls` default `150` (max `500`), bounded logs/output, `unclosedTabIds` + `failedCall` error context, and `bridge.SanitizeData` redaction.)*
+*(Code Mode is the default since `v1.6.0`; pass `"args": ["mcp", "--mode", "classic"]` for Classic Mode with all 68 tools. Sandbox guardrails enforce `256 KiB` script cap, `timeoutMs` default `60000` (max `300000`), `maxCalls` default `150` (max `500`), bounded logs/output, `unclosedTabIds` + `failedCall` error context, and `bridge.SanitizeData` redaction.)*
 
 | AI Agent / Tool | Supported Modes | Configuration File / Command |
 | :--- | :--- | :--- |
-| **Claude Code** | Skills + CLI, MCP | `npx skills add ...` or `claude mcp add agent-pilot -- agent-pilot mcp --mode code` |
+| **Claude Code** | Skills + CLI, MCP | `npx skills add ...` or `claude mcp add agent-pilot -- agent-pilot mcp` |
 | **Cursor** | Skills + CLI, MCP | `.cursor/mcp.json` or `~/.cursor/mcp.json` |
 | **Windsurf** | Skills + CLI, MCP | `~/.codeium/windsurf/mcp_config.json` |
 | **Google Antigravity** | Skills + CLI, MCP | `~/.gemini/config/mcp_config.json` or `skills/` |
@@ -170,11 +170,12 @@ Add the following configuration to your Antigravity MCP settings (`~/.gemini/con
   "mcpServers": {
     "agent-pilot": {
       "command": "agent-pilot",
-      "args": ["mcp", "--mode", "code"]
+      "args": ["mcp"]
     }
   }
 }
 ```
+*(Pure-Go Code Mode is the default; add `"--mode", "classic"` only if you need all 68 discrete `browser_*` tools. Single-IDE MCP-only users do not need a background daemon — `agent-pilot mcp` auto-starts an Embedded Bridge on port `58765` when the port is free.)*
 
 ### 4.3. Key MCP Tools Provided to AI Agents (68 Tools):
 1. `browser_open_tab(url, active)`: Opens a new tab (defaults to background to preserve developer focus; groups into `🤖 Agent Pilot`).

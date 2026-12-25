@@ -3,7 +3,7 @@
 Dedicated installation bundle for **Ubuntu / Debian / Linux (x86_64 / amd64)**, packaging the Chrome Extension, static MCP Server binary, and Agent Skill:
 
 ```text
-agent-pilot-v1.5.2-linux/
+agent-pilot-v1.6.0-linux/
 ├── extensions/            Chrome Extension (Manifest V3) — loaded unpacked in Chrome/Chromium
 ├── install.sh             1-step automated installation script for Ubuntu/Linux
 ├── skills/agent-pilot/    Agent Skill + scripts/agent-pilot native binary
@@ -70,12 +70,12 @@ Add to your AI agent MCP configuration (e.g. `~/.gemini/config/mcp_config.json`)
   "mcpServers": {
     "agent-pilot": {
       "command": "agent-pilot",
-      "args": ["mcp", "--mode", "code"]
+      "args": ["mcp"]
     }
   }
 }
 ```
-*(Recommended: **MCP Code Mode** `--mode code` exposes 2 Pure-Go sandboxed tools with a 96.9% smaller schema. Omit `"--mode", "code"` only if you need Classic 68-tool mode.)*
+*(**MCP Code Mode** is the default since `v1.6.0`: 2 Pure-Go sandboxed tools, 96.9% smaller schema. Add `"--mode", "classic"` only if you need Classic 68-tool mode.)*
 
 ---
 

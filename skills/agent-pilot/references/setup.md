@@ -16,7 +16,7 @@ Agent Pilot consists of two core components:
 npx -y github:ducconit/agent-pilot install
 ```
 
-Zero npm dependencies. Downloads the matching GitHub Release bundle (`linux-x64`, `darwin-arm64`, `win32-x64`), verifies SHA-256, installs everything under `~/.agent-pilot` (`%USERPROFILE%\.agent-pilot` on Windows, preserving `inbox/` and `artifacts/`), adds `bin/` to `PATH` idempotently (`--no-path` to skip), starts the background daemon, and installs the skill:
+Zero npm dependencies. Downloads the matching GitHub Release bundle (`linux-x64`, `darwin-arm64`, `win32-x64`), verifies SHA-256, installs everything under `~/.agent-pilot` (`%USERPROFILE%\.agent-pilot` on Windows, preserving `inbox/` and `artifacts/`), adds `bin/` to `PATH` idempotently (`--no-path` to skip), starts the background daemon (`--no-service` for single-IDE MCP-only users who rely on MCP's built-in Embedded Bridge), and installs the skill:
 
 | OS / Arch | Binary (`PATH`) | Chrome Extension (`Load unpacked`) | Background Service | Agent Skill |
 | :--- | :--- | :--- | :--- | :--- |
@@ -55,7 +55,7 @@ ls ~/.agents/skills/agent-pilot/SKILL.md
 
 ## 2. OS-Specific All-in-One Bundle Installation (Recommended)
 
-Each release provides 3 OS-specific bundles (`agent-pilot-v1.5.2-linux.zip`, `agent-pilot-v1.5.2-macos.zip`, `agent-pilot-v1.5.2-windows.zip`) containing:
+Each release provides 3 OS-specific bundles (`agent-pilot-v1.6.0-linux.zip`, `agent-pilot-v1.6.0-macos.zip`, `agent-pilot-v1.6.0-windows.zip`) containing:
 - `extensions/` — Chrome/Brave/Edge Manifest V3 unpacked extension
 - `skills/agent-pilot/scripts/agent-pilot` (`agent-pilot.exe` on Windows) — Pre-compiled standalone CLI & MCP server for that OS
 - `install.sh` / `install.ps1` — 1-step automated installer
@@ -65,18 +65,18 @@ Each release provides 3 OS-specific bundles (`agent-pilot-v1.5.2-linux.zip`, `ag
 ### Step 1: Run the 1-Step Installer (CLI + Background Service + Skill)
 - **Ubuntu / Linux**:
   ```bash
-  unzip agent-pilot-v1.5.2-linux.zip -d /tmp/agent-pilot
-  cd /tmp/agent-pilot/agent-pilot-v1.5.2-linux && ./install.sh
+  unzip agent-pilot-v1.6.0-linux.zip -d /tmp/agent-pilot
+  cd /tmp/agent-pilot/agent-pilot-v1.6.0-linux && ./install.sh
   ```
 - **macOS (Apple Silicon)**:
   ```bash
-  unzip agent-pilot-v1.5.2-macos.zip -d /tmp/agent-pilot
-  cd /tmp/agent-pilot/agent-pilot-v1.5.2-macos && ./install.sh
+  unzip agent-pilot-v1.6.0-macos.zip -d /tmp/agent-pilot
+  cd /tmp/agent-pilot/agent-pilot-v1.6.0-macos && ./install.sh
   ```
 - **Windows (PowerShell)**:
   ```powershell
-  Expand-Archive .\agent-pilot-v1.5.2-windows.zip -DestinationPath "$env:TEMP\agent-pilot"
-  cd "$env:TEMP\agent-pilot\agent-pilot-v1.5.2-windows"
+  Expand-Archive .\agent-pilot-v1.6.0-windows.zip -DestinationPath "$env:TEMP\agent-pilot"
+  cd "$env:TEMP\agent-pilot\agent-pilot-v1.6.0-windows"
   powershell -ExecutionPolicy Bypass -File .\install.ps1
   ```
 
@@ -137,7 +137,7 @@ agent-pilot service uninstall
 
 ## 4. MCP (Model Context Protocol) Client Setup
 
-To equip AI coding agents with Agent Pilot over `stdio`, add the snippet below to your IDE's MCP configuration. **Pure-Go Code Mode (`--mode code`) is recommended** (exposes 2 sandboxed tools — `pilot_search` and `pilot_execute`, **96.9% smaller schema**, zero Node.js required). Omit `"--mode", "code"` only if you need Classic Mode with all 68 discrete `browser_*` tools.
+To equip AI coding agents with Agent Pilot over `stdio`, add the snippet below to your IDE's MCP configuration. **Pure-Go Code Mode (`agent-pilot mcp`) is the default** (exposes 2 sandboxed tools — `pilot_search` and `pilot_execute`, **96.9% smaller schema**, zero Node.js required). Pass `"--mode", "classic"` (or set `AGENT_PILOT_MCP_MODE=classic`) only if you need Classic Mode with all 68 discrete `browser_*` tools.
 
 ### Google Antigravity / AGK
 Add to `~/.gemini/config/mcp_config.json`:
@@ -146,7 +146,7 @@ Add to `~/.gemini/config/mcp_config.json`:
   "mcpServers": {
     "agent-pilot": {
       "command": "agent-pilot",
-      "args": ["mcp", "--mode", "code"]
+      "args": ["mcp"]
     }
   }
 }
@@ -161,7 +161,7 @@ Add to `claude_desktop_config.json`:
   "mcpServers": {
     "agent-pilot": {
       "command": "agent-pilot",
-      "args": ["mcp", "--mode", "code"]
+      "args": ["mcp"]
     }
   }
 }
@@ -171,7 +171,7 @@ Add to `claude_desktop_config.json`:
 In Cursor Settings -> Features -> MCP Servers -> Add New MCP Server:
 - **Name**: `agent-pilot`
 - **Type**: `command`
-- **Command**: `agent-pilot mcp --mode code`
+- **Command**: `agent-pilot mcp`
 
 ---
 

@@ -3,10 +3,10 @@
 Use the MCP interface for conversational agents and IDEs. The MCP server runs over stdio (`agent-pilot mcp`) while the Go bridge and Chrome extension remain shared local services.
 
 Two MCP server modes are supported:
-- **Classic mode (default):** `agent-pilot mcp` (or `--mode classic`) exposes all 68 discrete `browser_*` tools. Best for step-by-step exploratory browsing and per-tool approval UIs.
-- **Code Mode (Pure Go sandbox, no Node.js):** `agent-pilot mcp --mode code` (or `AGENT_PILOT_MCP_MODE=code`) exposes only 2 compact tools — `pilot_search` and `pilot_execute` (~97% smaller `tools/list` schema). Scripts run in an isolated Pure-Go Sobek JS sandbox with only `pilot.*` SDK methods and `console.log`/`warn`/`error` (no `fs`, `net`, `fetch`, `process`, or `require`). Supports loops, conditionals, filtering, `try/catch`, top-level `return`, `pilot.sleep(ms)`, `pilot.call(name, params?)`, `pilot.methods()`, and both sync (`pilot.openTab(...)`) and `await` syntax.
+- **Code Mode (default, Pure Go sandbox, no Node.js):** `agent-pilot mcp` exposes only 2 compact tools — `pilot_search` and `pilot_execute` (~97% smaller `tools/list` schema). Scripts run in an isolated Pure-Go Sobek JS sandbox with only `pilot.*` SDK methods and `console.log`/`warn`/`error` (no `fs`, `net`, `fetch`, `process`, or `require`). Supports loops, conditionals, filtering, `try/catch`, top-level `return`, `pilot.sleep(ms)`, `pilot.call(name, params?)`, `pilot.methods()`, and both sync (`pilot.openTab(...)`) and `await` syntax.
+- **Classic Mode (opt-in):** `agent-pilot mcp --mode classic` (or `AGENT_PILOT_MCP_MODE=classic`) exposes all 68 discrete `browser_*` tools. Use only when step-by-step exploratory browsing or per-tool approval UIs are required.
 
-### Code Mode workflow (`--mode code`)
+### Code Mode workflow (default)
 
 1. Call `pilot_search({})` for the category index, or `pilot_search({ query: "network" })` / `pilot_search({ names: ["openTab", "snapshot"] })` for exact parameter docs.
 2. Run multi-step logic in `pilot_execute` and return only the filtered summary. Keep tabs in the background (do NOT pass `active: true` unless asked or measuring Web Vitals), reuse one tab across turns (`pilot.openTab({ url })` auto-reuses your session's open tab; use `pilot.navigate({ tabId, url })` for next routes; pass `newTab: true` only for parallel tabs), and close only when the entire task is complete:
@@ -21,8 +21,10 @@ return { tabId: tab.id, consoleErrors: diag.consoleErrors?.length || 0, failedRe
 
 Guardrails enforced automatically: script size cap (`256 KiB`), hard timeout (`timeoutMs`, default `60000`, max `300000`), tool-call quota (`maxCalls`, default `150`, max `500`), log/output caps, `unclosedTabIds` + `failedCall` reporting on failure, and bridge secret redaction.
 
-Practical Code Mode rules (see [codemode-examples.js](../examples/codemode-examples.js) for 6 full patterns covering multi-route sweeps, Basic Auth + `fetch`, conditional snapshots, responsive viewports, `pilot.call`, and Playwright export):
-- Keep `return` compact (`< 2 KB`): slice `innerText` / error bodies inside JS and return counts, statuses, and screenshot file paths rather than raw page dumps.
+Practical Code Mode rules (see [codemode-examples.js](../examples/codemode-examples.js) for 7 full patterns covering multi-route sweeps, Basic Auth + `fetch`, conditional snapshots, responsive viewports, `pilot.call`, Playwright export, and parallel multi-agent workers):
+- **Parallel / multi-agent pattern:** Pass a distinct `agentName` (and optional `agentColor`) on `pilot_execute` or `pilot.openTab` so each worker gets its own Chrome Tab Group and isolated tab-reuse scope without colliding with sibling agents. For heavy parallel QA/RBAC (different logins or concurrent visual captures), prefer `pilot.createContext({ name, headless: true })` per worker (and always close it in `finally`).
+- `pilot.*` calls are synchronous and return plain values, not Promises — wrap failures in `try/catch` (do not call `.catch()` or `.then()`).
+- Keep `return` compact (`< 2 KB`): slice `innerText` / error bodies inside JS and return counts, statuses, and screenshot file paths rather than raw page dumps. On >512 KB overflow, inspect `largestFields` in the error envelope to trim the exact offending key.
 - After opening a page with HTTP Basic Auth (`openTab({ url, username, password })`), call `pilot.navigate({ tabId, url })` to the credential-free URL before running relative `fetch('/...')` inside `pilot.evaluate` (Chrome rejects relative `fetch` while `location.href` still contains embedded credentials).
 - For flows that will run repeatedly, turn on `pilot.recorderStart({ tabId })` during exploration and read `pilot.recorderExport({ tabId }).playwright` (main-frame scope; or promote the passing script directly) into a persistent Playwright `.spec.ts` test; add `expect(...)` assertions and replace `<SENSITIVE_VALUE>` with `process.env.*` / `storageState` so regression reruns cost ~0 LLM tokens.
 
@@ -147,7 +149,7 @@ Use `reload` for an unpacked extension update. Do not implement reload as `setEn
 
 ## Setup and schema refresh
 
-Run `agent-pilot mcp` (classic, 68 tools) or `agent-pilot mcp --mode code` (Code Mode, 2 tools) in the MCP client configuration. If the client exposes an old tool list, rebuild/export the schemas and refresh the client/provider cache:
+Run `agent-pilot mcp` (Code Mode, default, 2 tools) or `agent-pilot mcp --mode classic` (Classic, 68 tools) in the MCP client configuration. If the client exposes an old tool list, rebuild/export the schemas (`agent-pilot export-mcp <dir> --mode code|classic`) and refresh the client/provider cache:
 
 ```bash
 npm run build:cli

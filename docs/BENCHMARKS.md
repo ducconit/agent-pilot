@@ -70,13 +70,13 @@ Videos and screenshots recorded during benchmark:
 
 ---
 
-## 🚀 Pure-Go MCP Code Mode (`--mode code`) Benchmarks
+## 🚀 Pure-Go MCP Code Mode (Default) Benchmarks
 
 ### 1. Schema & Multi-Agent Memory Footprint (Isolated Stdio)
 
-Measured against the built `agent-pilot` binary (`v1.4.0`, `github.com/grafana/sobek`, zero Node.js):
+Measured against the built `agent-pilot` binary (`github.com/grafana/sobek`, zero Node.js):
 
-| Metric | MCP Classic (`--mode classic`) | MCP Code Mode (`--mode code`) | Change |
+| Metric | MCP Classic (`--mode classic`) | MCP Code Mode (Default) | Change |
 | :--- | :---: | :---: | :---: |
 | Tools advertised in `tools/list` | 68 | 2 (`pilot_search`, `pilot_execute`) | -66 tools |
 | `tools/list` minified payload | 67,620 B (≈ 16,905 tok) | 2,077 B (≈ 519 tok) | **-96.9%** |
@@ -102,12 +102,12 @@ Measured across the same long-running multi-route QA session (CLI targeted local
 
 ## 💡 Recommendations for AI Agents
 
-1. **Use MCP Code Mode (`agent-pilot mcp --mode code`) — Recommended default for MCP & multi-step QA**:
+1. **Use MCP Code Mode (`agent-pilot mcp`) — Default for MCP & multi-step QA**:
    - Best when scanning multiple routes, paginating, filtering noisy DevTools/DOM payloads inside JS, running in MCP-only hosts without shell access, or reducing turn count on long context sessions.
    - Keep script return values compact (< 2 KB) and always close tabs in `finally`.
 2. **Use Standalone CLI (`agent-pilot`) when combining with shell workflows**:
    - Ideal for CI, DB/file seeding, pipes (`jq`), authenticated binary downloads (`agent-pilot download`), and quick 1–2 command checks.
-3. **Use Classic MCP (`agent-pilot mcp`) only for step-by-step exploration & granular approvals**:
+3. **Use Classic MCP (`agent-pilot mcp --mode classic`) only for step-by-step exploration & granular approvals**:
    - Best when each individual browser action must pass a separate host-side permission prompt.
 4. **Concurrency Rule**:
    - When running multiple concurrent agents, use per-agent tab groups (`--agent-name` / MCP `clientInfo.name`), explicit `--tab <id>`, and `--port <58765>` to avoid cross-agent tab collision.

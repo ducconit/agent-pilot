@@ -213,9 +213,10 @@ For the complete command list and flags, see [cli-usage.md](cli-usage.md).
 agent-pilot service install
 agent-pilot service status
 agent-pilot service restart
-agent-pilot mcp --mode code             # Recommended: Pure-Go Code Mode (2 tools)
-agent-pilot mcp --bridge-port 58766     # Classic mode (68 tools) on custom port
-agent-pilot export-mcp mcp/agent-pilot
+agent-pilot mcp                         # Default: Pure-Go Code Mode (2 tools: pilot_search, pilot_execute)
+agent-pilot mcp --mode classic --bridge-port 58766   # Opt-in Classic mode (68 tools) on custom port
+agent-pilot export-mcp mcp/agent-pilot --mode classic
+agent-pilot export-mcp ~/.gemini/antigravity/mcp/agent-pilot --mode code
 ```
 
 Use the generated files in `mcp/agent-pilot/` when configuring or validating an MCP client. If a client shows fewer capabilities than those schemas, refresh its provider/tool cache before debugging the extension.

@@ -143,6 +143,10 @@
         "description": "Capture mode: 'visible' (default full screen viewport), 'full' (entire scrollable page), 'region', or 'element'",
         "type": "string"
       },
+      "overwrite": {
+        "description": "Overwrite existing file when path is explicitly provided (default: true). Set false to fail with EEXIST if the file already exists.",
+        "type": "boolean"
+      },
       "path": {
         "description": "Output file path to save screenshot image (default: OS temp directory screenshot_\u003cts\u003e.\u003cext\u003e)",
         "type": "string"
@@ -373,6 +377,10 @@
       "mode": {
         "description": "Capture mode: 'visible' (default full screen viewport), 'full' (entire scrollable page), 'region', or 'element'",
         "type": "string"
+      },
+      "overwrite": {
+        "description": "Overwrite existing file when path is explicitly provided (default: true). Set false to fail with EEXIST if the file already exists.",
+        "type": "boolean"
       },
       "path": {
         "description": "Output file path to save screenshot image (default: OS temp directory screenshot_\u003cts\u003e.\u003cext\u003e)",

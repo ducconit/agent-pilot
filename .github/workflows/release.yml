@@ -173,7 +173,7 @@ jobs:
 
           ---
 
-          ### 🤖 Cấu Hình MCP Server Cho AI Coding Assistant (Khuyên Dùng: Code Mode)
+          ### 🤖 Cấu Hình MCP Server Cho AI Coding Assistant (Mặc Định: Pure-Go Code Mode)
 
           Thêm vào file cấu hình MCP của agent (Antigravity `~/.gemini/config/mcp_config.json`,
           Claude Desktop, Cursor, Codex, OpenCode…):
@@ -183,13 +183,13 @@ jobs:
             "mcpServers": {
               "agent-pilot": {
                 "command": "agent-pilot",
-                "args": ["mcp", "--mode", "code"],
+                "args": ["mcp"],
                 "env": { "AGENT_PILOT_PORT": "58765" }
               }
             }
           }
           ```
-          *(Bỏ `"--mode", "code"` nếu cần Classic Mode đầy đủ 68 tool `browser_*`.)*
+          *(Code Mode là mặc định từ v1.6.0 — chỉ thêm `"--mode", "classic"` hoặc `AGENT_PILOT_MCP_MODE=classic` nếu cần 68 tool `browser_*` rời. Nếu chỉ dùng 1 IDE MCP, có thể cài với `--no-service` vì MCP tự mở Embedded Bridge.)*
 
           ---
 
@@ -208,7 +208,7 @@ jobs:
           ---
 
           ### ✨ Tính Năng Nổi Bật
-          - **Pure-Go MCP Code Mode (`--mode code`)**: sandbox `grafana/sobek` (không cần Node.js) chỉ expose 2 tool (`pilot_search`, `pilot_execute`), **giảm 96.9%** dung lượng `tools/list` schema, `maxCalls` mặc định `150` (trần `500`), hỗ trợ vòng lặp/lọc dữ liệu/`try-catch`/`finally`.
+          - **Pure-Go MCP Code Mode (mặc định từ `v1.6.0`)**: sandbox `grafana/sobek` (không cần Node.js) chỉ expose 2 tool (`pilot_search`, `pilot_execute`), **giảm 96.9%** dung lượng `tools/list` schema, `maxCalls` mặc định `150` (trần `500`), hỗ trợ vòng lặp/lọc dữ liệu/`try-catch`/`finally`. Dùng `--mode classic` nếu cần 68 tool rời.
           - **68 công cụ MCP chuẩn hóa**: quản lý tab, click chuột ảo neon, gõ phím human-like, soi DOM,
             chụp ảnh chú thích (`png`/`jpeg`/`webp` + Set-of-Marks), batch actions, DevTools (Console/Network/Performance/Lighthouse/Heap/MP4 screencast) qua CDP.
           - **Visual UI Feedback Studio**: khoanh vùng ghim lỗi trực quan, 3 kênh giao tiếp

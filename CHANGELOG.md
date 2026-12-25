@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.6.0] - 2026-12-25
+
+### ⚠️ Breaking Change (Default MCP Mode)
+- **Pure-Go MCP Code Mode is now the default for `agent-pilot mcp`**:
+  - Running `agent-pilot mcp` (with no `--mode` flag and `AGENT_PILOT_MCP_MODE` unset) now launches **Code Mode** (2 sandboxed tools: `pilot_search`, `pilot_execute`, **96.9% smaller `tools/list` schema**, zero Node.js required).
+  - Existing MCP configs with `"args": ["mcp", "--mode", "code"]` remain 100% compatible; new configs can be shortened to `"args": ["mcp"]`.
+  - **Migration for Classic Mode (68 discrete `browser_*` tools):** pass `"args": ["mcp", "--mode", "classic"]` or set `AGENT_PILOT_MCP_MODE=classic`.
+
+### 🌟 Added
+- **`export-mcp --mode code|classic` (`cli/mcp/export.go`, `scripts/export_mcp.mjs`)**:
+  - `agent-pilot export-mcp` now accepts `--mode code|classic` (default: `code`) and automatically prunes stale `*.json` schema files from other modes.
+  - `npm run export:mcp` exports the 68 authoritative Classic schemas into `mcp/agent-pilot/` (repo SSOT) and the 2 Code Mode schemas (`pilot_search.json`, `pilot_execute.json`) into `~/.gemini/antigravity/mcp/agent-pilot/` without clobbering local Code Mode setups.
+- **Parallel Subagent Isolation & Concurrency Hardening (`cli/mcp/codemode_exec.go`, `cli/mcp/dispatch.go`, `extensions/background/tab-manager.js`, `devtools/`)**:
+  - Added optional `agentName` and `agentColor` scoping on `pilot_execute` (plus automatic ephemeral run scoping when concurrent runs share one session) so parallel subagents get isolated Chrome Tab Groups and per-agent tab affinity.
+  - Hardened tab reuse to skip busy tabs (`tabLockStates.autoCount > 0`) and serialized per-window tab-group updates (`runInWindowGroupQueue`).
+  - Added single-flight DevTools browser launch (`Browsers.browser()`), HTTP bridge connection-pool tuning (`MaxIdleConnsPerHost: 64`), and safe `overwrite` support for screenshots/artifacts (refusing symlinks, non-regular files, and `.git` paths).
+
+### 🔄 Changed
+- **Simplified Installers, Commands & Docs**: Updated `bin/agent-pilot.mjs`, OS installer scripts (`install.sh` / `install.ps1`), templates, skills, `llms.txt`, and EN/VI guides to use `"args": ["mcp"]` by default and documented `--no-service` for single-IDE MCP-only users (who can rely on MCP's built-in Embedded Bridge).
+
+---
+
 ## [1.5.2] - 2026-12-25
 
 ### 🔄 Changed

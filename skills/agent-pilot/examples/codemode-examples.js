@@ -1,4 +1,4 @@
-// Agent Pilot MCP Code Mode (`agent-pilot mcp --mode code`) Examples
+// Agent Pilot MCP Code Mode (`agent-pilot mcp`, default) Examples
 //
 // Each snippet is the `code` body passed to `pilot_execute`.
 // Rules for fast, token-efficient scripts:
@@ -7,7 +7,9 @@
 //      pass `newTab: true` only for parallel tabs). Close with `pilot.closeTab({ tabId })` when the full task finishes.
 //   3. Filter, slice, and summarize inside JS so `return` stays compact (< 2 KB).
 //   4. Save screenshots to disk (`format: "webp", quality: 75`) and return paths, not base64.
-//   5. Both sync (`pilot.openTab(...)`) and `await` syntax work; no `fs`/`fetch`/`process`.
+//   5. `pilot.*` calls are synchronous (use `try/catch`, not `.catch()`/`.then()`); no `fs`/`fetch`/`process`.
+//   6. For parallel workers/subagents, pass a distinct `agentName` (+ `agentColor`) on
+//      `pilot_execute` / `pilot.openTab`, or isolate each worker with `pilot.createContext({ name, headless: true })`.
 
 // ============================================================================
 // 1. Multi-route health sweep + conditional screenshot on failure
@@ -210,5 +212,42 @@ try {
   };
 } finally {
   pilot.closeTab({ tabId: tab.id });
+}
+*/
+
+// ============================================================================
+// 7. Parallel subagent worker using an isolated headless context
+//    Pass a distinct `agentName` / `agentColor` per worker (or at top-level
+//    `pilot_execute({ agentName, agentColor, code })`).
+// ============================================================================
+/*
+const ctx = pilot.createContext({ name: "qa-worker-ops", headless: true });
+let tabId = null;
+try {
+  const tab = pilot.openTab({
+    contextId: ctx.contextId,
+    url: "http://127.0.0.1:3000/admin/dashboard",
+    agentName: "QA-Ops",
+    agentColor: "blue"
+  });
+  tabId = tab.id;
+  pilot.waitFor({ contextId: ctx.contextId, tabId, networkIdle: true, idleMs: 500 });
+  pilot.screenshot({
+    contextId: ctx.contextId,
+    tabId,
+    mode: "visible",
+    format: "webp",
+    quality: 75,
+    overwrite: true,
+    path: "qa-ops-dashboard.webp"
+  });
+  return { tabId, ok: true };
+} catch (err) {
+  return { ok: false, error: String(err.message || err).slice(0, 200) };
+} finally {
+  if (tabId !== null) {
+    try { pilot.closeTab({ contextId: ctx.contextId, tabId }); } catch (_) {}
+  }
+  try { pilot.closeContext({ contextId: ctx.contextId }); } catch (_) {}
 }
 */
