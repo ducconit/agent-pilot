@@ -85,28 +85,38 @@ let reconcilePromise = null;
  * Concurrent callers share a single in-flight pass via `reconcilePromise`, so a
  * burst of attaches does not trigger repeated chrome.debugger enumerations.
  */
+let autoReconciled = false;
+
 export async function reconcileDebuggerState() {
   if (reconcilePromise) return reconcilePromise;
   reconcilePromise = (async () => {
     try {
-      const targets = await new Promise((resolve) => {
+      const results = await new Promise((resolve) => {
         try {
-          chrome.debugger.getTargets((result) => resolve(Array.isArray(result) ? result : []));
+          chrome.debugger.getTargets((result) => {
+            if (chrome.runtime?.lastError) return resolve(null);
+            resolve(Array.isArray(result) ? result : []);
+          });
         } catch (_) {
-          resolve([]);
+          resolve(null);
         }
       });
-      for (const target of targets) {
-        if (!target || !target.attached) continue;
-        if (target.tabId === undefined || target.tabId === null || target.tabId < 0) continue;
-        if (attachedTabs.has(target.tabId)) continue;
-        const owned = await probeOwnedDebuggerSession(target.tabId);
-        if (owned) {
-          attachedTabs.add(target.tabId);
-          getBuffer(target.tabId);
-          await enableCdpDomains(target.tabId);
-          logDebug("reconcileDebuggerState adopted tab", target.tabId);
-        }
+      if (results !== null) {
+        const candidates = results.filter(
+          (t) => t && t.attached && t.tabId !== undefined && t.tabId !== null && t.tabId >= 0 && !attachedTabs.has(t.tabId)
+        );
+        await Promise.allSettled(
+          candidates.map(async (target) => {
+            const owned = await probeOwnedDebuggerSession(target.tabId);
+            if (owned) {
+              attachedTabs.add(target.tabId);
+              getBuffer(target.tabId);
+              await enableCdpDomains(target.tabId);
+              logDebug("reconcileDebuggerState adopted tab", target.tabId);
+            }
+          })
+        );
+        autoReconciled = true;
       }
     } catch (err) {
       logDebug("reconcileDebuggerState", err);
@@ -127,11 +137,12 @@ const inFlightDetaches = new Map();
  */
 export async function attachDebugger(tabId, broadcastFn = null) {
   if (inFlightAttaches.has(tabId)) return inFlightAttaches.get(tabId);
-  if (inFlightDetaches.has(tabId)) {
-    try { await inFlightDetaches.get(tabId); } catch (_) {}
-  }
+  const priorDetach = inFlightDetaches.get(tabId) || null;
 
   const attachPromise = (async () => {
+    if (priorDetach) {
+      try { await priorDetach; } catch (_) {}
+    }
     if (attachedTabs.has(tabId)) return { success: true, message: "Already attached" };
 
     // Guard: reject attaching to restricted internal schemes
@@ -144,7 +155,9 @@ export async function attachDebugger(tabId, broadcastFn = null) {
       }
     } catch (_) {}
 
-    await reconcileDebuggerState();
+    if (!autoReconciled) {
+      await reconcileDebuggerState();
+    }
     if (attachedTabs.has(tabId)) {
       return { success: true, message: "Reconciled existing session", reconciled: true };
     }
@@ -175,6 +188,11 @@ export async function attachDebugger(tabId, broadcastFn = null) {
         getBuffer(tabId);
         await enableCdpDomains(tabId);
 
+        if (!attachedTabs.has(tabId)) {
+          resolve({ success: false, error: "Debugger detached during initialization" });
+          return;
+        }
+
         if (typeof broadcastFn === "function") {
           broadcastFn({
             type: "DEBUGGER_STATUS_CHANGED",
@@ -204,11 +222,12 @@ export async function attachDebugger(tabId, broadcastFn = null) {
  */
 export async function detachDebugger(tabId, broadcastFn = null) {
   if (inFlightDetaches.has(tabId)) return inFlightDetaches.get(tabId);
-  if (inFlightAttaches.has(tabId)) {
-    try { await inFlightAttaches.get(tabId); } catch (_) {}
-  }
+  const priorAttach = inFlightAttaches.get(tabId) || null;
 
   const detachPromise = (async () => {
+    if (priorAttach) {
+      try { await priorAttach; } catch (_) {}
+    }
     if (!attachedTabs.has(tabId)) return { success: true };
     return await new Promise((resolve) => {
       chrome.debugger.detach({ tabId }, () => {

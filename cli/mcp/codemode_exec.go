@@ -30,6 +30,8 @@ var (
 )
 
 type codeModeToolRunner func(name string, args map[string]interface{}) (string, bool)
+type codeModeContextToolRunner func(ctx context.Context, name string, args map[string]interface{}) (string, bool)
+type codeModeValueContextToolRunner func(ctx context.Context, name string, args map[string]interface{}) (val interface{}, isRawText bool, isErr bool)
 
 type codeModeFailedCall struct {
 	Method string `json:"method"`
@@ -38,7 +40,7 @@ type codeModeFailedCall struct {
 }
 
 func executePilotCode(args map[string]interface{}) (string, bool) {
-	return runCodeModeScript(context.Background(), args, executeToolCall)
+	return runCodeModeScriptWithValueContext(context.Background(), args, executeToolCallValueContext)
 }
 
 func parseOptionalBoundedInt(args map[string]interface{}, key string, def, minVal, maxVal int) (int, error) {
@@ -70,6 +72,26 @@ func parseOptionalBoundedInt(args map[string]interface{}, key string, def, minVa
 }
 
 func runCodeModeScript(parentCtx context.Context, args map[string]interface{}, runner codeModeToolRunner) (string, bool) {
+	return runCodeModeScriptWithContext(parentCtx, args, func(_ context.Context, name string, a map[string]interface{}) (string, bool) {
+		return runner(name, a)
+	})
+}
+
+func runCodeModeScriptWithContext(parentCtx context.Context, args map[string]interface{}, runner codeModeContextToolRunner) (string, bool) {
+	return runCodeModeScriptWithValueContext(parentCtx, args, func(ctx context.Context, name string, a map[string]interface{}) (interface{}, bool, bool) {
+		resText, isErr := runner(ctx, name, a)
+		if isErr {
+			return resText, true, true
+		}
+		var parsed interface{}
+		if json.Unmarshal([]byte(resText), &parsed) == nil {
+			return parsed, false, false
+		}
+		return resText, true, false
+	})
+}
+
+func runCodeModeScriptWithValueContext(parentCtx context.Context, args map[string]interface{}, runner codeModeValueContextToolRunner) (string, bool) {
 	start := time.Now()
 	code, ok := args["code"].(string)
 	if !ok || strings.TrimSpace(code) == "" {
@@ -94,9 +116,7 @@ func runCodeModeScript(parentCtx context.Context, args map[string]interface{}, r
 	scopeAgentName := firstNonEmptyString(args, "agentName", "groupName")
 	scopeAgentColor := firstNonEmptyString(args, "agentColor", "groupColor")
 	sessionDefaultName := mcpSessionName()
-	mcpSessionMu.Lock()
-	baseSessionID := mcpSessionAgentID
-	mcpSessionMu.Unlock()
+	baseSessionID := mcpBaseAgentID()
 
 	scopeKey := baseSessionID
 	if scopeAgentName != "" {
@@ -133,10 +153,10 @@ func runCodeModeScript(parentCtx context.Context, args map[string]interface{}, r
 	}()
 
 	var (
-		logs           []string
-		logBytes       int
-		logsTruncated  bool
-		callsUsed      int
+		logs              []string
+		logBytes          int
+		logsTruncated     bool
+		callsUsed         int
 		lastTabID         int
 		openedTabs        = make(map[int]struct{})
 		openedTabContexts = make(map[int]string)
@@ -225,34 +245,37 @@ func runCodeModeScript(parentCtx context.Context, args map[string]interface{}, r
 		}
 
 		callsUsed++
-		resText, isErr := runner(entry.ToolName, argMap)
+		resVal, isRawText, isErr := runner(ctx, entry.ToolName, argMap)
 		if ctx.Err() != nil {
 			panic(vm.NewGoError(errCodeModeTimeout))
 		}
 		if isErr {
+			errText := fmt.Sprintf("%v", resVal)
+			if !isRawText {
+				if encoded, mErr := json.MarshalIndent(resVal, "", "  "); mErr == nil {
+					errText = string(encoded)
+				}
+			}
 			lastFailedCall = &codeModeFailedCall{
 				Method: entry.MethodName,
 				Tool:   entry.ToolName,
-				Error:  resText,
+				Error:  errText,
 			}
-			panic(vm.NewGoError(errors.New(resText)))
+			panic(vm.NewGoError(errors.New(errText)))
 		}
 
-		var parsed interface{}
-		if json.Unmarshal([]byte(resText), &parsed) == nil {
-			trackCodeModeResources(entry.ToolName, argMap, parsed, openedTabs, openedTabContexts, openedContexts, &lastTabID)
-			return vm.ToValue(parsed)
+		if isRawText {
+			trackCodeModeResources(entry.ToolName, argMap, nil, openedTabs, openedTabContexts, openedContexts, &lastTabID)
+			return vm.ToValue(resVal)
 		}
-		trackCodeModeResources(entry.ToolName, argMap, nil, openedTabs, openedTabContexts, openedContexts, &lastTabID)
-		return vm.ToValue(resText)
+		trackCodeModeResources(entry.ToolName, argMap, resVal, openedTabs, openedTabContexts, openedContexts, &lastTabID)
+		return vm.ToValue(resVal)
 	}
 
 	cat := codeModeCatalog()
 	pilotObj := vm.NewObject()
-	allMethods := make([]string, 0, len(cat.entries))
 	for i := range cat.entries {
 		entry := &cat.entries[i]
-		allMethods = append(allMethods, entry.MethodName)
 		_ = pilotObj.Set(entry.MethodName, func(call sobek.FunctionCall) sobek.Value {
 			var firstArg sobek.Value
 			if len(call.Arguments) > 0 {
@@ -261,7 +284,7 @@ func runCodeModeScript(parentCtx context.Context, args map[string]interface{}, r
 			return invokeTool(entry, firstArg)
 		})
 	}
-	sort.Strings(allMethods)
+	allMethods := cat.sortedMethods
 
 	_ = pilotObj.Set("call", func(call sobek.FunctionCall) sobek.Value {
 		if len(call.Arguments) == 0 || sobek.IsUndefined(call.Arguments[0]) || sobek.IsNull(call.Arguments[0]) {
@@ -291,12 +314,22 @@ func runCodeModeScript(parentCtx context.Context, args map[string]interface{}, r
 		if math.IsNaN(ms) || math.IsInf(ms, 0) || ms < 0 {
 			panic(vm.NewTypeError("pilot.sleep(ms) requires a non-negative finite number"))
 		}
-		timer := time.NewTimer(time.Duration(ms) * time.Millisecond)
+		const maxSafeMs = float64(math.MaxInt64 / int64(time.Millisecond))
+		var waitDur time.Duration
+		if ms >= maxSafeMs {
+			waitDur = time.Duration(math.MaxInt64)
+		} else {
+			waitDur = time.Duration(ms * float64(time.Millisecond))
+		}
+		timer := time.NewTimer(waitDur)
 		defer timer.Stop()
 		select {
 		case <-ctx.Done():
 			panic(vm.NewGoError(errCodeModeTimeout))
 		case <-timer.C:
+			if ctx.Err() != nil {
+				panic(vm.NewGoError(errCodeModeTimeout))
+			}
 		}
 		return sobek.Undefined()
 	})

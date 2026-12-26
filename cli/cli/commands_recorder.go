@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -90,7 +91,11 @@ func newRecorderCommand() *cobra.Command {
 				params["stepId"] = stepID
 			}
 			if index := parsed.String("index", ""); index != "" {
-				params["index"] = index
+				idx, convErr := strconv.Atoi(index)
+				if convErr != nil || idx < 0 {
+					return fmt.Errorf("--index must be a non-negative integer")
+				}
+				params["index"] = idx
 			}
 			if rawStep := parsed.String("step", ""); rawStep != "" {
 				var step interface{}

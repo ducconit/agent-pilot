@@ -162,3 +162,14 @@ func TestSaveScreenshotDataURLWithOptionsOverwriteAndGuards(t *testing.T) {
 		t.Fatalf("symlink target should remain untouched, got %q err=%v", string(gotTarget), err)
 	}
 }
+
+func TestValidateScreenshotOutputPathRejectsNestedSymlinkEscape(t *testing.T) {
+	tmpDir := t.TempDir()
+	linkToEtc := filepath.Join(tmpDir, "link_to_etc")
+	if err := os.Symlink("/etc", linkToEtc); err == nil {
+		nested := filepath.Join(linkToEtc, "newdir", "shot.png")
+		if _, err := ValidateScreenshotOutputPath(nested); err == nil {
+			t.Fatalf("expected nested symlink screenshot escape %q to be rejected", nested)
+		}
+	}
+}

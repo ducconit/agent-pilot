@@ -1,8 +1,12 @@
 import fs from "node:fs/promises";
 import zlib from "node:zlib";
+import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
-import { outputPath, writeArtifact, boundedJSON } from "./artifacts.mjs";
+import { outputPath, writeArtifact, boundedJSON, validateSafeReadPath } from "./artifacts.mjs";
 import { analyzeTraceEvents } from "../extensions/background/cdp-performance.js";
+
+const gzipAsync = promisify(zlib.gzip);
+const gunzipAsync = promisify(zlib.gunzip);
 
 const traces = new Map();
 let activeTrace = null;
@@ -24,10 +28,11 @@ function normalizeTraceEvents(events) {
   if (!Array.isArray(events)) return events;
   const hasTracingStarted = events.some(e => e?.name === "TracingStartedInBrowser");
   if (hasTracingStarted) return events;
-  let frameId = events.find(e => e?.name === "markAsMainFrame")?.args?.frame;
-  let pid = events.find(e => e?.name === "markAsMainFrame")?.pid;
-  let tid = events.find(e => e?.name === "markAsMainFrame")?.tid;
-  let ts = events.find(e => e?.name === "markAsMainFrame")?.ts;
+  const mainFrame = events.find(e => e?.name === "markAsMainFrame");
+  let frameId = mainFrame?.args?.frame;
+  let pid = mainFrame?.pid;
+  let tid = mainFrame?.tid;
+  let ts = mainFrame?.ts;
   if (!frameId) {
     const nav = events.find(e => e?.name === "navigationStart" && e?.args?.frame);
     frameId = nav?.args?.frame;
@@ -36,7 +41,6 @@ function normalizeTraceEvents(events) {
     ts = nav?.ts ?? ts;
   }
   if (!frameId) return events;
-  const normalized = [...events];
   const synthetic = {
     name: "TracingStartedInBrowser",
     cat: "disabled-by-default-devtools.timeline",
@@ -57,8 +61,7 @@ function normalizeTraceEvents(events) {
       }
     }
   };
-  normalized.unshift(synthetic);
-  return normalized;
+  return [synthetic, ...events];
 }
 
 async function parseTrace(events) {
@@ -113,7 +116,7 @@ export async function performanceTrace(page, key, options) {
   if (!data) throw new Error("Chrome returned no trace data");
   const raw = Buffer.from(data);
   const filePath = options.filePath ? await outputPath(options.filePath, options.filePath.endsWith(".gz") ? ".json.gz" : ".json", "trace") : session.filePath;
-  const artifact = await writeArtifact(filePath, filePath.endsWith(".gz") ? zlib.gzipSync(raw) : raw);
+  const artifact = await writeArtifact(filePath, filePath.endsWith(".gz") ? await gzipAsync(raw) : raw);
   const events = JSON.parse(raw.toString()).traceEvents || [];
   const id = randomUUID();
   let insights = new Map(), analysisError;
@@ -127,10 +130,11 @@ export async function performanceTrace(page, key, options) {
 export async function analyzeInsight(options) {
   let trace = traces.get(options.traceId);
   if (!trace && options.filePath) {
-    let raw = await fs.readFile(options.filePath);
-    if (raw[0] === 0x1f && raw[1] === 0x8b) raw = zlib.gunzipSync(raw);
+    const safePath = await validateSafeReadPath(options.filePath, { maxBytes: 128 * 1024 * 1024 });
+    let raw = await fs.readFile(safePath);
+    if (raw[0] === 0x1f && raw[1] === 0x8b) raw = await gunzipAsync(raw, { maxOutputLength: 256 * 1024 * 1024 });
     const parsed = JSON.parse(raw.toString());
-    trace = { insights: await parseTrace(parsed.traceEvents || parsed), filePath: options.filePath };
+    trace = { insights: await parseTrace(parsed.traceEvents || parsed), filePath: safePath };
   }
   if (!trace) throw new Error("Trace not found; supply traceId or filePath");
   if (!options.insightName) return { insightSets: listInsights(trace.insights), filePath: trace.filePath };

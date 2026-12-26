@@ -1,9 +1,9 @@
 # ❓ Questions & Answers (Q&A)
 
-This document answers the most frequently asked questions regarding **Agent Pilot**, covering general architecture, AI assistant integration, and practical Web QA testing workflows.
+This document answers the most frequently asked questions regarding **Agent Pilot**, covering architecture, Hybrid Native Messaging IPC, AI assistant integration, and practical Web QA workflows.
 
 ::: info Stability First Notice
-Agent Pilot is fully feature-complete for end-to-end browser automation, visual QA/QC, and deep web debugging. Future development focuses on stability and compatibility rather than adding new features.
+Agent Pilot is feature-complete for end-to-end browser automation, visual QA/QC, and deep web debugging. Future work focuses on stability, security, and browser/OS compatibility.
 :::
 
 ---
@@ -12,143 +12,137 @@ Agent Pilot is fully feature-complete for end-to-end browser automation, visual 
 
 ### Q1: What makes Agent Pilot different from standard Chrome MCP?
 
-Standard Chrome MCP servers typically run in a standalone browser window, steal your active mouse/keyboard focus, produce verbose DOM trees that consume massive context tokens, and require AI agents to generate ad-hoc Python scripts (`Pillow`/`OpenCV`) to draw boxes on screenshots.
+Standard Chrome MCP servers often launch a separate browser window, steal active mouse/keyboard focus, emit verbose DOM trees, and require AI agents to write ad-hoc Python scripts (`Pillow`/`OpenCV`) to annotate screenshots.
 
-**Agent Pilot** solves these challenges by:
-1. **Zero Focus Stealing**: Operates inside your existing Chrome browser in an isolated background tab group (`🤖 Agent Pilot`), preserving your active profile and login sessions.
-2. **Token Efficiency**: Replaces heavy DOM trees with compact interactive references (`@1`, `@2`...), supporting inline wait flags (`--wait-for`, `--include-snapshot`) and batch execution.
-3. **Built-in Visual QA**: Directly produces annotated screenshots with red highlight boxes and title banners without writing temporary Python scripts.
-4. **Deep Web Diagnostics**: Native Lighthouse audits, V8 Heap Snapshot memory leak analysis, MP4 workflow video recording, and 1-click Playwright test export.
-
----
-
-### Q2: Does Agent Pilot require paid subscriptions or separate API keys?
-
-**No.** Agent Pilot is 100% free and open-source under the Apache License 2.0. The local Go CLI binary and Chrome extension run entirely on your local machine with zero telemetry or cloud subscription fees.
+**Agent Pilot** solves this with:
+1. **Zero Focus Stealing & Per-Agent Tab Groups**: Runs inside your existing Chrome profile in isolated background tab groups (`🤖 <AgentName>`), preserving cookies and logins.
+2. **Portless Hybrid Native Messaging IPC**: Connects via `~/.agent-pilot/bridge.sock` (`0600`) with zero open TCP port and zero `systemd`/`launchd` daemon required (automatic WebSocket `58765` fallback).
+3. **Extreme Token Efficiency**: Default Pure-Go MCP Code Mode (`-96.9%` schema), sticky-ref snapshot diffs (up to `-71.9%` multi-turn payload), and event-driven `MutationObserver` auto-settle.
+4. **Built-in Visual QA & Diagnostics**: Native Set-of-Marks annotated screenshots (`-i`), Chrome-native MP4 video recording (zero FFmpeg), Lighthouse audits, V8 Heap diffing, and Playwright export.
 
 ---
 
-### Q3: Which browsers are supported?
+### Q2: Hybrid Native Messaging IPC vs. WebSocket `58765` fallback — which should I use?
 
-Agent Pilot supports Google Chrome (Manifest V3) as its primary target. It is also fully compatible with Chromium-based browsers that support the Chrome Side Panel API and Manifest V3 extensions, including:
-- **Google Chrome** (v116+)
+- **Native Messaging IPC (Primary, default):** Zero open TCP ports, zero background daemon (`systemd`/`launchd`/Task Scheduler), OS `flock`/`LockFileEx` Master/Relay failover across Chrome profiles, and peer UID + symlink verification before dialing. Registered automatically by `npx -y github:ducconit/agent-pilot install` or `agent-pilot native-host install`.
+- **WebSocket `127.0.0.1:58765` (Automatic fallback):** Used only when Native Messaging is unavailable, disabled (`AGENT_PILOT_TRANSPORT=ws`), or when you explicitly target a custom port (`AGENT_PILOT_PORT=58766` for isolated E2E suites).
+
+---
+
+### Q3: MCP Code Mode vs. Classic Mode — what is the difference?
+
+- **Code Mode (Default, `agent-pilot mcp`):** Embeds a Pure-Go `grafana/sobek` JS sandbox exposing just **2 tools** (`pilot_search`, `pilot_execute`). Cuts `tools/list` schema by **96.9%** (`67,620 B` → `2,077 B`) and executes loops, filtering, conditionals, and `try/finally` cleanup in a single turn with zero Node.js.
+- **Classic Mode (Opt-in, `agent-pilot mcp --mode classic` or `AGENT_PILOT_MCP_MODE=classic`):** Exposes all **68 discrete `browser_*` tools**. Use only when your client needs per-tool approval dialogs.
+
+---
+
+### Q4: How does Agent Pilot achieve major context token reductions?
+
+Four mechanisms stack together:
+1. **MCP Code Mode (`-96.9%` schema):** Only 2 tools advertised instead of 68.
+2. **Sticky-Ref DOM/AX Snapshot Diffs (`--diff` / `snapshotDiff: true`):** Returns only `+added`, `-removed`, `~changed` elements while keeping `@1, @2` refs sticky across DOM mutations (**up to `-71.9%`** multi-turn payload).
+3. **Event-Driven Auto-Settle (`--settle` / `settle: true`):** Waits for `MutationObserver` quiet windows instead of polling or blind sleeps.
+4. **Compact Batch Execution & CLI:** Runs multi-step flows in 1 call (`agent-pilot batch - --format json` or `pilot_execute`), auto-saving screenshots to disk instead of dumping base64 into context.
+
+---
+
+### Q5: Does Agent Pilot require paid subscriptions or separate API keys?
+
+**No.** Agent Pilot is 100% free and open-source under the Apache License 2.0. The Go CLI/Native Host, Chrome extension, and embedded DevTools runtime run completely locally with zero telemetry.
+
+---
+
+### Q6: Which browsers are supported?
+
+Google Chrome (Manifest V3) is the primary target, alongside Chromium-based browsers supporting Manifest V3, Native Messaging, and Side Panel:
+- **Google Chrome** (v116+ recommended)
 - **Brave Browser**
 - **Microsoft Edge**
+- **Chromium / Chrome for Testing**
+
+*(Note: Branded Google Chrome 137+ disables `--load-extension` CLI flag for automation launches; load unpacked via `chrome://extensions` for interactive use, or use Playwright Chrome for Testing in automated CI suites.)*
 
 ---
 
-### Q4: How does Agent Pilot achieve >50% context token reduction?
+### Q7: Can Agent Pilot test authenticated pages or 2FA sessions?
 
-Token reduction is achieved through three key architectural decisions:
-1. **Interactive Snapshot References**: Instead of sending thousands of lines of raw HTML, the DOM is pruned into an accessibility-focused tree with short numeric references (`@1` for search box, `@2` for submit button).
-2. **Inline Wait & Snapshot Flags**: Interaction commands (`click`, `type`, `navigate`) accept `--wait-for <selector>` and `--include-snapshot`. This collapses three round-trips into a single atomic call.
-3. **Dual Interface Routing**: The standalone CLI outputs concise JSON (`--format json`), avoiding verbose JSON-RPC schema overhead inherent to standard MCP servers.
+**Yes.** Because it runs inside your existing Chrome profile, it inherits your cookies, session storage, and logged-in state. Always test against isolated profiles or non-production accounts before granting autonomous control.
 
 ---
 
-### Q5: Can Agent Pilot test pages requiring login credentials or 2FA?
+## 2. Concurrency & Input Questions
 
-**Yes.** Because Agent Pilot operates directly inside your active Chrome browser profile, it inherits all existing cookies, session storage, and authenticated logins. Your AI agent can test authenticated dashboards without needing raw passwords or 2FA codes passed in prompts.
+### Q8: When should I use `--via cdp` instead of synthetic DOM events?
 
----
-
-## 2. AI Assistant Integration Questions
-
-### Q6: When should I choose the OS Release Bundle vs `npx skills add`?
-
-- **OS Release Bundle (Recommended)**: Best for permanent daily workstation setup. It contains only the native binary for your operating system (minimal disk usage), an automated 1-step installer script (`./install.sh` or `.\install.ps1`), and auto-configures your background daemon (`systemd` / `launchd` / Windows service).
-- **`npx skills add`**: Best for rapid bootstrapping across AI coding agents (Claude Code, Cursor, Windsurf, Antigravity, OpenCode, Codex). It installs in one command, but because it is multi-platform, it includes pre-compiled binaries for **all 3 operating systems** inside `skills/agent-pilot/scripts/`.
-
----
-
-### Q7: When should I use `--via cdp` instead of default synthetic events?
-
-By default, Agent Pilot uses fast synthetic DOM events (with neon cursor overlays). You should specify `--via cdp` when:
+Use `--via cdp` (or `--via auto`) when:
 1. Interacting with cross-origin `<iframe>` elements.
-2. Clicking or dragging inside HTML5 `<canvas>` elements, WebGL scenes, or Unity games.
-3. Requiring trusted hardware-level input events.
-
-*(Tip: Use `--via auto` to attempt CDP first and automatically fall back to synthetic events if a debugger cannot attach).*
+2. Drawing or dragging inside HTML5 `<canvas>`, WebGL scenes, or drag-and-drop boards (coordinate-only `page.drag` automatically selects CDP and scales timeout `25s..120s`).
+3. Hardware-level trusted input events (`isTrusted: true`) are required.
 
 ---
 
-### Q8: How does Agent Pilot handle multiple AI agents operating concurrently?
+### Q9: Can multiple AI agents run in parallel inside ONE browser?
 
-Agent Pilot isolates tabs by a numeric `tabId`. When an agent opens a tab via `agent-pilot open` or `browser_open_tab`, it receives a unique `tabId`. By passing this `tabId` to subsequent calls, multiple agents (or multiple subagent threads) can operate concurrently in separate tabs without cross-tab interference.
+**Yes.** Pass a distinct `agentName` (MCP) or `--agent-name` / `--agent-id` (CLI). Agent Pilot puts each agent in its own colored Chrome Tab Group (`🤖 <AgentName>`), tracks ownership strictly in `chrome.storage.session` (`tabOwners` prevents cross-session tab hijacking), and serializes operations **per tab** via `runWithTabLock` while distinct tabs execute concurrently.
 
 ---
 
 ## 3. Web QA & Testing Workflows
 
-### Q9: How do I capture an annotated screenshot for a bug report?
+### Q10: How do I export a recorded interaction session to Playwright TypeScript?
 
-You can capture a screenshot with an element highlighted and a title banner in a single command:
-
-```bash
-# Highlight element @1 with a red bounding box and add a title banner
-agent-pilot screenshot -o bug-report.png --highlight "@1" --title "Issue #402: Checkout Button Overlap" --tab 12345
-```
-
-Or via MCP:
-```json
-{
-  "tool": "browser_screenshot",
-  "arguments": {
-    "tabId": 12345,
-    "highlightSelector": "#checkout-btn",
-    "title": "Issue #402: Checkout Button Overlap",
-    "mode": "visible"
-  }
-}
-```
-
----
-
-### Q10: How do I export an interaction session to Playwright TypeScript?
-
-After recording an interaction flow or performing actions, export the recorded session:
-
-- **Via MCP**:
-  ```json
-  { "tool": "browser_recorder_export", "arguments": {} }
-  ```
-  This returns clean, ready-to-run Playwright TypeScript code with auto-waiting assertions.
-- **Via CLI**:
+- **CLI (`agent-pilot recorder export`):** Outputs **Chrome DevTools Recorder JSON** (for importing into DevTools Recorder or piping to tools):
   ```bash
-  agent-pilot recorder export > flow.spec.ts
+  agent-pilot recorder export > flow.json
+  ```
+- **MCP (`browser_recorder_export` / `pilot.recorderExport().playwright`):** Returns ready-to-run **Playwright TypeScript** code directly:
+  ```js
+  const exp = pilot.recorderExport();
+  return exp.playwright;
   ```
 
 ---
 
 ### Q11: How do I diagnose Memory Leaks using V8 Heap Snapshots?
 
-Agent Pilot can capture baseline and post-interaction V8 Heap Snapshots, computing a diff to identify uncollected objects:
+On live extension tabs, use `agent-pilot heap snapshot`; on **isolated DevTools contexts (negative tab IDs)**, pass `--file <path>` (or `filePath` in MCP):
 
 ```bash
-# 1. Take baseline snapshot before user interaction
-agent-pilot heap snapshot baseline.heapsnapshot --tab 12345
+# 1. Capture baseline snapshot on an isolated tab (-1)
+agent-pilot devtools heap-analyze --tab -1 --params '{"filePath":"/tmp/baseline.heapsnapshot","setBaseline":true}'
 
-# 2. Perform repetitive interaction (e.g. open/close modal 10 times)
-agent-pilot batch test-modal-cycle.json
+# 2. Repeat the suspected leaking user flow, then capture & diff
+agent-pilot devtools heap-analyze --tab -1 --params '{"filePath":"/tmp/after.heapsnapshot","compareBaseline":true}'
+```
 
-# 3. Take second snapshot and inspect heap diff
-agent-pilot heap snapshot post-cycle.heapsnapshot --tab 12345
+For quick capture on a regular managed tab, use `agent-pilot heap snapshot --file /tmp/baseline.heapsnapshot --tab 12345`.
+
+---
+
+### Q12: How do I record an MP4 workflow video (and is the virtual cursor enabled by default)?
+
+Video recording uses **Chrome's native `Page.startScreenRecording` encoder** (zero FFmpeg required). The lock border is always hidden, and **`showCursor` defaults to `false`** (opt-in via `"showCursor": true`):
+
+```bash
+# Start recording (clean borderless video, cursor opt-in)
+agent-pilot devtools video-start --tab 12345 --params '{"fps":15,"showCursor":true}'
+
+# Perform workflow actions
+agent-pilot click "@1" --settle --tab 12345
+agent-pilot type "@2" "test message" --enter --tab 12345
+
+# Stop recording and write the MP4 file
+agent-pilot devtools video-stop --tab 12345
 ```
 
 ---
 
-### Q12: How do I record an MP4 workflow video with a virtual cursor?
-
-To record a visual demonstration with neon cursor motion and click ripples:
+### Q13: How do I capture an annotated screenshot with Set-of-Marks (`-i`)?
 
 ```bash
-# Start recording
-agent-pilot devtools video-start --tab 12345
-
-# Perform workflow actions
-agent-pilot click "@1" --tab 12345
-agent-pilot type "@2" "test message" --enter --tab 12345
-
-# Stop recording and save MP4 file
-agent-pilot devtools video-stop --tab 12345
+agent-pilot screenshot -o bug-report.webp --mode full --format webp \
+  -i --som-color cyan \
+  --highlight "#checkout-btn" \
+  --callout "#checkout-btn:Overlaps footer|amber" \
+  --step "1/3" --title "Issue #402: Checkout Overlap" --tab 12345
 ```

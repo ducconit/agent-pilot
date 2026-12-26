@@ -1,4 +1,6 @@
 import fs from "node:fs/promises";
+import path from "node:path";
+import { validateSafeReadPath } from "./artifacts.mjs";
 
 const snapshotCache = new Map();
 const MAX_CACHE_ENTRIES = 4;
@@ -24,19 +26,30 @@ function parseSize(value) {
   return amount * multiplier;
 }
 
-function matchesText(value, filter) {
-  if (filter === undefined || filter === null || filter === "") return true;
-  const text = String(value || "");
+function compileTextMatcher(filter) {
+  if (filter === undefined || filter === null || filter === "") return null;
   const pattern = String(filter);
   if (pattern.startsWith("/") && pattern.lastIndexOf("/") > 0) {
     const end = pattern.lastIndexOf("/");
-    try {
-      return new RegExp(pattern.slice(1, end), pattern.slice(end + 1)).test(text);
-    } catch (_) {
-      // Fall back to a case-insensitive substring for malformed regex input.
+    const body = pattern.slice(1, end);
+    const flags = pattern.slice(end + 1);
+    // Reject overly long patterns or nested quantifiers to prevent ReDoS on huge snapshots.
+    if (body.length <= 200 && !/\([^)]*[+*][^)]*\)[+*{]/.test(body)) {
+      try {
+        const re = new RegExp(body, flags);
+        return (value) => re.test(String(value || ""));
+      } catch (_) {
+        // Fall back to a case-insensitive substring for malformed regex input.
+      }
     }
   }
-  return text.toLowerCase().includes(pattern.toLowerCase());
+  const lower = pattern.toLowerCase();
+  return (value) => String(value || "").toLowerCase().includes(lower);
+}
+
+function matchesText(value, filter) {
+  const matcher = compileTextMatcher(filter);
+  return matcher ? matcher(value) : true;
 }
 
 function nodeTypeName(snapshot, index) {
@@ -73,9 +86,16 @@ function nodeSummary(snapshot, index) {
 function nodeIndexForParam(snapshot, value) {
   const nodeId = numberOr(value, -1);
   if (nodeId >= 0 && nodeId < snapshot.nodeCount) return nodeId * snapshot.nodeStride;
-  return snapshot.nodes.findIndex((entry, offset) => (
-    offset % snapshot.nodeStride === snapshot.offsets.node.id && entry === nodeId
-  ));
+  if (!snapshot.idToOrdinal) {
+    const idOffset = snapshot.offsets.node.id;
+    const map = new Map();
+    for (let ordinal = 0; ordinal < snapshot.nodeCount; ordinal++) {
+      map.set(snapshot.nodes[ordinal * snapshot.nodeStride + idOffset], ordinal);
+    }
+    snapshot.idToOrdinal = map;
+  }
+  const ordinal = snapshot.idToOrdinal.get(nodeId);
+  return ordinal === undefined ? -1 : ordinal * snapshot.nodeStride;
 }
 
 function edgeLabel(snapshot, type, value) {
@@ -111,9 +131,9 @@ function buildSnapshot(data, filePath) {
   const edgeStride = edgeFields.length;
   if (!nodeStride || !edgeStride) throw new Error("Invalid V8 heap snapshot metadata");
 
+  const nodeCount = Math.floor(data.nodes.length / nodeStride);
   const snapshot = {
     filePath,
-    raw: data,
     nodes: data.nodes,
     edges: data.edges,
     strings: data.strings || [],
@@ -121,7 +141,7 @@ function buildSnapshot(data, filePath) {
     edgeTypes,
     nodeStride,
     edgeStride,
-    nodeCount: Math.floor(data.nodes.length / nodeStride),
+    nodeCount,
     offsets: {
       node: {
         type: fieldOffset(nodeFields, "type"),
@@ -137,14 +157,14 @@ function buildSnapshot(data, filePath) {
         toNode: fieldOffset(edgeFields, "to_node")
       }
     },
-    edgeStart: [],
+    edgeStart: new Uint32Array(nodeCount),
     incoming: null
   };
 
   let edgeCursor = 0;
-  for (let index = 0; index < snapshot.nodes.length; index += nodeStride) {
-    snapshot.edgeStart.push(edgeCursor);
-    const edgeCount = numberOr(snapshot.nodes[index + snapshot.offsets.node.edgeCount]);
+  for (let ordinal = 0; ordinal < nodeCount; ordinal++) {
+    snapshot.edgeStart[ordinal] = edgeCursor;
+    const edgeCount = numberOr(snapshot.nodes[ordinal * nodeStride + snapshot.offsets.node.edgeCount]);
     edgeCursor += edgeCount * edgeStride;
   }
   return snapshot;
@@ -226,11 +246,15 @@ function summary(snapshot, params) {
 function query(snapshot, params) {
   const minSelf = parseSize(params.selfSize);
   const maxSelf = params.maxSelfSize === undefined ? null : parseSize(params.maxSelfSize);
+  const classMatcher = compileTextMatcher(params.className);
+  const nameMatcher = compileTextMatcher(params.name);
+  const typeMatcher = compileTextMatcher(params.nodeType);
   const rows = [];
   for (let index = 0; index < snapshot.nodes.length; index += snapshot.nodeStride) {
     const item = nodeSummary(snapshot, index);
-    if (!matchesText(item.name, params.className) && !matchesText(item.name, params.name)) continue;
-    if (params.nodeType && !matchesText(item.type, params.nodeType)) continue;
+    if (classMatcher && !classMatcher(item.name)) continue;
+    if (nameMatcher && !nameMatcher(item.name)) continue;
+    if (typeMatcher && !typeMatcher(item.type)) continue;
     if (params.isDetached !== undefined && Boolean(params.isDetached) !== item.detached) continue;
     if (minSelf !== null && item.selfSize < minSelf) continue;
     if (maxSelf !== null && item.selfSize > maxSelf) continue;
@@ -253,10 +277,12 @@ function classNodes(snapshot, params) {
   const className = params.className ?? params.name;
   if (className === undefined || className === null || className === "") throw new Error("className is required");
   const exact = params.exact !== false;
+  const matcher = exact ? null : compileTextMatcher(className);
+  const targetName = String(className);
   const nodes = [];
   for (let index = 0; index < snapshot.nodes.length; index += snapshot.nodeStride) {
     const item = nodeSummary(snapshot, index);
-    const matches = exact ? item.name === String(className) : matchesText(item.name, className);
+    const matches = exact ? item.name === targetName : matcher(item.name);
     if (matches) nodes.push(item);
   }
   const pageSize = Math.min(1000, Math.max(1, Number(params.pageSize) || 50));
@@ -304,8 +330,9 @@ function retainingPaths(snapshot, params) {
   const paths = [];
   const queue = [{ index: targetIndex, path: [targetIndex] }];
   const seen = new Set([targetIndex]);
-  while (queue.length && paths.length < maxPaths) {
-    const current = queue.shift();
+  let head = 0;
+  while (head < queue.length && paths.length < maxPaths) {
+    const current = queue[head++];
     const currentNode = nodeSummary(snapshot, current.index);
     const parents = incoming[Math.floor(current.index / snapshot.nodeStride)] || [];
     if (!parents.length || /^(root|gc roots|\(gc roots\)|\(global object\))$/i.test(currentNode.name)) {
@@ -319,7 +346,7 @@ function retainingPaths(snapshot, params) {
       queue.push({ index: parent.fromNode, path: [...current.path, parent.fromNode] });
     }
   }
-  return { target: nodeSummary(snapshot, targetIndex), paths, truncated: queue.length > 0 };
+  return { target: nodeSummary(snapshot, targetIndex), paths, truncated: head < queue.length };
 }
 
 function dominators(snapshot, params) {
@@ -378,12 +405,20 @@ function dominators(snapshot, params) {
     }
     return a;
   };
+  // Pre-attach virtualRoot as a predecessor of every root once before fixed-point iteration.
+  const isRoot = new Uint8Array(count);
+  for (const r of roots) {
+    if (!isRoot[r]) {
+      isRoot[r] = 1;
+      predecessors[r].push(virtualRoot);
+    }
+  }
   let changed = true;
   while (changed) {
     changed = false;
     for (const node of rpo) {
       if (node === virtualRoot) continue;
-      const candidates = roots.includes(node) ? [virtualRoot, ...predecessors[node]] : predecessors[node];
+      const candidates = predecessors[node];
       let next = -1;
       for (const predecessor of candidates) {
         if (immediateDominator[predecessor] < 0) continue;
@@ -403,25 +438,22 @@ function dominators(snapshot, params) {
   }
   const retained = new Array(count).fill(0);
   for (let node = 0; node < count; node++) retained[node] = nodeSummary(snapshot, node * snapshot.nodeStride).selfSize;
-  for (const node of [...rpo].reverse()) {
+  for (let i = rpo.length - 1; i >= 0; i--) {
+    const node = rpo[i];
     const parent = immediateDominator[node];
     if (node !== virtualRoot && parent >= 0 && parent < count) retained[parent] += retained[node];
   }
-  const maxItems = Math.min(1000, Math.max(1, Number(params.maxItems) || 100));
-  const rows = [];
-  for (let node = 0; node < count; node++) {
-    if (immediateDominator[node] < 0) continue;
+  const buildDominatorRow = (node) => {
     const item = nodeSummary(snapshot, node * snapshot.nodeStride);
-    rows.push({
+    return {
       ...item,
-      immediateDominator: immediateDominator[node] < count ? nodeSummary(snapshot, immediateDominator[node] * snapshot.nodeStride) : null,
+      immediateDominator: immediateDominator[node] < count && immediateDominator[node] >= 0 ? nodeSummary(snapshot, immediateDominator[node] * snapshot.nodeStride) : null,
       retainedSize: retained[node],
       retainedSizeKB: round(retained[node] / 1024),
       retainedSizeMB: round(retained[node] / (1024 * 1024)),
       dominatedNodeCount: tree[node].length
-    });
-  }
-  rows.sort((a, b) => b.retainedSize - a.retainedSize || b.selfSize - a.selfSize);
+    };
+  };
   if (params.nodeId !== undefined && params.nodeId !== null) {
     const targetIndex = nodeIndexForParam(snapshot, params.nodeId);
     if (targetIndex < 0) throw new Error(`Heap node not found: ${params.nodeId}`);
@@ -431,11 +463,13 @@ function dominators(snapshot, params) {
     let current = target;
     while (current >= 0 && current !== virtualRoot && !seen.has(current)) {
       seen.add(current);
-      chain.push(rows.find(item => item.nodeIndex === current * snapshot.nodeStride));
+      if (immediateDominator[current] >= 0) {
+        chain.push(buildDominatorRow(current));
+      }
       current = immediateDominator[current];
     }
     chain.reverse();
-    const node = rows.find(item => item.nodeIndex === targetIndex);
+    const node = immediateDominator[target] >= 0 ? buildDominatorRow(target) : undefined;
     return {
       rootCount: roots.length,
       reachableNodeCount: rpo.length - 1,
@@ -446,6 +480,13 @@ function dominators(snapshot, params) {
       retainedSizeMB: node?.retainedSizeMB ?? 0
     };
   }
+  const maxItems = Math.min(1000, Math.max(1, Number(params.maxItems) || 100));
+  const rows = [];
+  for (let node = 0; node < count; node++) {
+    if (immediateDominator[node] < 0) continue;
+    rows.push(buildDominatorRow(node));
+  }
+  rows.sort((a, b) => b.retainedSize - a.retainedSize || b.selfSize - a.selfSize);
   return { rootCount: roots.length, reachableNodeCount: rpo.length - 1, dominators: rows.slice(0, maxItems) };
 }
 
@@ -544,7 +585,7 @@ function compareSnapshots(base, current, params) {
 }
 
 async function loadSnapshot(filePath) {
-  const resolved = filePath;
+  const resolved = await validateSafeReadPath(filePath, { maxBytes: 512 * 1024 * 1024 });
   const stat = await fs.stat(resolved);
   const cacheKey = `${resolved}:${stat.size}:${stat.mtimeMs}`;
   const cached = snapshotCache.get(cacheKey);
@@ -557,13 +598,14 @@ async function loadSnapshot(filePath) {
 }
 
 function closeSnapshot(filePath) {
+  const resolved = path.resolve(filePath);
   let removedEntries = 0;
   for (const [key, snapshot] of snapshotCache) {
-    if (snapshot.filePath !== filePath) continue;
+    if (snapshot.filePath !== resolved) continue;
     snapshotCache.delete(key);
     removedEntries += 1;
   }
-  return { filePath, closed: removedEntries > 0, removedEntries };
+  return { filePath: resolved, closed: removedEntries > 0, removedEntries };
 }
 
 export async function analyzeHeapSnapshot(params = {}) {

@@ -141,6 +141,7 @@ export const tabsHandlers = {
       if (reuseTab && reuseTab.id) {
         let shouldFallbackCreate = false;
         try {
+          await attachDebugger(reuseTab.id, client.broadcastFn).catch((err) => logDebug("attachDebugger error", err));
           const preNavMeta = await applyPreNavigationOptions(reuseTab.id, params, client.broadcastFn);
           const updateProps = makeActive ? { url, active: true } : { url };
           let tab;
@@ -178,8 +179,6 @@ export const tabsHandlers = {
               agentName: params.agentName || params.groupName,
               agentColor: params.agentColor || params.groupColor
             }).catch((err) => logDebug("assignTabToAgentGroup error", err));
-
-            await attachDebugger(reuseTab.id, client.broadcastFn).catch((err) => logDebug("attachDebugger error", err));
 
             let loadWaitResult = null;
             let loadTimeout = DEFAULT_LOAD_TIMEOUT_MS;
@@ -221,9 +220,15 @@ export const tabsHandlers = {
     const activeByWindow = !makeActive ? await getWindowActiveTabMap() : new Map();
     const activeTabBefore = !makeActive ? await client.getActiveTabId() : null;
 
+    const preAttachNav =
+      typeof chrome !== "undefined" &&
+      typeof chrome.debugger?.attach === "function" &&
+      typeof chrome.tabs?.update === "function" &&
+      /^https?:\/\//i.test(url);
+
     let tab;
     try {
-      tab = await createTabWithWindowFallback(url, makeActive);
+      tab = await createTabWithWindowFallback(preAttachNav ? "about:blank" : url, makeActive);
     } catch (err) {
       return respond(null, err);
     }
@@ -237,16 +242,10 @@ export const tabsHandlers = {
         } else {
           client.lastAgentTabId = tab.id;
         }
-        await client.assignTabToAgentGroup(tab, {
-          agentId: params.agentId,
-          agentName: params.agentName || params.groupName,
-          agentColor: params.agentColor || params.groupColor
-        }).catch((err) => logDebug("assignTabToAgentGroup error", err));
-
         if (!makeActive) {
           const prevActive = (tab.windowId !== undefined && activeByWindow.get(tab.windowId)) || activeTabBefore;
           if (prevActive && prevActive !== tab.id) {
-            const currentActive = await client.getActiveTabId();
+            const currentActive = await client.getActiveTabId(tab.windowId);
             if (currentActive === tab.id) {
               await chrome.tabs.update(prevActive, { active: true }).catch((err) => logDebug("restore active tab error", err));
             }
@@ -255,6 +254,22 @@ export const tabsHandlers = {
 
         await attachDebugger(tab.id, client.broadcastFn).catch((err) => logDebug("attachDebugger error", err));
         const preNavMeta = await applyPreNavigationOptions(tab.id, params, client.broadcastFn);
+
+        if (preAttachNav) {
+          await new Promise((resolve, reject) => {
+            chrome.tabs.update(tab.id, { url }, (updated) => {
+              if (chrome.runtime?.lastError) return reject(new Error(chrome.runtime.lastError.message));
+              if (updated && updated.id) tab = updated;
+              resolve(updated);
+            });
+          });
+        }
+
+        await client.assignTabToAgentGroup(tab, {
+          agentId: params.agentId,
+          agentName: params.agentName || params.groupName,
+          agentColor: params.agentColor || params.groupColor
+        }).catch((err) => logDebug("assignTabToAgentGroup error", err));
 
         let loadWaitResult = null;
         let loadTimeout = DEFAULT_LOAD_TIMEOUT_MS;

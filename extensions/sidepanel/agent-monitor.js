@@ -55,7 +55,7 @@ export class AgentMonitor {
     if (this.btnClearAgentLog) {
       this.btnClearAgentLog.onclick = () => {
         if (this.agentActivityLog) {
-          this.agentActivityLog.innerHTML = `<div class="empty-hint" id="agent-empty-hint">Chưa có lệnh nào. Khi AI Agent gửi lệnh qua cổng 58765, hoạt động sẽ hiển thị tại đây.</div>`;
+          this.agentActivityLog.innerHTML = `<div class="empty-hint" id="agent-empty-hint">Chưa có lệnh nào. Khi AI Agent gửi lệnh qua Native IPC hoặc WebSocket fallback, hoạt động sẽ hiển thị tại đây.</div>`;
         }
         this.rawLogs = [];
         this.agentActivityTotal = 0;
@@ -91,7 +91,8 @@ export class AgentMonitor {
       this.btnPingAgent.onclick = () => {
         chrome.runtime.sendMessage({ action: "get_agent_bridge_status" }, (status) => {
           if (status && status.connected) {
-            showToast(`✓ Đã kết nối ổn định tới AI Agent (Cổng ${status.port})`);
+            const label = status.transport === "native" ? "Native IPC (Không cần port)" : `Cổng ${status.port}`;
+            showToast(`✓ Đã kết nối ổn định tới AI Agent (${label})`);
           } else {
             showToast(`⚪ Chưa có AI Agent kết nối tại cổng ${status?.port || 58765}`);
           }
@@ -125,7 +126,10 @@ export class AgentMonitor {
               this.btnReconnectBridge.disabled = false;
               this.btnReconnectBridge.textContent = "⚡ Nối";
             }
-            showToast(`⚪ Chưa thể kết nối tới AI Agent tại cổng ${port}. Hãy đảm bảo service 'agent-pilot server' đang chạy.`);
+            chrome.runtime.sendMessage({ action: "get_agent_bridge_status" }, (st) => {
+              if (st) this.updateBridgeUI(st);
+            });
+            showToast(`⚪ Chưa thể kết nối tới AI Agent. Kiểm tra 'agent-pilot native-host status' hoặc cổng WS fallback ${port}.`);
           }
         }, 4500);
 
@@ -262,7 +266,8 @@ export class AgentMonitor {
           this.btnReconnectBridge.disabled = false;
           this.btnReconnectBridge.textContent = "⚡ Nối";
         }
-        showToast(`✓ Đã kết nối thành công tới AI Agent (Cổng ${status.port || 58765})`);
+        const label = status.transport === "native" ? "Native IPC (Không cần port)" : `Cổng ${status.port || 58765}`;
+        showToast(`✓ Đã kết nối thành công tới AI Agent (${label})`);
       }
     } else if (this.btnReconnectBridge && this.btnReconnectBridge.disabled) {
       this.btnReconnectBridge.disabled = false;
@@ -270,10 +275,13 @@ export class AgentMonitor {
     }
 
     const currentPort = status.port || 58765;
+    const isNative = status.transport === "native";
     if (this.agentBridgeDot && this.agentBridgeText) {
       if (status.connected) {
         this.agentBridgeDot.className = "status-dot connected";
-        this.agentBridgeText.textContent = `AI Agent: Đã kết nối (Port ${currentPort})`;
+        this.agentBridgeText.textContent = isNative
+          ? "AI Agent: Đã kết nối (Native IPC)"
+          : `AI Agent: Đã kết nối (Port ${currentPort})`;
         this.agentBridgeText.style.color = "var(--accent-green)";
       } else if (!this.isReconnecting) {
         this.agentBridgeDot.className = "status-dot disconnected";
@@ -285,14 +293,15 @@ export class AgentMonitor {
       this.agentStatusBadge.textContent = status.connected ? "Đã kết nối" : "Chờ kết nối";
       this.agentStatusBadge.style.color = status.connected ? "var(--accent-green)" : "var(--text-muted)";
     }
-    if (this.agentInfoPort && status.port) {
-      this.agentInfoPort.textContent = `ws://127.0.0.1:${status.port}`;
+    if (this.agentInfoPort) {
+      this.agentInfoPort.textContent = isNative && status.socketPath
+        ? `Native IPC (unix://${status.socketPath})`
+        : `ws://127.0.0.1:${currentPort}`;
     }
-    if (this.inputBridgePort && status.port && !this.isReconnecting) {
+    if (this.inputBridgePort && status.port && !this.isReconnecting && document.activeElement !== this.inputBridgePort) {
       this.inputBridgePort.value = status.port;
     }
-    if (this.inputBridgeApiKey) {
-      this.inputBridgeApiKey.value = "";
+    if (this.inputBridgeApiKey && document.activeElement !== this.inputBridgeApiKey) {
       this.inputBridgeApiKey.placeholder = status.authConfigured
         ? "Đã cấu hình API key (nhập để thay)"
         : "API key (tuỳ chọn)";
@@ -394,13 +403,16 @@ export class AgentMonitor {
         }
       },
       {
-        name: "3. Kiểm tra kết nối Máy chủ Bridge (Port 58765)",
+        name: "3. Kiểm tra kết nối Máy chủ Bridge (Native IPC / WS)",
         run: async () => {
           const status = await new Promise((resolve) => {
             chrome.runtime.sendMessage({ action: "get_agent_bridge_status" }, resolve);
           });
           if (!status || !status.connected) {
-            throw new Error(`Máy chủ chưa kết nối. Hãy đảm bảo đã khởi chạy agent-pilot server trên cổng ${status?.port || 58765}.`);
+            throw new Error(`Máy chủ chưa kết nối. Hãy kiểm tra Native Messaging ('agent-pilot native-host status') hoặc WebSocket cổng ${status?.port || 58765}.`);
+          }
+          if (status.transport === "native") {
+            return `Kết nối Native IPC không cần port (unix://${status.socketPath || "~/.agent-pilot/bridge.sock"})`;
           }
           return `Kết nối WebSocket mở tại ws://127.0.0.1:${status.port}`;
         }

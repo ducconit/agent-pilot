@@ -36,7 +36,7 @@ remain on the same tab.
 | Task | CLI | MCP | Path and required conditions |
 | --- | --- | --- | --- |
 | Open (`--tab` to reuse tab), navigate (`url`/`back`/`forward`/`reload`), close (`<id1> <id2>...`, `--all`), list tabs | `open`, `navigate`, `close`, `tabs` (`--agent`/`--agent-name`, `--agent-id`) | `browser_open_tab`, `browser_navigate`, `browser_close_tab`, `browser_list_tabs` (`agentName`, `agentColor` / `clientInfo.name`) | Extension relay; tabs belong to `🤖 <AgentName>` or default `🤖 Agent Pilot` group; `tabs`/`browser_list_tabs` include `groupTitle`/`groupColor`; add `includeSnapshot: true` (`--include-snapshot`) to save a round-trip |
-| Multi-browser instance discovery & selection | `--instance-id <id>`, `/api/instances` | `browser_list_instances`, `browser_select_instance` | Discovers and routes commands to specific Chrome instances across bridge ports |
+| Multi-browser instance discovery & selection | `--instance-id <id>`, `POST /api` (`instances.list` / `instances.select`), `GET /health` | `browser_list_instances`, `browser_select_instance` | Discovers and routes commands to specific Chrome instances connected over shared `bridge.sock` or WS fallback |
 | Persistent agent session & visual busy lock | `session start/end/status`, `busy on/off` | `browser_start_session`, `browser_end_session`, `browser_set_busy` | Extension relay; keeps neon cursor and user lock shield continuously visible during complex agent tasks |
 | Click (`dblClick`), type, fill form, scroll, hover, drag, key press, wait | `click`, `type`, `fill`, `scroll`, `hover`, `drag`, `key`, `wait` | `browser_click`, `browser_type`, `browser_fill_form`, `browser_scroll`, `browser_hover`, `browser_drag`, `browser_press_key`, `browser_wait_for` | Extension relay; synthetic DOM input by default; add `includeSnapshot: true` to get a fresh snapshot |
 | Trusted input, canvas, WebGL, cross-origin iframe | `--via cdp` on `click`/`drag`/`hover`/`upload` | `via: "cdp"` | Extension CDP; fails with `CDP_UNAVAILABLE` if another debugger is attached |
@@ -82,8 +82,9 @@ structured payload before retrying.
 
 ## Token and concurrency defaults
 
-- Verify `/health` once per workflow and pin the port, instance, and returned
-  tab ID. Do not repeatedly rediscover the active tab.
+- Check `/health` only if a command fails with a bridge/extension error or
+  when discovering multiple Chrome instances; pin the port, instance, and
+  returned tab ID instead of repeatedly rediscovering the active tab.
 - In multi-agent sessions, set `--agent "<name>"` / `AGENT_PILOT_AGENT_NAME`
   (and optionally `--agent-id`) on CLI, or rely on MCP `clientInfo.name` /
   `agentName`, so each agent gets its own color-coded Chrome Tab Group and
@@ -98,9 +99,7 @@ structured payload before retrying.
   follow-up.
 - Save screenshots, MP4, traces, and heap snapshots to files. Return paths and
   compact summaries instead of base64 or raw graphs.
-- With two Chrome processes, use one bridge port per process. With multiple
-  windows in one process, keep the same `instanceId` and pass explicit tab IDs;
-  never rely on the focused window.
+- With multiple Chrome profiles/processes, all profiles share `~/.agent-pilot/bridge.sock` via automatic Master/Relay failover (no per-profile TCP port required); pin `instanceId` and explicit tab IDs. Use `--port` only when running isolated WS fallback bridges (e.g. E2E test suites).
 
 ## Minimal examples
 

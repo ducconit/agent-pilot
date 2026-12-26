@@ -12,7 +12,10 @@
 package config
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,6 +31,16 @@ const (
 	// (injected at build time via -ldflags -X).
 	DefaultPort = 58765
 	DefaultHost = "127.0.0.1"
+
+	// --- Native Messaging & Unix IPC Socket (portless multi-session) --------
+	NativeHostName          = "com.ducconit.agent_pilot"
+	CanonicalExtensionID    = "afeanpemgamjilclibalhaancbkcpgin"
+	SocketEnvVar            = "AGENT_PILOT_SOCKET"
+	TransportEnvVar         = "AGENT_PILOT_TRANSPORT"
+	BridgeSocketFileName    = "bridge.sock"
+	NativeMaxHostFrameBytes = 768 * 1024 // strictly below Chrome's 1 MiB Host->Extension limit
+	NativeMaxReadBytes      = WSReadLimitBytes
+	NativeChunkType         = "AP_NATIVE_CHUNK"
 
 	// Optional bridge authentication. Empty API key means auth remains disabled
 	// for backward compatibility with existing local agents and extensions.
@@ -101,9 +114,10 @@ const (
 	PageWaitBufferMs           = 5000   // slack added on top of a page.waitFor timeout
 
 	// --- Feedback subsystem -------------------------------------------------
-	MaxFeedbackWaiters        = 32  // concurrent /api/feedback/wait long-polls
-	DefaultFeedbackTimeoutSec = 120 // default long-poll timeout in seconds
-	DefaultFeedbackListLimit  = 10  // default sessions returned by list/pending
+	MaxFeedbackWaiters        = 32   // concurrent /api/feedback/wait long-polls
+	DefaultFeedbackTimeoutSec = 120  // default long-poll timeout in seconds
+	MaxFeedbackTimeoutSec     = 3600 // upper bound (1h) on long-poll timeout
+	DefaultFeedbackListLimit  = 10   // default sessions returned by list/pending
 	FeedbackDirPerm           = 0700
 	FeedbackFilePerm          = 0600
 	FeedbackHomeEnvVar        = "AGENT_PILOT_HOME"
@@ -250,4 +264,76 @@ func DefaultMCPMode() string {
 		return mode
 	}
 	return "code"
+}
+
+// AgentPilotHomeDir resolves the Agent Pilot home directory, honoring
+// AGENT_PILOT_HOME and falling back to ~/.agent-pilot.
+func AgentPilotHomeDir() string {
+	if customHome := strings.TrimSpace(os.Getenv(FeedbackHomeEnvVar)); customHome != "" {
+		return filepath.Clean(customHome)
+	}
+	userHome, err := os.UserHomeDir()
+	if err != nil || strings.TrimSpace(userHome) == "" {
+		userHome = "."
+	}
+	return filepath.Join(userHome, FeedbackDefaultDirName)
+}
+
+func isIPCDisabledToken(raw string) bool {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "off", "none", "false", "0", "tcp", "ws", "disabled":
+		return true
+	default:
+		return false
+	}
+}
+
+// CanonicalBridgeSocketPath returns the Unix domain socket path for the
+// current AgentPilotHomeDir, hashing into a user-private temp directory when
+// the path exceeds 96 bytes (Unix sun_path limit on macOS/Linux).
+func CanonicalBridgeSocketPath() string {
+	sockPath := filepath.Join(AgentPilotHomeDir(), BridgeSocketFileName)
+	if len(sockPath) > 96 {
+		sum := sha256.Sum256([]byte(filepath.Dir(sockPath)))
+		sockPath = filepath.Join(privateTempSocketDir(), fmt.Sprintf("ap-%x.sock", sum[:8]))
+	}
+	return sockPath
+}
+
+// DefaultBridgeSocketPath resolves the Unix domain socket path for portless
+// Native Messaging IPC. Returns "" when disabled via AGENT_PILOT_SOCKET or
+// AGENT_PILOT_TRANSPORT.
+func DefaultBridgeSocketPath() string {
+	if transport := strings.ToLower(strings.TrimSpace(os.Getenv(TransportEnvVar))); transport == "ws" || transport == "tcp" || isIPCDisabledToken(transport) {
+		return ""
+	}
+	if envSock := strings.TrimSpace(os.Getenv(SocketEnvVar)); envSock != "" {
+		if isIPCDisabledToken(envSock) {
+			return ""
+		}
+		if abs, err := filepath.Abs(envSock); err == nil {
+			return filepath.Clean(abs)
+		}
+		return filepath.Clean(envSock)
+	}
+	return CanonicalBridgeSocketPath()
+}
+
+// ShouldPreferIPC reports whether commands targeting requestedPort should try
+// the Unix IPC socket first before falling back to localhost TCP/WebSocket.
+// Explicit non-default ports (e.g. E2E test suites on 58766/58777) stay isolated on TCP.
+func ShouldPreferIPC(requestedPort int) bool {
+	if DefaultBridgeSocketPath() == "" {
+		return false
+	}
+	if envSock := strings.TrimSpace(os.Getenv(SocketEnvVar)); envSock != "" && !isIPCDisabledToken(envSock) {
+		return true
+	}
+	if requestedPort > 0 && requestedPort != DefaultPort {
+		return false
+	}
+	if override := int(bridgePortOverride.Load()); override != 0 && override != DefaultPort {
+		return false
+	}
+	return true
 }

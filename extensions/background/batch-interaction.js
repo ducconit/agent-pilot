@@ -9,7 +9,6 @@
 import {
   attachedTabs,
   DEFAULTS,
-  LIMITS,
   logDebug
 } from "./constants.js";
 import {
@@ -25,6 +24,7 @@ import {
   sendTabMessageWithRetry
 } from "./tab-manager.js";
 import { normalizeVia, resolvePoint } from "./batch-validation.js";
+import { attachStepSnapshotIfRequested } from "./snapshot-helpers.js";
 
 export const interactionHandlers = {
   click: clickAction,
@@ -49,49 +49,6 @@ async function resolveStepTabId(ctx, act) {
     tabOwners: ctx.bridgeClient?.tabOwners,
     agentId
   });
-}
-
-async function attachStepSnapshotIfRequested(ctx, tabId, act) {
-  if (!tabId) return;
-  const wantsSettle = Boolean(act?.settle) || (typeof act?.settle === "number" && act.settle > 0);
-  const wantsDiff = Boolean(act?.snapshotDiff || act?.diffSnapshot || act?.diff);
-  const wantsSnapshot = Boolean(act?.includeSnapshot || act?.snapshotDiff || act?.diffSnapshot);
-  if (wantsSettle) {
-    try {
-      const settleMsg = { action: "wait_for_settle" };
-      const quietMs = act.quietMs ?? act.settleMs ?? ((typeof act.settle === "number" && act.settle > 0) ? act.settle : undefined);
-      if (quietMs !== undefined && quietMs !== null) settleMsg.quietMs = quietMs;
-      if (act.settleTimeoutMs !== undefined && act.settleTimeoutMs !== null) settleMsg.timeoutMs = act.settleTimeoutMs;
-      ctx.stepResult.settleResult = await sendTabMessageWithRetry(tabId, settleMsg);
-    } catch (err) {
-      logDebug("batch interaction wait_for_settle", err);
-    }
-  }
-  if (!wantsSnapshot) return;
-  try {
-    const explicitMax = act.snapshotMaxElements ?? act.maxElements;
-    const snapMsg = {
-      action: "get_snapshot",
-      format: act.snapshotFormat || "text",
-      diff: wantsDiff,
-      resetBaseline: Boolean(act.resetBaseline)
-    };
-    if (explicitMax !== undefined && explicitMax !== null && explicitMax !== "") {
-      snapMsg.maxElements = explicitMax;
-    } else if (!wantsDiff) {
-      snapMsg.maxElements = LIMITS.SNAPSHOT_MAX_ELEMENTS_DEFAULT;
-    }
-    if (act.diffThreshold !== undefined && act.diffThreshold !== null) {
-      snapMsg.diffThreshold = act.diffThreshold;
-    }
-    const agentId = act.agentId || ctx.params?.agentId;
-    if (agentId) snapMsg.agentId = agentId;
-    if (act.baselineScope) snapMsg.baselineScope = act.baselineScope;
-    const snapRes = await sendTabMessageWithRetry(tabId, snapMsg);
-    ctx.stepResult.snapshot = snapRes?.result !== undefined ? snapRes.result : snapRes;
-  } catch (err) {
-    logDebug("batch interaction includeSnapshot", err);
-  }
 }
 
 /** scroll_into_view — ask the content script to scroll an element into view. */
@@ -227,9 +184,10 @@ async function hoverAction(ctx, act) {
 async function dragAction(ctx, act) {
   const targetTabId = await resolveStepTabId(ctx, act);
   if (!targetTabId) throw new Error("No active tab for drag");
-  const via = normalizeVia(act);
   const fromSelector = act.from || act.fromSelector;
   const toSelector = act.to || act.toSelector;
+  const hasCoords = (act.fromX !== undefined && act.fromY !== undefined) || (act.toX !== undefined && act.toY !== undefined);
+  const via = !act.via && hasCoords && (!fromSelector || !toSelector) ? "cdp" : normalizeVia(act);
   if (via !== "synthetic") {
     try {
       const fromPoint = await resolvePoint(targetTabId, act.fromX, act.fromY, fromSelector, "drag source");
@@ -241,7 +199,11 @@ async function dragAction(ctx, act) {
         fromPoint.y,
         toPoint.x,
         toPoint.y,
-        { steps: act.steps || DEFAULTS.DRAG_STEPS_CDP, holdMs: act.holdMs || act.hold || 0 }
+        {
+          button: act.button || "left",
+          steps: act.steps || DEFAULTS.DRAG_STEPS_CDP,
+          holdMs: act.holdMs || act.hold || 0
+        }
       );
       await attachStepSnapshotIfRequested(ctx, targetTabId, act);
       ctx.stepResult.success = true;

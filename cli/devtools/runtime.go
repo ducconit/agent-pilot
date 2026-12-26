@@ -34,12 +34,18 @@ type response struct {
 	result interface{}
 	err    error
 }
+
+const hostEventQueueSize = 256
+
 type Host struct {
 	mu          sync.Mutex
 	writeMu     sync.Mutex
 	cmd         *exec.Cmd
 	stdin       io.WriteCloser
 	done        chan struct{}
+	procCtx     context.Context
+	procCancel  context.CancelFunc
+	eventCh     chan map[string]interface{}
 	pending     map[int64]chan response
 	pingPending map[int64]chan struct{}
 	sequence    atomic.Int64
@@ -302,24 +308,54 @@ func (h *Host) start() error {
 		return err
 	}
 	done := make(chan struct{})
+	procCtx, procCancel := context.WithCancel(context.Background())
+	eventCh := make(chan map[string]interface{}, hostEventQueueSize)
 	h.cmd, h.stdin, h.done = cmd, stdin, done
-	go h.read(cmd, stdout, done)
+	h.procCtx, h.procCancel, h.eventCh = procCtx, procCancel, eventCh
+	go h.drainEvents(procCtx, stdin, eventCh)
+	go h.read(cmd, stdout, stdin, done, procCtx, procCancel)
 	return nil
 }
 
-func (h *Host) write(value interface{}) error {
+func (h *Host) drainEvents(ctx context.Context, targetStdin io.WriteCloser, ch <-chan map[string]interface{}) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case message := <-ch:
+			if err := h.writeTo(targetStdin, map[string]interface{}{"kind": "extensionEvent", "event": message}); err != nil {
+				return
+			}
+		}
+	}
+}
+
+func (h *Host) writeTo(targetStdin io.WriteCloser, value interface{}) error {
 	h.writeMu.Lock()
 	defer h.writeMu.Unlock()
+	h.mu.Lock()
+	active := h.stdin == targetStdin && targetStdin != nil
+	h.mu.Unlock()
+	if !active {
+		return fmt.Errorf("DevTools runtime is not running")
+	}
+	return json.NewEncoder(targetStdin).Encode(value)
+}
+
+func (h *Host) write(value interface{}) error {
 	h.mu.Lock()
 	input := h.stdin
 	h.mu.Unlock()
 	if input == nil {
 		return fmt.Errorf("DevTools runtime is not running")
 	}
-	return json.NewEncoder(input).Encode(value)
+	return h.writeTo(input, value)
 }
 
-func (h *Host) read(cmd *exec.Cmd, stdout io.Reader, done chan struct{}) {
+func (h *Host) read(cmd *exec.Cmd, stdout io.Reader, targetStdin io.WriteCloser, done chan struct{}, procCtx context.Context, procCancel context.CancelFunc) {
+	if procCtx == nil {
+		procCtx = context.Background()
+	}
 	scanner := bufio.NewScanner(stdout)
 	scanner.Buffer(make([]byte, 65536), 64*1024*1024)
 	for scanner.Scan() {
@@ -345,12 +381,24 @@ func (h *Host) read(cmd *exec.Cmd, stdout io.Reader, done chan struct{}) {
 		}
 		if message.Kind == "extensionRequest" {
 			go func(id int64, method string, params map[string]interface{}) {
-				result, err := h.extension(method, params)
+				if procCtx.Err() != nil {
+					return
+				}
+				var result interface{}
+				var err error
+				if h.extension == nil {
+					err = fmt.Errorf("extension bridge handler not configured")
+				} else {
+					result, err = h.extension(method, params)
+				}
+				if procCtx.Err() != nil {
+					return
+				}
 				reply := map[string]interface{}{"kind": "extensionResponse", "id": id, "result": result}
 				if err != nil {
 					reply["error"] = err.Error()
 				}
-				_ = h.write(reply)
+				_ = h.writeTo(targetStdin, reply)
 			}(message.ID, message.Method, message.Params)
 			continue
 		}
@@ -366,14 +414,24 @@ func (h *Host) read(cmd *exec.Cmd, stdout io.Reader, done chan struct{}) {
 			channel <- response{message.Result, err}
 		}
 	}
+	scanErr := scanner.Err()
+	if scanErr != nil && cmd.Process != nil {
+		_ = cmd.Process.Kill()
+	}
+	if procCancel != nil {
+		procCancel()
+	}
 	err := cmd.Wait()
-	if err == nil {
+	if scanErr != nil {
+		err = fmt.Errorf("DevTools runtime read error: %w", scanErr)
+	} else if err == nil {
 		err = fmt.Errorf("DevTools runtime closed")
 	}
 	h.mu.Lock()
 	if h.cmd == cmd {
 		h.cmd, h.stdin = nil, nil
 		h.done = nil
+		h.procCtx, h.procCancel, h.eventCh = nil, nil, nil
 		for id, channel := range h.pending {
 			channel <- response{nil, err}
 			delete(h.pending, id)
@@ -429,8 +487,11 @@ func (h *Host) ping(timeout time.Duration) bool {
 // calls appear to hang even though Chrome itself is healthy.
 func (h *Host) abort() {
 	h.mu.Lock()
-	cmd, input, done := h.cmd, h.stdin, h.done
+	cmd, input, done, cancel := h.cmd, h.stdin, h.done, h.procCancel
 	h.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 	if input != nil {
 		_ = input.Close()
 	}
@@ -469,8 +530,13 @@ func (h *Host) CallWithContext(ctx context.Context, method string, params map[st
 	if err := h.write(req); err != nil {
 		return nil, err
 	}
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
+	var timer *time.Timer
+	var timerCh <-chan time.Time
+	if timeout > 0 {
+		timer = time.NewTimer(timeout)
+		defer timer.Stop()
+		timerCh = timer.C
+	}
 	select {
 	case result := <-channel:
 		return result.result, result.err
@@ -480,7 +546,7 @@ func (h *Host) CallWithContext(ctx context.Context, method string, params map[st
 			h.abort()
 		}
 		return nil, fmt.Errorf("DevTools command canceled (%s): %w", method, ctx.Err())
-	case <-timer.C:
+	case <-timerCh:
 		_ = h.write(map[string]interface{}{"kind": "cancel", "id": id})
 		if !h.ping(hostPingTimeout) {
 			h.abort()
@@ -491,20 +557,42 @@ func (h *Host) CallWithContext(ctx context.Context, method string, params map[st
 
 func (h *Host) Event(message map[string]interface{}) {
 	h.mu.Lock()
-	running := h.cmd != nil
+	ch := h.eventCh
 	h.mu.Unlock()
-	if running {
-		_ = h.write(map[string]interface{}{"kind": "extensionEvent", "event": message})
+	if ch == nil {
+		return
+	}
+	select {
+	case ch <- message:
+	default:
 	}
 }
 
 func (h *Host) Close() {
-	h.writeMu.Lock()
-	defer h.writeMu.Unlock()
 	h.mu.Lock()
-	input := h.stdin
+	cmd, input, done, cancel := h.cmd, h.stdin, h.done, h.procCancel
+	h.stdin = nil
+	h.eventCh = nil
 	h.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 	if input != nil {
+		h.writeMu.Lock()
 		_ = input.Close()
+		h.writeMu.Unlock()
+	}
+	if done != nil {
+		select {
+		case <-done:
+		case <-time.After(500 * time.Millisecond):
+			if cmd != nil && cmd.Process != nil {
+				_ = cmd.Process.Kill()
+			}
+			select {
+			case <-done:
+			case <-time.After(1 * time.Second):
+			}
+		}
 	}
 }

@@ -1,149 +1,128 @@
 # 💡 AI Agent Prompt Recipes & Sample Prompts
 
-Learn how to effectively instruct any AI coding assistant or automation tool (**Claude Code**, **Cursor**, **Windsurf**, **Google Antigravity**, **Cline / Roo Code**, **OpenCode**, **Codex**, **Aider**, etc.) to automate browser workflows with **Agent Pilot**.
+Ready-to-paste prompts for **Google Antigravity**, **Claude Code**, **Cursor**, **Windsurf**, **Cline / Roo Code**, **OpenCode**, **Codex**, and **Aider**.
 
-::: tip Universal Compatibility (Skills + CLI & MCP)
-Whether your agent uses **Agent Skills + Command Line (`agent-pilot` CLI)** or the **Model Context Protocol (`agent-pilot mcp`)**, the exact same natural language prompts work identically across all tools.
+::: tip Prefer MCP Code Mode (Default)
+Since `v1.6.0`, **Pure-Go MCP Code Mode** (`pilot_search` + `pilot_execute`) is the default over portless **Hybrid Native Messaging IPC**. The agent can combine opening tabs, waiting with `settle: true`, diffing with `snapshotDiff: true`, interacting with Shadow DOM / `<canvas>`, and capturing screenshots in **1 turn**.
 :::
 
 ---
 
-## 🎯 How Prompting Works with Agent Pilot
+## ⚡ Short 1-Line Prompts (Zero-Preflight `SKILL.md`)
 
-When Agent Pilot is connected via **Skills + Command Line (`npx skills add`)** or **MCP (`mcp.json`)**, your AI assistant automatically knows how to invoke CLI commands (`agent-pilot open`, `agent-pilot click`, `agent-pilot screenshot`) or MCP tools (`browser_open_tab`, `browser_click`, `browser_screenshot`, `browser_lighthouse_audit`).
-
-You simply tell your AI assistant what to achieve in natural language—the agent inspects the DOM, synthesizes actions, and verifies the result.
+- *"Open `http://localhost:3000`, check console/network errors, and take a WebP screenshot"*
+- *"Go to `http://localhost:3000/login`, fill `qa@test.com` / `123456`, submit, and report the diff"*
+- *"Check desktop (1440×900) and mobile (375×812) responsiveness on `http://localhost:3000` for horizontal overflow"*
+- *"Run Lighthouse and accessibility audit on `http://localhost:3000` and list failing checks"*
 
 ---
 
-## 📋 Ready-to-Use Prompt Templates
-
-### 1. 🧪 Automated End-to-End Web Testing
-
-Copy and paste this into your AI assistant chat:
+## 1. 🧪 Automated End-to-End Login & Dashboard Flow
 
 ```markdown
-Please use Agent Pilot to test the authentication flow of my application running on http://localhost:3000:
-1. Open the URL in an isolated background tab.
-2. Inspect the login form and enter username "demo@example.com" and password "Password123!".
-3. Click the "Sign In" button using trusted human simulation.
-4. Verify that the user dashboard renders successfully.
-5. Capture an annotated screenshot of the dashboard and save it to ./assets/login_verified.png.
-6. Check for any console errors or failed HTTP requests during the flow.
+Use Agent Pilot (MCP Code Mode, agentName: "Auth-QA") to test http://localhost:3000:
+1. Open the page in an isolated background tab with `settle: true`.
+2. Take a baseline snapshot and fill email "demo@example.com" and password "Password123!".
+3. Submit the form and wait for DOM settle using `snapshotDiff: true`.
+4. Confirm the dashboard renders with zero console errors or HTTP 4xx/5xx requests.
+5. Capture a borderless WebP screenshot annotated with `--title "Login Verified"`.
 ```
 
 ---
 
-### 2. 📸 Visual QA & Responsive Design Audit
+## 2. 🧩 Complex UI + HTML5 `<canvas>` Draw & Drag QA
 
 ```markdown
-Audit the landing page http://localhost:3000/ for responsiveness across mobile, tablet, and desktop:
-1. Resize the viewport to 375x812 (iPhone X/13), take a full-page screenshot, and check for any horizontal overflow (scrollWidth > innerWidth).
-2. Resize to 768x1024 (iPad portrait), verify that the navigation bar properly switches to the hamburger menu.
-3. Resize to 1440x900 (Desktop), verify grid alignment and image aspect ratios.
-4. If you discover any misaligned elements or layout breaks, highlight them using agent-pilot screenshot --highlight <selector> (or MCP tool browser_screenshot with highlightSelector) and describe the CSS fix needed.
+Open http://127.0.0.1:43123/complex-ui using MCP Code Mode (`agentName: "UI-Studio"`, `newTab: true`).
+Complete all 6 tasks in 1–2 `pilot_execute` calls:
+1. Multi-step Modal Wizard: open modal, fill project name, advance step, select priority "High", confirm checkbox, submit.
+2. Shadow DOM Widget: traverse `<pilot-widget>` shadowRoot, power ON, increment counter >= 2.
+3. Nested Scrollable List: scroll inside `#nested-scroll` to `#scroll-item-28` and click `#btn-ack-28`.
+4. Kanban Drag & Drop: drag `#kanban-card-ipc` into `#lane-done` with `pilot.drag`.
+5. HTML5 Canvas Draw: select rose swatch `#swatch-rose`, drag across `#studio-canvas` to draw a visible stroke.
+6. HTML5 Canvas Drag Token: compute viewport coordinates from `getBoundingClientRect()` and drag the token circle from `(130, 210)` to the drop zone center `(510, 200)` via CDP (`page.drag` scales timeout automatically `25s..120s`).
+Capture a full-page Set-of-Marks screenshot (`-i`, callouts, banner) confirming 6/6 done.
 ```
 
 ---
 
-### 3. 🔍 Form Automation & Data Extraction
+## 3. 🤝 Parallel Multi-Agent Tab Groups (Concurrent Runs)
 
 ```markdown
-Automate data entry and extraction on http://localhost:3000/admin/products:
-1. Open the products admin page and take a DOM snapshot (@1, @2, ...).
-2. Click the "Add Product" button.
-3. Fill out the form fields:
-   - Title: "Autonomous AI Agent Router"
-   - Price: "49.99"
-   - Category: Select "Developer Tools"
-4. Submit the form and wait for the success toast notification.
-5. Extract the newly generated product ID and table rows into a structured JSON file at ./tmp/products.json.
+Spawn 3 subagents in parallel against ONE shared Chrome browser via Native Messaging IPC:
+- Agent 1 (`agentName: "Smoke-Auth"`): test login/logout in its own `🤖 Smoke-Auth` Tab Group.
+- Agent 2 (`agentName: "Smoke-Checkout"`): test cart/checkout in its own `🤖 Smoke-Checkout` Tab Group.
+- Agent 3 (`agentName: "Smoke-A11y"`): audit heading hierarchy and contrast in its own `🤖 Smoke-A11y` Tab Group.
+Each subagent opens its own tab (`newTab: true`), never hijacks another agent's tab, and returns console errors, failed network requests, and a screenshot path.
 ```
 
 ---
 
-### 4. ⚡ Performance & Lighthouse Audit
+## 4. 🔬 Isolated Context: Lighthouse, Accessibility & Heap Leak Audits
 
 ```markdown
-Run a comprehensive performance audit on http://localhost:3000:
-1. Execute a native Lighthouse audit covering Performance, Accessibility, Best Practices, and SEO.
-2. Summarize Core Web Vitals (LCP, FID/INP, CLS).
-3. If performance score is below 90, inspect the network waterfall to identify render-blocking CSS/JS assets or uncompressed images.
-4. Propose immediate optimization steps in our Vite/Next.js config.
+Use an isolated DevTools context (negative tab ID — works even without the Chrome extension attached) to audit http://localhost:3000:
+1. Create an isolated context (`contexts.create`).
+2. Run Lighthouse covering Performance, Accessibility, Best Practices, and SEO (`limit: 10`).
+3. Capture an Accessibility snapshot and report any buttons/inputs missing accessible names.
+4. Capture a baseline V8 heap snapshot (`filePath: "/tmp/base.heapsnapshot"`, `setBaseline: true`), toggle the target view 5 times, capture `/tmp/after.heapsnapshot` with `compareBaseline: true`, and report top retained constructors or detached DOM nodes.
+5. Close the isolated context when done.
 ```
 
 ---
 
-### 5. 🔬 Memory Leak & V8 Heap Diagnostics
+## 5. 📸 Visual QA & Set-of-Marks Annotated Screenshots
 
 ```markdown
-Check our Single Page Application for memory leaks during page transitions:
-1. Open http://localhost:3000/dashboard and capture a baseline V8 heap snapshot.
-2. Simulate navigating between "Dashboard" and "Analytics" 5 consecutive times.
-3. Capture a second heap snapshot and compute the object allocation delta.
-4. Report any detached DOM nodes, uncleared setInterval timers, or growing event listener closures.
+Audit http://localhost:3000/ at 375x812 (mobile), 768x1024 (tablet), and 1440x900 (desktop):
+1. Check horizontal overflow using `scrollWidth > clientWidth` (avoid `innerWidth` under mobile emulation).
+2. Capture a borderless Set-of-Marks screenshot (`-i --som-color cyan`) with `--step`, `--title`, `--desc`, and `--callout` pointing at any layout defects.
+3. Propose the minimal CSS fix for each flagged element.
 ```
 
 ---
 
-### 6. 🛡️ Network & Security Inspection
+## 6. 🎭 Record Actions, Replay Flows & Export Playwright TypeScript
 
 ```markdown
-Inspect the API communication on http://localhost:3000/checkout:
-1. Start recording network events and console errors.
-2. Click the "Place Order" button.
-3. Inspect the outgoing POST /api/checkout request:
-   - Ensure sensitive credentials (credit card, auth tokens) are masked or securely transmitted.
-   - Verify HTTP status code 200 OK.
-4. Check if any 4xx or 5xx responses or CORS policy warnings were triggered.
+Record the checkout journey on http://localhost:3000:
+1. Start recording (`recorder start`), search for a product, add to cart, proceed to checkout, then stop (`recorder stop`).
+2. Replay deterministically (`recorder replay` / `flow.replay`).
+3. Export:
+   - Chrome DevTools Recorder JSON via CLI: `agent-pilot recorder export > checkout.json`
+   - Playwright TypeScript test via MCP: `browser_recorder_export` (or `pilot.recorderExport().playwright`) -> save to `./tests/checkout.spec.ts`.
 ```
 
 ---
 
-### 7. 🎨 In-Page Interactive Feedback & Bug Tagging
+## 7. 🎥 Workflow MP4 Video Capture (Zero FFmpeg)
 
 ```markdown
-Open the side panel Feedback Studio on http://localhost:3000:
-1. Enable the Element Inspector on the hero call-to-action button.
-2. Extract its computed CSS styles (font-size, line-height, background-color, border-radius).
-3. Check color contrast against WCAG 2.2 AA standards.
-4. If contrast is insufficient, suggest the hex color replacement and pin a feedback note directly on the page.
+Record a short QA demo video on http://localhost:3000/pricing:
+1. Start recording (`devtools video-start`, `fps: 15`, `showCursor: true` — opt-in cursor; defaults to `false`).
+2. Toggle Monthly/Annual billing, scroll pricing tiers, and click Subscribe.
+3. Stop recording (`devtools video-stop`) and report the saved MP4 path and duration.
 ```
 
 ---
 
-### 8. 🎭 Record Actions, Replay Flows & Export Playwright Code
+## 8. 🎨 In-Page Feedback Studio Review
 
 ```markdown
-Use Agent Pilot's Recorder on http://localhost:3000:
-1. Start recording an interaction flow (recorder start) titled "Checkout Flow".
-2. Execute the journey: Search for a product -> Click "Add to Cart" -> Proceed to Checkout.
-3. Stop recording (recorder stop) and replay the flow (recorder replay) to verify determinism.
-4. Export the flow:
-   - To export standard Chrome DevTools Recorder JSON (for direct import into the Chrome DevTools Recorder tab), run CLI command `agent-pilot recorder export`.
-   - To export ready-to-run TypeScript Playwright test code directly, use MCP tool `browser_recorder_export` and save it to ./tests/checkout.spec.ts.
+Check pending human annotations from Feedback Studio on http://localhost:3000:
+1. Wait for or list pending feedback (`browser_get_pending_feedback` / `browser_wait_for_feedback`).
+2. For each pinned box/callout, read the attached screenshot crop, CSS selector, and framework source hint.
+3. Fix the issue in source code, verify visually with a fresh annotated screenshot, and summarize changes.
 ```
 
 ---
 
-### 9. 🎥 Record Workflow Video & Annotated QA Screenshots
-
-```markdown
-Perform visual QA verification on http://localhost:3000/pricing:
-1. Start screen video recording on the target tab.
-2. Scroll through the pricing tiers, toggle "Monthly / Annual" billing, and click the "Subscribe" CTA.
-3. Capture an annotated screenshot highlighting the pricing card with the banner title "QA Verified - Pricing Table".
-4. Save both the .mp4 video recording and annotated PNG screenshot into ./artifacts/qa-report/.
-```
-
----
-
-## 💡 Best Practices for Prompting AI Agents
+## 💡 Best Practices
 
 | Tip | Do | Don't |
 | :--- | :--- | :--- |
-| **Specify Port & Tab** | "Run on `http://localhost:5173/` with dedicated tab" | "Check my website" without URL |
-| **Request Visual Proof** | "Take screenshot after action to confirm" | Assume action passed blindly |
-| **Preserve Focus** | "Open tab in background isolation" | Manually click around while agent works |
-| **Step-by-Step Flow** | Provide ordered numbered steps (1, 2, 3) | Give vague multi-part paragraphs |
-| **Handle Errors** | "If sign in fails, read console error" | Let agent crash without error capture |
+| **Use Code Mode** | Bundle multi-step loops & `try/finally` in `pilot_execute` | Issue 15 sequential single-tool turns |
+| **Wait smartly** | Use `settle: true` + `snapshotDiff: true` | Insert arbitrary `sleep(3000)` calls |
+| **Parallel agents** | Give each agent a distinct `agentName` (`🤖 <AgentName>`) | Reuse the same tab across concurrent agents |
+| **Visual proof** | Request WebP annotated screenshot (`-i`, `--callout`) | Assume UI state passed blindly |
+| **Clean up** | Close temporary tabs & isolated contexts in `finally` | Leave dozens of idle tabs open |

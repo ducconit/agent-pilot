@@ -54,6 +54,7 @@ export const commandMethods = {
                 if (!Array.isArray(entry) || entry.length !== 2) continue;
                 const tid = Number(entry[0]);
                 const aid = typeof entry[1] === "string" ? entry[1] : "";
+                if (this._deletedTabsDuringHydration?.has(tid)) continue;
                 if (Number.isInteger(tid) && tid > 0 && aid && !this.tabOwners.has(tid)) {
                   this.tabOwners.set(tid, aid);
                 }
@@ -64,19 +65,21 @@ export const commandMethods = {
                 if (!Array.isArray(entry) || entry.length !== 2) continue;
                 const aid = typeof entry[0] === "string" ? entry[0] : "";
                 const tid = Number(entry[1]);
+                if (this._deletedTabsDuringHydration?.has(tid)) continue;
                 if (aid && Number.isInteger(tid) && tid > 0 && !this.agentLastTabIds.has(aid)) {
                   this.agentLastTabIds.set(aid, tid);
                 }
               }
             }
             const lastTid = Number(data.lastAgentTabId);
-            if (!this.lastAgentTabId && Number.isInteger(lastTid) && lastTid > 0) {
+            if (!this.lastAgentTabId && Number.isInteger(lastTid) && lastTid > 0 && !this._deletedTabsDuringHydration?.has(lastTid)) {
               this.lastAgentTabId = lastTid;
             }
           }
         } catch (err) {
           console.debug("[AgentPilot] ownership hydration error", err);
         }
+        this._deletedTabsDuringHydration = null;
         this.ownershipHydrated = true;
         resolve();
       };
@@ -90,28 +93,51 @@ export const commandMethods = {
       }
     }).finally(() => {
       this.ownershipHydrationPromise = null;
+      if (this._ownershipPersistDirty) {
+        this.persistOwnershipState();
+      }
     });
     return this.ownershipHydrationPromise;
   },
 
   persistOwnershipState() {
+    this._ownershipPersistDirty = true;
+    if (!this.ownershipHydrated && this.ownershipHydrationPromise) return;
+    if (this._ownershipPersistRunning) return;
     const area = getSessionStorage();
-    if (!area || typeof area.set !== "function") return;
-    try {
-      const payload = {
-        [OWNERSHIP_STORAGE_KEY]: {
-          tabOwners: this.tabOwners instanceof Map ? Array.from(this.tabOwners.entries()) : [],
-          agentLastTabIds: this.agentLastTabIds instanceof Map ? Array.from(this.agentLastTabIds.entries()) : [],
-          lastAgentTabId: this.lastAgentTabId || null
-        }
-      };
-      const res = area.set(payload, () => {});
-      if (res && typeof res.catch === "function") {
-        res.catch(() => {});
-      }
-    } catch (err) {
-      console.debug("[AgentPilot] ownership persist error", err);
+    if (!area || typeof area.set !== "function") {
+      this._ownershipPersistDirty = false;
+      return;
     }
+    this._ownershipPersistRunning = true;
+    this._ownershipPersistQueue = (this._ownershipPersistQueue || Promise.resolve())
+      .catch(() => {})
+      .then(async () => {
+        while (this._ownershipPersistDirty) {
+          this._ownershipPersistDirty = false;
+          const payload = {
+            [OWNERSHIP_STORAGE_KEY]: {
+              tabOwners: this.tabOwners instanceof Map ? Array.from(this.tabOwners.entries()) : [],
+              agentLastTabIds: this.agentLastTabIds instanceof Map ? Array.from(this.agentLastTabIds.entries()) : [],
+              lastAgentTabId: this.lastAgentTabId || null
+            }
+          };
+          try {
+            await new Promise((resolve) => {
+              const res = area.set(payload, () => resolve());
+              if (res && typeof res.then === "function") {
+                res.then(() => resolve(), () => resolve());
+              }
+            });
+          } catch (err) {
+            console.debug("[AgentPilot] ownership persist error", err);
+          }
+        }
+      })
+      .finally(() => {
+        this._ownershipPersistRunning = false;
+        if (this._ownershipPersistDirty) this.persistOwnershipState();
+      });
   },
 
   async getActiveTabId() {
@@ -157,6 +183,10 @@ export const commandMethods = {
 
   clearAgentTab(tabId) {
     if (!tabId) return;
+    if (this.ownershipHydrationPromise) {
+      if (!this._deletedTabsDuringHydration) this._deletedTabsDuringHydration = new Set();
+      this._deletedTabsDuringHydration.add(tabId);
+    }
     if (this.lastAgentTabId === tabId) {
       this.lastAgentTabId = null;
     }
@@ -181,10 +211,15 @@ export const commandMethods = {
       agentId
     });
     if (tabId) {
-      this.markTabAsAgentControlled(tabId, agentId, {
-        agentName: options?.agentName || options?.groupName || null,
-        agentColor: options?.agentColor || options?.groupColor || null
-      }).catch((err) => console.debug("[AgentPilot] markTabAsAgentControlled error", err));
+      const explicitName = options?.agentName || options?.groupName || null;
+      const explicitColor = options?.agentColor || options?.groupColor || null;
+      const needsGrouping = Boolean(explicitName || explicitColor) || !this.tabOwners?.has(tabId);
+      if (needsGrouping) {
+        this.markTabAsAgentControlled(tabId, agentId, {
+          agentName: explicitName,
+          agentColor: explicitColor
+        }).catch((err) => console.debug("[AgentPilot] markTabAsAgentControlled error", err));
+      }
     }
     return tabId;
   },

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"fmt"
 	"html"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/ducconit/agent-pilot/cli/config"
 )
@@ -38,8 +40,12 @@ type ServiceManager interface {
 }
 
 // Real system defaults
+const defaultCommandTimeout = 30 * time.Second
+
 func defaultCommandRunner(name string, args ...string) (string, error) {
-	cmd := exec.Command(name, args...)
+	ctx, cancel := context.WithTimeout(context.Background(), defaultCommandTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
 	out, err := cmd.CombinedOutput()
 	return strings.TrimSpace(string(out)), err
 }
@@ -532,7 +538,8 @@ func (m *WindowsServiceManager) Install() error {
 	out, err := m.runCmd("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", psCmd)
 	if err != nil {
 		// Fallback to schtasks.exe if PowerShell cmdlet fails
-		schOut, schErr := m.runCmd("schtasks", "/Create", "/TN", config.TaskNameWindows, "/TR", fmt.Sprintf("\"%s\" %s", m.execPath, config.ServerSubcommand), "/SC", "ONLOGON", "/F")
+		escapedSchExec := strings.ReplaceAll(m.execPath, `"`, `\"`)
+		schOut, schErr := m.runCmd("schtasks", "/Create", "/TN", config.TaskNameWindows, "/TR", fmt.Sprintf("\"%s\" %s", escapedSchExec, config.ServerSubcommand), "/SC", "ONLOGON", "/F")
 		if schErr != nil {
 			return fmt.Errorf("failed to create scheduled task via PowerShell (%s) and schtasks (%s): %w", out, schOut, schErr)
 		}

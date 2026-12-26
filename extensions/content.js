@@ -237,12 +237,23 @@
     generate_feedback_prompt: (d) => feedback.generateMarkdownPrompt(d.items)
   };
 
+  function isLoopbackPage() {
+    const h = (window.location?.hostname || "").toLowerCase();
+    return h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "[::1]";
+  }
+
   // Listen for bridge requests from Main World (main-world-bridge.js)
   window.addEventListener("__AGENT_PILOT_REQ__", async (e) => {
     if (!e.detail) return;
     const { reqId, action, data = {} } = e.detail;
     let result = null;
     let error = null;
+    if (!isLoopbackPage()) {
+      window.dispatchEvent(new CustomEvent("__AGENT_PILOT_RESP__", {
+        detail: { reqId, result: null, error: "Bridge page API is restricted to loopback origins" }
+      }));
+      return;
+    }
     try {
       const handler = BRIDGE_ACTION_HANDLERS[action];
       if (handler) {
@@ -336,7 +347,8 @@
       const cleanupPrefix = () => {
         for (let j = 0; j < rawArgs.length; j++) {
           const attr = `data-ap-eval-arg-${j}`;
-          for (const marked of document.querySelectorAll(`[${attr}="${prefix}"]`)) {
+          const safePrefix = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(prefix) : prefix.replace(/["\\]/g, "\\$&");
+          for (const marked of document.querySelectorAll(`[${attr}="${safePrefix}"]`)) {
             marked.removeAttribute(attr);
           }
         }
@@ -386,7 +398,8 @@
       const prefix = req.prefix || "";
       for (let i = 0; i < count; i++) {
         const attr = `data-ap-eval-arg-${i}`;
-        const sel = prefix ? `[${attr}="${prefix}"]` : `[${attr}]`;
+        const safePrefix = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(prefix) : prefix.replace(/["\\]/g, "\\$&");
+        const sel = prefix ? `[${attr}="${safePrefix}"]` : `[${attr}]`;
         for (const el of document.querySelectorAll(sel)) {
           el.removeAttribute(attr);
         }
@@ -428,7 +441,9 @@
           el.scrollIntoView({ behavior: "auto", block: "center", inline: "center" });
         }
       }
-      const details = el ? inspector.getDetailedElementInfo(el, Boolean(req.includeStyles)) : inspector.getLockedElement();
+      const details = el
+        ? inspector.getDetailedElementInfo(el, Boolean(req.includeStyles))
+        : (!req.selector ? inspector.getLockedElement() : null);
       return {
         success: !!(el || details),
         ...(details || {}),

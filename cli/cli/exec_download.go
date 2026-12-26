@@ -182,12 +182,7 @@ func ExecDownload(target, outputPath, method string, timeoutMs int, tabID interf
 		return fmt.Errorf("downloaded payload exceeds 20 MiB limit (%d bytes)", len(raw))
 	}
 
-	if dir := filepath.Dir(absOut); dir != "" && dir != "." {
-		if mkErr := os.MkdirAll(dir, 0755); mkErr != nil {
-			return fmt.Errorf("failed to create directory %s: %w", dir, mkErr)
-		}
-	}
-	if writeErr := os.WriteFile(absOut, raw, 0600); writeErr != nil {
+	if writeErr := bridge.WriteValidatedOutputFile(absOut, raw, 0600); writeErr != nil {
 		return fmt.Errorf("failed to write downloaded file to %s: %w", absOut, writeErr)
 	}
 

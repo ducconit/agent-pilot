@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.0.0] - 2026-12-27
+
+### ⚠️ Breaking / Major Architecture Shift
+- **Hybrid Native Messaging + Unix IPC Socket (`cli/nativehost/`, `cli/bridge/ipc.go`, `cli/bridge/ipc_lock_*.go`, `extensions/background/bridge-transport.js`)**:
+  - Primary transport is now portless Chrome Native Messaging (`com.ducconit.agent_pilot`) over a user-private Unix IPC socket (`~/.agent-pilot/bridge.sock`, mode `0600`, automatically hashing into `$XDG_RUNTIME_DIR/agent-pilot/ap-*.sock` when path >96B) with **zero open TCP port `58765`** and **zero `systemd`/`launchd`/Task Scheduler daemon** required.
+  - Added exclusive OS lockfile Master/Relay failover (`flock` / `LockFileEx`), peer UID & symlink verification before dialing, `os.SameFile`-guarded unlink, incremental 3-byte-aligned base64 `AP_NATIVE_CHUNK` framing (`768 KiB` host→ext, `48 MiB` ext→host cap, bounded in-flight reassembly), and automatic WebSocket `58765` fallback.
+  - Added `agent-pilot native-host install|status|uninstall` (alias `nativehost`) and updated `bin/agent-pilot.mjs` + OS installers (`install-{ubuntu,macos}.sh`, `install-windows.ps1`) to register Native Messaging Host primary with daemon fallback.
+- **Strict Non-Hijacking Multi-Agent Tab Ownership (`extensions/background/tab-manager.js`)**:
+  - `canAdoptSameGroupTab` now permits adoption only when `!existingOwner || existingOwner === callerAgentId`, preventing cross-session tab hijacking even when two sessions share the same Chrome Tab Group name.
+
+### 🐛 Fixed & Security Hardening
+- **Initial-Load Console & Network Capture Race (`extensions/background/agent-handlers/tabs.js`, `extensions/background/batch-navigation.js`)**: New HTTP(S) tabs now open at `about:blank`, pre-attach CDP (`attachDebugger` + `applyPreNavigationOptions`), then navigate and assign the tab group (and reused tabs attach CDP before `tabs.update`), ensuring first-load `404`/`500` requests and console errors are captured without reloading.
+- **Background Resized Screenshot Stall (`extensions/background/screenshot-service.js`)**: Enabled `fromSurface: true` unconditionally and omitted `captureBeyondViewport` when capturing visible viewports (eliminating `>6s` timeouts on resized background tabs: `>3000ms` timeout → `57–64ms`).
+- **Isolated `performance.metrics` Summary Shape (`devtools/pages.mjs`)**: Added normalized `memory` (`jsHeapUsedMB`, `jsHeapTotalMB`, `domNodes`, `jsEventListeners`, `documents`, `frames`) alongside raw `metrics` to match extension-tab responses.
+- **Go Backend, NativeHost & Bridge Hardening (`cli/bridge/`, `cli/nativehost/`, `cli/devtools/`, `cli/mcp/`, `cli/cli/`)**:
+  - Fixed `serveDone` double-receive deadlock in `cli/nativehost/host.go`, `initUnderlyingToolIndex` data race in `cli/mcp/codemode_exec.go`, Go `SanitizeData` copy-on-write map mutation bug, URL query parameter double-masking, `github_pat_` prefix masking, case-insensitive Bearer fast-check, `json.Number` sanitization, and `devtoolsHost.CallWithContext` error redaction.
+  - Added `/api` CSWSH guard (`IsWebSocketOriginAllowed` + `application/json`), `MaxFeedbackTimeoutSec = 3600`, `page.drag` dynamic timeout scaling (`25s..120s`), 64 KiB pre-auth WebSocket limit + timeout, dangling symlink resolution & shared `WriteValidatedOutputFile` helper, Windows HKCU registry check + shared manifest preservation, bounded MCP session caches, `batch -` stdin fix, Sobek `int64` `extractPositiveInt` fix, `tabIDMatches` scientific-notation fix, and atomic `InstallSkill` swap.
+- **Extension MV3 & DevTools Hardening (`extensions/`, `devtools/`)**:
+  - Fixed Set-of-Marks snapshot unwrapping in `screenshot-service.js`, replaced content-script denylist with explicit `CONTENT_SCRIPT_ALLOWED_ACTIONS` allowlist, wrapped `dispatchCdpMouseDrag` in `try/finally mouseReleased`, parallelized `reconcileDebuggerState`, removed premature `el.removeAttribute(desc.attr)` breaking strict-CSP `evaluate`, and added `feedback-client.js` 15s native timeout & `tabId` injection.
+  - Added ReDoS-safe heap regex filter, `validateSafeReadPath` with `gunzip` `maxOutputLength`, normalized `page.pressKey`/`page.drag`, `cleanupAbortedCommand` guard against clearing unrelated global traces, `heap-analysis.mjs` sparse node ID fixes, `browser.mjs` single-flight relay connect, and loopback-only `window.__AGENT_PILOT__` / `__AGENT_PILOT_REQ__` scoping.
+
+### ⚡ Performance & Refactored
+- **Pruned Embedded DevTools Runtime & Binary Size (`scripts/build_devtools_runtime.mjs`, `devtools/audits.mjs`)**: Replaced full `node_modules` copy with a deterministic `package-lock.json` BFS runtime closure (`116` packages, `6` background modules) and lazy-loaded Lighthouse, cutting `cli/agent-pilot` from `128 MB → 77 MB (-39.8%)`, `runtime.zip` from `103 MB → 59 MB (-42.7%)`, uncompressed payload from `340 MB (17,574 files) → 199 MB (7,053 files) (-59.9% files)`, and `go test -race -shuffle=on ./cli/mcp` from `25.42s → 2.04s (12.5× faster)`.
+- **Modularization & Dead-Code Removal**: Extracted `extensions/background/snapshot-helpers.js`, `extensions/background/screenshot-spec-parser.js`, and leaf `extensions/background/flow-replay.js` (with barrel re-exports); deleted 27 dead files (`extensions/popup.{html,js,css}` and 24 legacy `scripts/` stubs); redirected E2E verification PNGs to `TEST_ARTIFACTS_DIR` (`UPDATE_TEST_ASSETS=1` opt-in); expanded `npm run test:unit` from 13 to **19** browserless suites.
+
+### 📚 Showcase Media, Docs & Skills Overhaul
+- **Real Showcase Media**: Captured fresh full-page Set-of-Marks annotated screenshot (`annotated-som-qa.webp`) and zero-FFmpeg MP4 `<canvas>` Snake gameplay recording (`snake-multi-agent.mp4`) over Native Messaging IPC (`port 58765` empty), alongside Complex UI + `<canvas>` Studio (`6/6`), Feedback Studio HUD, and 3-Agent Snake Arena screenshots (`docs/public/artifacts/showcase/`, `assets/showcase/`).
+- **Complete Bilingual EN/VI Documentation & Mermaid Diagrams**: Rewrote READMEs, VitePress landing pages, end-user guides, 11 OS bundle guides/templates, and developer guides with Mermaid architecture, Hybrid Native IPC Master/Relay failover, and Multi-Agent Tab Group isolation diagrams (replacing unsupported Mermaid branching syntax with `flowchart LR`).
+- **Zero-Preflight `SKILL.md` & Verified Short-Prompt Playbooks (`skills/agent-pilot/`)**: Fixed `diag.consoleErrors?.length` / `diag.failedRequests?.length` doc bug, removed `"omitDataUrls": true` from CLI `batch` screenshot playbook, switched mobile overflow checks to `clientWidth`, and added Instant MCP→CLI fallback + compact AX/Lighthouse in-sandbox aggregation.
+
+---
+
 ## [1.7.0] - 2026-12-26
 
 ### 🌟 Added

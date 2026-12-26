@@ -50,7 +50,9 @@ func ExportMCPSchemasForMode(outDir string, mode Mode) (int, error) {
 				continue
 			}
 			if _, keep := expected[entry.Name()]; !keep {
-				_ = os.Remove(filepath.Join(outDir, entry.Name()))
+				if rmErr := os.Remove(filepath.Join(outDir, entry.Name())); rmErr != nil && !os.IsNotExist(rmErr) {
+					return 0, fmt.Errorf("failed to remove stale schema file %s: %w", entry.Name(), rmErr)
+				}
 			}
 		}
 	}

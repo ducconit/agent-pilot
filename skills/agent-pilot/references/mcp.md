@@ -14,8 +14,8 @@ Two MCP server modes are supported:
 ```js
 const tab = pilot.openTab({ url: "http://127.0.0.1:3000", agentName: "QA-App" }); // background, auto-reuses group tab
 pilot.waitFor({ tabId: tab.id, networkIdle: true });
-const diag = pilot.getDevtoolsData({ tabId: tab.id, errorsOnly: true, includePreserved: false });
-return { tabId: tab.id, reused: Boolean(tab.reused), consoleErrors: diag.consoleErrors?.length || 0, failedRequests: diag.failedRequests?.length || 0 };
+const diag = pilot.getDevtoolsData({ tabId: tab.id, type: "errors", detail: "summary", errorsOnly: true, includePreserved: false });
+return { tabId: tab.id, reused: Boolean(tab.reused), ok: diag.summary?.ok, consoleErrors: diag.summary?.consoleErrors ?? 0, failedRequests: diag.summary?.failedNetworkRequests ?? 0 };
 // Leave the group's primary tab open for reuse; close only extra newTab:true tabs or isolated contexts.
 ```
 
@@ -30,7 +30,7 @@ Practical Code Mode rules (see [codemode-examples.js](../examples/codemode-examp
 
 The generated schemas in `mcp/agent-pilot/` are authoritative. This repository currently exports 68 schema files; clients that show an older count or omit newer actions are using a stale provider cache. `browser_run_actions.actions` is an array of action objects (`{"type":"click",...}`), not an array of strings.
 
-Before testing, query `http://127.0.0.1:<port>/health` and confirm the MCP/bridge port plus `clients[].instanceId`, `clients[].bridgePort`, `clients[].extensionVersion`, and `clients[].extensionBuildId`. If the MCP connector reports a different port or build than `/health`, it is stale or attached to another bridge; select the port explicitly with `agent-pilot mcp --bridge-port <port>` and refresh the connector schema. Every MCP response includes compact `_meta` provenance (`bridgePort`, bridge version, instance, extension version/build when available).
+If a call fails with a bridge/extension error or when multiple Chrome instances are connected, query `http://127.0.0.1:<port>/health` and confirm the MCP/bridge port plus `clients[].instanceId`, `clients[].bridgePort`, `clients[].extensionVersion`, and `clients[].extensionBuildId`. If the MCP connector reports a different port or build than `/health`, it is stale or attached to another bridge; select the port explicitly with `agent-pilot mcp --bridge-port <port>` and refresh the connector schema. Every MCP response includes compact `_meta` provenance (`bridgePort`, bridge version, instance, extension version/build when available).
 
 ## Minimal workflow
 
@@ -149,11 +149,11 @@ Use `reload` for an unpacked extension update. Do not implement reload as `setEn
 
 ## Setup and schema refresh
 
-Run `agent-pilot mcp` (Code Mode, default, 2 tools) or `agent-pilot mcp --mode classic` (Classic, 68 tools) in the MCP client configuration. If the client exposes an old tool list, rebuild/export the schemas (`agent-pilot export-mcp <dir> --mode code|classic`) and refresh the client/provider cache:
+Run `agent-pilot mcp` (Code Mode, default, 2 tools) or `agent-pilot mcp --mode classic` (Classic, 68 tools) in the MCP client configuration. If the client exposes an old tool list, rebuild/export the schemas (`--mode classic` is **required** when exporting to `mcp/agent-pilot/` — omitting `--mode classic` defaults to `code` and prunes all 68 Classic schema files!) and refresh the client/provider cache:
 
 ```bash
 npm run build:cli
-./cli/agent-pilot export-mcp mcp/agent-pilot
+./cli/agent-pilot export-mcp --mode classic mcp/agent-pilot
 ```
 
 See [setup.md](setup.md) for client-specific configuration and [architecture-and-server.md](architecture-and-server.md) for bridge, REST, and concurrency details.

@@ -25,17 +25,59 @@ import (
 func handleHealth(w http.ResponseWriter, r *http.Request) {
 	clientList := listConnectedClients()
 	extConnected := len(clientList) > 0
+	sockPath := ActiveBridgeSocket()
+	transport := "tcp"
+	if sockPath != "" {
+		transport = "native-ipc"
+	}
 
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+	payload := map[string]interface{}{
 		"status":             "ok",
 		"name":               "Agent Pilot Go Bridge Server",
 		"port":               ActiveBridgePort(),
+		"transport":          transport,
 		"extensionConnected": extConnected,
 		"clientCount":        len(clientList),
 		"version":            version.Raw(),
 		"clients":            clientList,
+	}
+	if sockPath != "" {
+		payload["socketPath"] = sockPath
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func newBridgeMux() *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+			handleWebSocket(w, r)
+			return
+		}
+		if r.URL.Path == "/" || r.URL.Path == "/health" {
+			if requireHTTPAuth(w, r) {
+				handleHealth(w, r)
+			}
+			return
+		}
+		http.NotFound(w, r)
 	})
+	mux.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
+		if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+			handleWebSocket(w, r)
+			return
+		}
+		http.Error(w, "WebSocket upgrade required", http.StatusUpgradeRequired)
+	})
+
+	mux.HandleFunc("/api", WithHTTPAuth(handleHTTPAPI))
+	mux.HandleFunc("/api/feedback/save", WithHTTPAuth(handleFeedbackSaveEndpoint))
+	mux.HandleFunc("/api/feedback/push", WithHTTPAuth(handleFeedbackSaveEndpoint))
+	mux.HandleFunc("/api/feedback/pending", WithHTTPAuth(handleFeedbackPendingEndpoint))
+	mux.HandleFunc("/api/feedback/wait", WithHTTPAuth(handleFeedbackWaitEndpoint))
+	return mux
 }
 
 // StartBridgeServer runs the dual-mode WebSocket/HTTP server
@@ -55,26 +97,7 @@ func StartBridgeServer(port int) error {
 	setActiveBridgePort(port)
 	defer setActiveBridgePort(0)
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
-			handleWebSocket(w, r)
-			return
-		}
-		if r.URL.Path == "/" || r.URL.Path == "/health" {
-			if requireHTTPAuth(w, r) {
-				handleHealth(w, r)
-			}
-			return
-		}
-		http.NotFound(w, r)
-	})
-
-	mux.HandleFunc("/api", WithHTTPAuth(handleHTTPAPI))
-	mux.HandleFunc("/api/feedback/save", WithHTTPAuth(handleFeedbackSaveEndpoint))
-	mux.HandleFunc("/api/feedback/push", WithHTTPAuth(handleFeedbackSaveEndpoint))
-	mux.HandleFunc("/api/feedback/pending", WithHTTPAuth(handleFeedbackPendingEndpoint))
-	mux.HandleFunc("/api/feedback/wait", WithHTTPAuth(handleFeedbackWaitEndpoint))
+	mux := newBridgeMux()
 
 	log.Printf("[AgentPilot Go] 🚀 Bridge Server listening on http://%s (WebSocket: ws://%s)", addr, addr)
 	server := &http.Server{

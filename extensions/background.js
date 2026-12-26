@@ -68,21 +68,14 @@ function validateFeedbackRequest(sender, payload) {
   return { ok: true, payload: feedbackItemSchema.sanitizeFeedbackPayload(payload) };
 }
 
-const PRIVILEGED_EXTENSION_ONLY_ACTIONS = new Set([
-  "set_secret_filter_status",
-  "set_agent_bridge_port",
-  "set_agent_bridge_api_key",
-  "toggle_agent_bridge",
-  "reconnect_agent_bridge",
-  "attach_debugger",
-  "detach_debugger",
-  "close_tab",
-  "new_tab",
-  "navigate",
-  "reload_tab",
-  "set_flow_recording",
-  "delete_flow_step",
-  "replay_flow_recorder"
+const CONTENT_SCRIPT_ALLOWED_ACTIONS = new Set([
+  "agent_emergency_unlocked",
+  "capture_screenshot",
+  "save_feedback_inbox",
+  "push_feedback_live",
+  "record_flow_step",
+  "get_flow_recorder_state",
+  "clear_flow_steps"
 ]);
 
 // Broadcast helper for internal extension views (Side Panel / Popup) only
@@ -99,9 +92,6 @@ export function broadcastToExtension(message) {
     return;
   }
   broadcastToMonitors(message);
-  if (typeof agentBridge !== "undefined" && agentBridge && agentBridge.connected) {
-    agentBridge.send(sanitizeData(message, getSecretFilterEnabled()));
-  }
 }
 
 // Initialize the WebSocket bridge client
@@ -185,6 +175,7 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
   await ensureFlowRecorderHydrated();
   removeFlowSession(tabId);
   if (agentBridge) {
+    await agentBridge.ensureOwnershipHydrated?.();
     if (typeof agentBridge.clearAgentTab === "function") {
       agentBridge.clearAgentTab(tabId);
     } else if (agentBridge.lastAgentTabId === tabId) {
@@ -223,32 +214,36 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   let isManaged = false;
   let flowState = null;
   if (needsManagedCheck) {
-    isManaged = await isTabInAgentGroup(tabId);
+    isManaged = await isTabInAgentGroup(tab || tabId);
+    await ensureFlowRecorderHydrated();
     flowState = getFlowState(tabId);
     const navUrl = changeInfo.url || tab.url;
     if (isManaged || flowState?.recording) {
-      await ensureFlowRecorderHydrated();
       recordTabNavigation(tabId, navUrl);
     }
   }
   // If user manually ungroups a tab or moves it into a non-Agent tab group, revoke agent access
   // (skip while assignTabToAgentGroup is creating/titling a brand-new group to avoid wiping ownership).
-  if (changeInfo.groupId !== undefined && agentControlledTabs.has(tabId) && !pendingGroupingTabIds.has(tabId)) {
-    if (changeInfo.groupId <= 0) {
-      agentControlledTabs.delete(tabId);
-      if (agentBridge && typeof agentBridge.clearAgentTab === "function") {
-        agentBridge.clearAgentTab(tabId);
-      }
-    } else if (chrome.tabGroups?.get) {
-      try {
-        const grp = await chrome.tabGroups.get(changeInfo.groupId);
-        if (!grp || !isAgentGroupTitle(grp.title)) {
-          agentControlledTabs.delete(tabId);
-          if (agentBridge && typeof agentBridge.clearAgentTab === "function") {
-            agentBridge.clearAgentTab(tabId);
-          }
+  if (changeInfo.groupId !== undefined && !pendingGroupingTabIds.has(tabId)) {
+    await agentBridge?.ensureOwnershipHydrated?.();
+    const isTracked = agentControlledTabs.has(tabId) || Boolean(agentBridge?.tabOwners?.has(tabId));
+    if (isTracked) {
+      if (changeInfo.groupId <= 0) {
+        agentControlledTabs.delete(tabId);
+        if (agentBridge && typeof agentBridge.clearAgentTab === "function") {
+          agentBridge.clearAgentTab(tabId);
         }
-      } catch (_) {}
+      } else if (chrome.tabGroups?.get) {
+        try {
+          const grp = await chrome.tabGroups.get(changeInfo.groupId);
+          if (!grp || !isAgentGroupTitle(grp.title)) {
+            agentControlledTabs.delete(tabId);
+            if (agentBridge && typeof agentBridge.clearAgentTab === "function") {
+              agentBridge.clearAgentTab(tabId);
+            }
+          }
+        } catch (_) {}
+      }
     }
   }
   if (changeInfo.status === "complete") {
@@ -408,9 +403,13 @@ const BACKGROUND_ACTION_HANDLERS = {
     };
   },
 
-  // 3. Screenshot Capture Operations (Human UI: Sidepanel, Popup, Content Script)
+  // 3. Screenshot Capture Operations (Human UI: Sidepanel, Content Script)
   capture_screenshot: async (request, sender) => {
-    const targetTabId = request.tabId || sender.tab?.id || (await getActiveTabId());
+    const senderUrl = typeof sender?.url === "string" ? sender.url : "";
+    const isExtensionView = senderUrl.startsWith(`chrome-extension://${chrome.runtime.id}/`);
+    const targetTabId = (!isExtensionView && sender?.tab?.id)
+      ? sender.tab.id
+      : (request.tabId || sender.tab?.id || (await getActiveTabId()));
     if (!targetTabId) return { success: false, error: "No target tab found" };
     return await captureTabScreenshot(targetTabId, request);
   },
@@ -491,13 +490,15 @@ const BACKGROUND_ACTION_HANDLERS = {
   save_feedback_inbox: async (request, sender) => {
     const check = validateFeedbackRequest(sender, request.payload);
     if (!check.ok) return { success: false, error: check.error };
-    return await agentBridge.saveFeedbackInbox(check.payload);
+    const payload = sender?.tab?.id ? { ...check.payload, tabId: sender.tab.id } : check.payload;
+    return await agentBridge.saveFeedbackInbox(payload);
   },
 
   push_feedback_live: async (request, sender) => {
     const check = validateFeedbackRequest(sender, request.payload);
     if (!check.ok) return { success: false, error: check.error };
-    return await agentBridge.pushFeedbackLive(check.payload);
+    const payload = sender?.tab?.id ? { ...check.payload, tabId: sender.tab.id } : check.payload;
+    return await agentBridge.pushFeedbackLive(payload);
   },
 
   // 9. Persistent Cross-Page Flow Recorder Actions
@@ -569,13 +570,12 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   }
   const { action, type } = request || {};
 
-  // Extension views such as Side Panel can also carry `sender.tab`. Only
-  // reject privileged actions when the message originated from a web page
-  // content script; otherwise the Side Panel cannot attach or detach CDP.
+  // Extension views such as Side Panel can also carry `sender.tab`. Restrict
+  // web page content scripts strictly to an explicit allowlist.
   const senderUrl = typeof sender.url === "string" ? sender.url : "";
   const isExtensionView = senderUrl.startsWith(`chrome-extension://${chrome.runtime.id}/`);
-  if (sender.tab && !isExtensionView && action && PRIVILEGED_EXTENSION_ONLY_ACTIONS.has(action)) {
-    sendResponse({ success: false, error: `Rejected: privileged action '${action}' is not allowed from content scripts` });
+  if (sender.tab && !isExtensionView && (!action || !CONTENT_SCRIPT_ALLOWED_ACTIONS.has(action))) {
+    sendResponse({ success: false, error: `Rejected: action '${action || type || "unnamed"}' is not allowed from content scripts` });
     return false;
   }
 

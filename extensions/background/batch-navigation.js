@@ -10,7 +10,6 @@ import {
   attachedTabs,
   normalizeUrl,
   DEFAULT_LOAD_TIMEOUT_MS,
-  LIMITS,
   agentControlledTabs,
   logDebug
 } from "./constants.js";
@@ -24,57 +23,14 @@ import {
   safelyRemoveTab,
   waitForTabComplete,
   navigateTabAndWait,
-  sendTabMessageWithRetry,
   normalizeNavigationAction,
   applyPreNavigationOptions,
   executeTabNavigationAction
 } from "./tab-manager.js";
 import { getPositiveNumber } from "./batch-validation.js";
+import { attachStepSnapshotIfRequested } from "./snapshot-helpers.js";
 
 export const navigationHandlers = { open: openAction, navigate: navigateAction, close: closeAction };
-
-async function attachStepSnapshotIfRequested(ctx, tabId, act) {
-  if (!tabId) return;
-  const wantsSettle = Boolean(act?.settle) || (typeof act?.settle === "number" && act.settle > 0);
-  const wantsDiff = Boolean(act?.snapshotDiff || act?.diffSnapshot || act?.diff);
-  const wantsSnapshot = Boolean(act?.includeSnapshot || act?.snapshotDiff || act?.diffSnapshot);
-  if (wantsSettle) {
-    try {
-      const settleMsg = { action: "wait_for_settle" };
-      const quietMs = act.quietMs ?? act.settleMs ?? ((typeof act.settle === "number" && act.settle > 0) ? act.settle : undefined);
-      if (quietMs !== undefined && quietMs !== null) settleMsg.quietMs = quietMs;
-      if (act.settleTimeoutMs !== undefined && act.settleTimeoutMs !== null) settleMsg.timeoutMs = act.settleTimeoutMs;
-      ctx.stepResult.settleResult = await sendTabMessageWithRetry(tabId, settleMsg);
-    } catch (err) {
-      logDebug("batch step wait_for_settle", err);
-    }
-  }
-  if (!wantsSnapshot) return;
-  try {
-    const explicitMax = act.snapshotMaxElements ?? act.maxElements;
-    const snapMsg = {
-      action: "get_snapshot",
-      format: act.snapshotFormat || "text",
-      diff: wantsDiff,
-      resetBaseline: Boolean(act.resetBaseline)
-    };
-    if (explicitMax !== undefined && explicitMax !== null && explicitMax !== "") {
-      snapMsg.maxElements = explicitMax;
-    } else if (!wantsDiff) {
-      snapMsg.maxElements = LIMITS.SNAPSHOT_MAX_ELEMENTS_DEFAULT;
-    }
-    if (act.diffThreshold !== undefined && act.diffThreshold !== null) {
-      snapMsg.diffThreshold = act.diffThreshold;
-    }
-    const agentId = act.agentId || ctx.params?.agentId;
-    if (agentId) snapMsg.agentId = agentId;
-    if (act.baselineScope) snapMsg.baselineScope = act.baselineScope;
-    const snapRes = await sendTabMessageWithRetry(tabId, snapMsg);
-    ctx.stepResult.snapshot = snapRes?.result !== undefined ? snapRes.result : snapRes;
-  } catch (err) {
-    logDebug("batch step includeSnapshot", err);
-  }
-}
 
 async function resolveBatchTargetTab(bridgeClient, requestedTabId, agentId, options = {}) {
   if (bridgeClient && typeof bridgeClient.getTargetTabId === "function") {
@@ -98,7 +54,13 @@ async function openAction(ctx, act) {
   const activeByWindow = !makeActive ? await getWindowActiveTabMap() : new Map();
   const activeTabBefore = !makeActive ? await getActiveTabId() : null;
 
-  const tab = await createTabWithWindowFallback(url, makeActive);
+  const preAttachNav =
+    typeof chrome !== "undefined" &&
+    typeof chrome.debugger?.attach === "function" &&
+    typeof chrome.tabs?.update === "function" &&
+    /^https?:\/\//i.test(url);
+
+  const tab = await createTabWithWindowFallback(preAttachNav ? "about:blank" : url, makeActive);
 
   ctx.currentTabId = tab.id;
   const agentId = act.agentId || ctx.params?.agentId || null;
@@ -112,8 +74,6 @@ async function openAction(ctx, act) {
     }
   }
   agentControlledTabs.add(tab.id);
-  await assignTabToAgentGroup(tab, { agentId, agentName, agentColor }).catch((err) => logDebug("batch assignTabToAgentGroup", err));
-
   if (!makeActive) {
     const prevActive = (tab.windowId !== undefined && activeByWindow.get(tab.windowId)) || activeTabBefore;
     if (prevActive && prevActive !== tab.id) {
@@ -126,6 +86,20 @@ async function openAction(ctx, act) {
 
   await attachDebugger(tab.id).catch((err) => logDebug("batch attachDebugger", err));
   await applyPreNavigationOptions(tab.id, act, bridgeClient?.broadcastFn).catch((err) => logDebug("batch open applyPreNavigationOptions", err));
+
+  if (preAttachNav) {
+    const updated = await new Promise((resolve, reject) => {
+      chrome.tabs.update(tab.id, { url }, (res) => {
+        if (chrome.runtime?.lastError) return reject(new Error(chrome.runtime.lastError.message));
+        resolve(res);
+      });
+    });
+    if (updated && updated.id) {
+      Object.assign(tab, updated);
+    }
+  }
+
+  await assignTabToAgentGroup(tab, { agentId, agentName, agentColor }).catch((err) => logDebug("batch assignTabToAgentGroup", err));
 
   // Wait for tab load completion if requested (default true)
   if (act.waitUntil !== false) {

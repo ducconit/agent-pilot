@@ -25,14 +25,16 @@ type codeModeEntry struct {
 	ParamNames  []string
 	Signature   string
 	DetailedDoc string
+	SearchText  string
 }
 
 type codeModeCatalogData struct {
-	entries      []codeModeEntry
-	byMethod     map[string]*codeModeEntry
-	byTool       map[string]*codeModeEntry
-	categoryList []string
-	byCategory   map[string][]*codeModeEntry
+	entries       []codeModeEntry
+	sortedMethods []string
+	byMethod      map[string]*codeModeEntry
+	byTool        map[string]*codeModeEntry
+	categoryList  []string
+	byCategory    map[string][]*codeModeEntry
 }
 
 var (
@@ -267,14 +269,18 @@ func buildCodeModeCatalog(tools []ToolInfo) *codeModeCatalogData {
 			ParamNames:  params,
 			Signature:   sig,
 			DetailedDoc: doc,
+			SearchText:  strings.ToLower(methodName + " " + tool.Name + " " + category + " " + tool.Description + " " + strings.Join(params, " ")),
 		})
 	}
+	data.sortedMethods = make([]string, 0, len(data.entries))
 	for i := range data.entries {
 		e := &data.entries[i]
 		data.byMethod[e.MethodName] = e
 		data.byTool[e.ToolName] = e
 		data.byCategory[e.Category] = append(data.byCategory[e.Category], e)
+		data.sortedMethods = append(data.sortedMethods, e.MethodName)
 	}
+	sort.Strings(data.sortedMethods)
 	for cat := range data.byCategory {
 		data.categoryList = append(data.categoryList, cat)
 		sort.Slice(data.byCategory[cat], func(i, j int) bool {
@@ -380,10 +386,9 @@ func executePilotSearch(args map[string]interface{}) (string, bool) {
 			continue
 		}
 		if len(tokens) > 0 {
-			haystack := strings.ToLower(e.MethodName + " " + e.ToolName + " " + e.Category + " " + e.Description + " " + strings.Join(e.ParamNames, " "))
 			matchedAll := true
 			for _, tok := range tokens {
-				if !strings.Contains(haystack, tok) {
+				if !strings.Contains(e.SearchText, tok) {
 					matchedAll = false
 					break
 				}

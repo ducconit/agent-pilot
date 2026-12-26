@@ -166,11 +166,15 @@ func deriveInlineWaitBudgetMs(params map[string]interface{}) int {
 
 // DeriveCommandTimeout derives the appropriate RPC/HTTP timeout in ms based on command type and params
 func DeriveCommandTimeout(method string, params map[string]interface{}, defaultTimeoutMs int) int {
+	const maxAllowedTimeoutMs = 600000
 	if strings.HasPrefix(method, "lighthouse.") {
 		// Lighthouse can wedge while waiting for lifecycle/runtime events over
 		// the extension transport. Keep the default bounded and honor a caller's
 		// shorter timeout so a failed audit cannot monopolize the runtime queue.
 		if requested, ok := getIntOrFloat(params, "timeoutMs"); ok && requested > 0 {
+			if requested > maxAllowedTimeoutMs {
+				return maxAllowedTimeoutMs
+			}
 			return requested
 		}
 		// Lighthouse navigation audits can spend well over a minute waiting for
@@ -182,9 +186,12 @@ func DeriveCommandTimeout(method string, params map[string]interface{}, defaultT
 		}
 		return budget
 	}
-	if strings.HasPrefix(method, "contexts.") || strings.HasPrefix(method, "screencast.") || method == "performance.trace" || method == "performance.analyzeInsight" || method == "accessibility.snapshot" || method == "devtools.runtime" {
+	if isDevtoolsBridgeMethod(method) {
 		budget := 180000
 		if requested, ok := getIntOrFloat(params, "timeoutMs"); ok && requested > budget {
+			if requested > maxAllowedTimeoutMs {
+				return maxAllowedTimeoutMs
+			}
 			budget = requested
 		}
 		if defaultTimeoutMs > budget {
@@ -199,7 +206,7 @@ func DeriveCommandTimeout(method string, params map[string]interface{}, defaultT
 		timeoutSec := config.DefaultFeedbackTimeoutSec
 		if params != nil {
 			if t, ok := getIntOrFloat(params, "timeout"); ok && t > 0 {
-				timeoutSec = t
+				timeoutSec = min(t, config.MaxFeedbackTimeoutSec)
 			}
 		}
 		effective := (timeoutSec * 1000) + config.PageWaitBufferMs
@@ -316,6 +323,40 @@ func DeriveCommandTimeout(method string, params map[string]interface{}, defaultT
 
 	if method == "page.evaluate" && !explicitEvalTimeout && baseTimeout < 25000 {
 		baseTimeout = 25000
+	}
+
+	if method == "page.drag" {
+		steps := 10
+		holdMs := 0
+		if params != nil {
+			if s, ok := getIntOrFloat(params, "steps"); ok && s > 0 {
+				steps = s
+			}
+			if h, ok := getIntOrFloat(params, "holdMs"); ok && h > 0 {
+				holdMs = h
+			} else if h, ok := getIntOrFloat(params, "hold"); ok && h > 0 {
+				holdMs = h
+			}
+		}
+		if steps < 2 {
+			steps = 2
+		} else if steps > 120 {
+			steps = 120
+		}
+		if holdMs < 0 {
+			holdMs = 0
+		} else if holdMs > 10000 {
+			holdMs = 10000
+		}
+		estimated := (steps * 800) + holdMs + 10000
+		if estimated < 25000 {
+			estimated = 25000
+		} else if estimated > 120000 {
+			estimated = 120000
+		}
+		if estimated > baseTimeout {
+			baseTimeout = estimated
+		}
 	}
 
 	if method == "page.type" || method == "page.typeText" {

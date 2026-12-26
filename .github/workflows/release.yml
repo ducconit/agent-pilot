@@ -45,7 +45,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: 'npm'
 
       - name: Setup Go
@@ -109,8 +109,8 @@ jobs:
           cat << 'BODY_EOF' > dist/release_body.md
           # 🚀 Agent Pilot $VERSION
 
-          **Universal AI Agent Browser Controller • Antigravity-First**
-          *Gói phát hành tổng hợp: Chrome Extension + Standalone Golang CLI / MCP Server + Agent Skill*
+          **Portless AI Agent Browser Controller • Hybrid Native Messaging IPC • Skills + CLI & MCP**
+          *Gói phát hành tổng hợp: Chrome Extension (MV3) + Standalone Golang CLI / Native Host / MCP Server + DevTools Runtime nhúng + Agent Skill*
 
           ---
 
@@ -128,26 +128,26 @@ jobs:
           ```
           agent-pilot-$VERSION-<os>/
           ├── extensions/            Chrome Extension (Manifest V3) — nạp trực tiếp vào Chrome
-          ├── install.sh / .ps1      Script cài đặt 1 lệnh theo đúng hệ điều hành
+          ├── install.sh / .ps1      Script cài đặt 1 lệnh (đăng ký Native Messaging Host)
           ├── skills/agent-pilot/    Agent Skill + scripts/agent-pilot(.exe) native CLI/MCP
           └── README.md              Hướng dẫn cài đặt & cấu hình MCP chuyên biệt cho OS đó
           ```
 
           ---
 
-          ### 🚀 Hướng Dẫn Cài Đặt Nhanh (1 lệnh, tự nhận diện OS)
+          ### 🚀 Hướng Dẫn Cài Đặt Nhanh (1 lệnh, không mở port TCP, không cần daemon)
 
           ```bash
           # Tự nhận diện Linux / macOS / Windows, tải release, kiểm tra SHA-256,
-          # cài thống nhất vào ~/.agent-pilot/{bin,extensions}, tự thêm bin vào PATH, bật service & cài skill:
+          # cài thống nhất vào ~/.agent-pilot/{bin,extensions}, thêm PATH, đăng ký Native Messaging Host & cài skill:
           npx -y github:ducconit/agent-pilot install
           ```
 
-          | OS / Arch | Binary (tự thêm vào `PATH`) | Extension (`Load unpacked`) | Dịch vụ nền |
+          | OS / Arch | Binary (tự thêm vào `PATH`) | Extension (`Load unpacked`) | Giao Vận Chính (Zero-Daemon) |
           | :--- | :--- | :--- | :--- |
-          | Linux (`linux-x64`) | `~/.agent-pilot/bin/agent-pilot` | `~/.agent-pilot/extensions` | `systemd --user` |
-          | macOS (`darwin-arm64`) | `~/.agent-pilot/bin/agent-pilot` | `~/.agent-pilot/extensions` | `launchd` |
-          | Windows (`win32-x64`) | `%USERPROFILE%\.agent-pilot\bin\agent-pilot.exe` | `%USERPROFILE%\.agent-pilot\extensions` | Task Scheduler (`AgentPilotBridge`) |
+          | Linux (`linux-x64`) | `~/.agent-pilot/bin/agent-pilot` | `~/.agent-pilot/extensions` | Native Messaging IPC (`~/.agent-pilot/bridge.sock`) |
+          | macOS (`darwin-arm64`) | `~/.agent-pilot/bin/agent-pilot` | `~/.agent-pilot/extensions` | Native Messaging IPC (`~/.agent-pilot/bridge.sock`) |
+          | Windows (`win32-x64`) | `%USERPROFILE%\.agent-pilot\bin\agent-pilot.exe` | `%USERPROFILE%\.agent-pilot\extensions` | Native Messaging Host (HKCU) + IPC |
 
           **Hoặc cài thủ công từ bundle:**
 
@@ -155,14 +155,16 @@ jobs:
           1. Mở `chrome://extensions` → bật **Developer mode** → **Load unpacked** → chọn `~/.agent-pilot/extensions` (hoặc `%USERPROFILE%\.agent-pilot\extensions`).
           2. Ghim icon **Agent Pilot (📌)**; mở Side Panel bằng click icon hoặc <kbd>Ctrl+Shift+P</kbd> / <kbd>Cmd+Shift+P</kbd>.
 
-          **2. CLI / MCP Server & Dịch Vụ Chạy Ngầm (1 Lệnh)**
+          **2. CLI / Native Host / MCP Server (1 Lệnh)**
           ```bash
-          # 🐧 Ubuntu / Linux & 🍎 macOS (tự gỡ Gatekeeper xattr, cài vào ~/.agent-pilot/{bin,extensions}, thêm PATH, kích hoạt systemd/launchd):
+          # 🐧 Ubuntu / Linux & 🍎 macOS (tự gỡ Gatekeeper xattr, cài vào ~/.agent-pilot/{bin,extensions}, thêm PATH & đăng ký Native Messaging Host):
           chmod +x ./install.sh && ./install.sh
+          agent-pilot native-host status
           ```
           ```powershell
-          # 🪟 Windows PowerShell (tự gỡ SmartScreen, cài vào %USERPROFILE%\.agent-pilot\{bin,extensions}, thêm PATH & Task Scheduler):
+          # 🪟 Windows PowerShell (tự gỡ SmartScreen, cài vào %USERPROFILE%\.agent-pilot\{bin,extensions}, thêm PATH & đăng ký HKCU Native Messaging Host):
           powershell -ExecutionPolicy Bypass -File .\install.ps1
+          agent-pilot.exe native-host status
           ```
 
           **3. Agent Skill (tùy chọn)**
@@ -173,7 +175,7 @@ jobs:
 
           ---
 
-          ### 🤖 Cấu Hình MCP Server Cho AI Coding Assistant (Mặc Định: Pure-Go Code Mode)
+          ### 🤖 Cấu Hình MCP Server Cho AI Coding Assistant (Mặc Định: Pure-Go Code Mode, Không Mở Port)
 
           Thêm vào file cấu hình MCP của agent (Antigravity `~/.gemini/config/mcp_config.json`,
           Claude Desktop, Cursor, Codex, OpenCode…):
@@ -183,40 +185,36 @@ jobs:
             "mcpServers": {
               "agent-pilot": {
                 "command": "agent-pilot",
-                "args": ["mcp"],
-                "env": { "AGENT_PILOT_PORT": "58765" }
+                "args": ["mcp"]
               }
             }
           }
           ```
-          *(Code Mode là mặc định từ v1.6.0 — chỉ thêm `"--mode", "classic"` hoặc `AGENT_PILOT_MCP_MODE=classic` nếu cần 68 tool `browser_*` rời. Nếu chỉ dùng 1 IDE MCP, có thể cài với `--no-service` vì MCP tự mở Embedded Bridge.)*
+          *(Không cần `AGENT_PILOT_PORT` hay `systemd`/`launchd` — tự kết nối qua `~/.agent-pilot/bridge.sock` và tự fallback sang WebSocket `58765` khi cần. Code Mode là mặc định: chỉ thêm `"--mode", "classic"` hoặc `AGENT_PILOT_MCP_MODE=classic` nếu cần 68 tool `browser_*` rời.)*
 
           ---
 
-          ### 🎮 Cẩm Nang Lệnh CLI Cho Tester / QC
+          ### 🎮 Cẩm Nang Lệnh CLI Nhanh
           ```bash
-          agent-pilot open "https://github.com" --active
-          agent-pilot click "#login-button"
+          agent-pilot native-host status
+          agent-pilot open "https://github.com" --settle --agent-name "QA-Bot"
+          agent-pilot snapshot --diff
+          agent-pilot click "#login-button" --settle
           agent-pilot type "#username" "testuser" --enter
-          agent-pilot screenshot -o page.webp --mode visible
-          agent-pilot inspect "#target-box"
-          agent-pilot tabs
-          agent-pilot batch flow.json
-          agent-pilot feedback list
+          agent-pilot screenshot -o page.webp --format webp -i --title "QA Verified"
+          agent-pilot devtools video-start --tab 12345 --params '{"fps":15,"showCursor":false}'
+          agent-pilot extensions reload
           ```
 
           ---
 
-          ### ✨ Tính Năng Nổi Bật
-          - **Pure-Go MCP Code Mode (mặc định từ `v1.6.0`)**: sandbox `grafana/sobek` (không cần Node.js) chỉ expose 2 tool (`pilot_search`, `pilot_execute`), **giảm 96.9%** dung lượng `tools/list` schema, `maxCalls` mặc định `150` (trần `500`), hỗ trợ vòng lặp/lọc dữ liệu/`try-catch`/`finally`. Dùng `--mode classic` nếu cần 68 tool rời.
-          - **Sticky-Ref Snapshot Diff & Auto-Settle (`v1.7.0`)**: `diff`/`snapshotDiff`, `resetBaseline`, `diffThreshold` (kèm fallback gọn khi modal che màn hình) + `settle`/`quietMs`/`settleTimeoutMs` dùng `MutationObserver` giúp giảm tới **71.9%** dung lượng snapshot nhiều turn và nhanh hơn **12.8–29.9%**.
-          - **Chụp ảnh & quay video không viền (`v1.7.0`)**: tự động ẩn viền lock khi chụp screenshot hoặc quay MP4 (`page.setCaptureOverlay`), con trỏ ảo opt-in qua `showCursor`/`cursorTarget`.
-          - **68 công cụ MCP chuẩn hóa**: quản lý tab, click chuột ảo neon, gõ phím human-like, soi DOM,
-            chụp ảnh chú thích (`png`/`jpeg`/`webp` + Set-of-Marks), batch actions, DevTools (Console/Network/Performance/Lighthouse/Heap/MP4 screencast) qua CDP.
-          - **Visual UI Feedback Studio**: khoanh vùng ghim lỗi trực quan, 3 kênh giao tiếp
-            (Live Push A, Persistent Inbox B, Clipboard Prompt C).
-          - **Bảo mật Secret Redaction**: tự động che 13 mẫu Regex và 23 khóa thuộc tính nhạy cảm trước khi gửi cho LLM.
-          - **Bridge cục bộ an toàn**: chỉ lắng nghe `127.0.0.1:58765` (đổi bằng `AGENT_PILOT_PORT`).
+          ### ✨ Điểm Nổi Bật Trong $VERSION
+          - **Hybrid Native Messaging + Unix IPC Socket (mới trong `v2.0.0`)**: không mở port TCP `58765`, không cần daemon `systemd`/`launchd`/Task Scheduler, bầu chọn Master/Relay bằng OS lockfile (`flock`/`LockFileEx`), kiểm tra UID/symlink trước khi dial socket, tự hash sang `$XDG_RUNTIME_DIR/agent-pilot/ap-*.sock` khi đường dẫn >96B, chunking `AP_NATIVE_CHUNK` (tới `48 MiB`), fallback WS `58765` tự động.
+          - **Đa Agent Song Song & Cô Lập Tab Group Chặt Chẽ**: mỗi agent/subagent giữ Tab Group riêng (`🤖 <AgentName>`); `tabOwners` chặn chiếm tab chéo phiên ngay cả khi trùng tên nhóm; `runWithTabLock` tuần tự hóa từng tab.
+          - **DevTools Runtime Tối Giản (`128 MB → ~77 MB`)**: đóng gói BFS `116` package & lazy-load Lighthouse, giảm `runtime.zip` xuống `~59 MB` (`-42.7%`), quay MP4 gốc của Chrome không cần FFmpeg.
+          - **Bảo Mật & Ổn Định (Review 4 Agent)**: chặn CSWSH trên cả `/ws` lẫn `/api`, allowlist tường minh `CONTENT_SCRIPT_ALLOWED_ACTIONS`, timeout động `page.drag` (`25s..120s`) + `try/finally mouseReleased`, sửa unwrap Set-of-Marks, lọc heap regex chống ReDoS, `validateSafeReadPath` có `gunzip maxOutputLength`, pre-attach CDP trên `about:blank`, `19` unit suite.
+          - **Pure-Go MCP Code Mode & Sticky-Ref Snapshot Diff**: 2 tool (`pilot_search`, `pilot_execute`, **-96.9% schema**), diff giảm tới **-71.9%**, auto-settle `MutationObserver`, chụp/quay không viền (con trỏ opt-in).
+          - **Tài Liệu Song Ngữ EN/VI & Media Thực Tế**: bổ sung ảnh chụp SoM, Complex UI `<canvas>` 6/6, Đấu trường Rắn 3 Agent, video MP4 gốc & sơ đồ Mermaid kiến trúc/IPC-failover/Tab Group.
           BODY_EOF
           sed -i "s/\$VERSION/$VERSION/g" dist/release_body.md
 

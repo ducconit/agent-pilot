@@ -11,14 +11,14 @@
  *   --dir <path>         Root install directory (default: ~/.agent-pilot)
  *   --bin-dir <path>     Directory to install the native agent-pilot executable (default: ~/.agent-pilot/bin)
  *   --no-path            Skip adding the binary directory to your shell/User PATH
- *   --no-service         Skip background daemon (single-IDE MCP auto-starts an embedded bridge)
+ *   --no-service         Skip Native Messaging Host registration (and fallback daemon)
  *   --no-skill           Skip running `agent-pilot skill install --force`
  *   --dry-run            Resolve URLs and paths without downloading or writing files
  *   -h, --help           Show help message
  */
 
 import crypto from "node:crypto";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -34,9 +34,9 @@ const SAFE_TAG_RE = /^[a-zA-Z0-9._-]+$/;
 function readPackageVersion() {
   try {
     const pkg = JSON.parse(fs.readFileSync(PKG_PATH, "utf8"));
-    return pkg.version ? `v${String(pkg.version).replace(/^v/, "")}` : "v1.5.0";
+    return pkg.version ? `v${String(pkg.version).replace(/^v/, "")}` : "v2.0.0";
   } catch {
-    return "v1.5.0";
+    return "v2.0.0";
   }
 }
 
@@ -522,11 +522,17 @@ export async function downloadAndInstallBundle(opts = {}) {
   }
 
   if (!opts.noService) {
-    const svc = spawnSync(installedBin, ["service", "install"], { stdio: opts.logToStderr ? "ignore" : "inherit" });
-    if (svc.status === 0) {
-      spawnSync(installedBin, ["service", "restart"], { stdio: opts.logToStderr ? "ignore" : "inherit" });
-    } else {
-      log(`Note: background service setup skipped/returned ${svc.status ?? "error"} (run "${installedBin} service install" manually if needed).`);
+    const nmh = spawnSync(installedBin, ["native-host", "install", "--binary", installedBin], {
+      stdio: opts.logToStderr ? "ignore" : "inherit",
+    });
+    if (nmh.status !== 0) {
+      log(`Note: native-host registration returned ${nmh.status ?? "error"}; falling back to background service.`);
+      const svc = spawnSync(installedBin, ["service", "install"], { stdio: opts.logToStderr ? "ignore" : "inherit" });
+      if (svc.status === 0) {
+        spawnSync(installedBin, ["service", "restart"], { stdio: opts.logToStderr ? "ignore" : "inherit" });
+      } else {
+        log(`Note: background service setup skipped/returned ${svc.status ?? "error"} (run "${installedBin} service install" manually if needed).`);
+      }
     }
   }
 
@@ -560,7 +566,6 @@ export async function downloadAndInstallBundle(opts = {}) {
       "agent-pilot": {
         command: installedBin,
         args: ["mcp"],
-        env: { AGENT_PILOT_PORT: "58765" },
       },
     },
   }, null, 2));
@@ -583,9 +588,12 @@ function findExistingBinary(spec) {
       return candidate;
     }
   }
-  const probe = spawnSync(spec.binaryName, ["--version"], { stdio: "ignore" });
-  if (probe.status === 0) {
-    return spec.binaryName;
+  const pathDirs = (process.env.PATH || "").split(path.delimiter).filter(Boolean);
+  for (const dir of pathDirs) {
+    const candidate = path.join(dir, spec.binaryName);
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
   }
   return null;
 }
@@ -603,7 +611,7 @@ Install options:
   --dir <path>                Root install directory (default: ~/.agent-pilot)
   --bin-dir <path>            Binary installation directory (default: ~/.agent-pilot/bin)
   --no-path                   Skip adding the binary directory to shell/User PATH
-  --no-service                Skip background daemon (single-IDE MCP auto-starts embedded bridge)
+  --no-service                Skip Native Messaging Host registration (and fallback daemon)
   --no-skill                  Skip installing the agent-pilot skill
   --dry-run                   Print resolved URLs and target paths only
   -h, --help                  Show this help`);
@@ -632,8 +640,35 @@ async function main() {
     binary = installed.installedBin;
   }
 
-  const child = spawnSync(binary, parsed.forwardArgs, { stdio: "inherit" });
-  process.exit(child.status ?? (child.error ? 1 : 0));
+  const child = spawn(binary, parsed.forwardArgs, { stdio: "inherit" });
+  const forwardSignal = (sig) => {
+    try {
+      if (!child.killed) child.kill(sig);
+    } catch {}
+  };
+  const onSigInt = () => forwardSignal("SIGINT");
+  const onSigTerm = () => forwardSignal("SIGTERM");
+  process.on("SIGINT", onSigInt);
+  process.on("SIGTERM", onSigTerm);
+
+  await new Promise((resolve) => {
+    child.on("error", (err) => {
+      console.error(`Error launching ${binary}: ${err.message}`);
+      process.exitCode = 1;
+      resolve();
+    });
+    child.on("close", (code, signal) => {
+      process.off("SIGINT", onSigInt);
+      process.off("SIGTERM", onSigTerm);
+      if (signal) {
+        const sigMap = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 };
+        process.exitCode = sigMap[signal] || 1;
+      } else {
+        process.exitCode = code ?? 0;
+      }
+      resolve();
+    });
+  });
 }
 
 function isDirectRun() {

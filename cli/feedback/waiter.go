@@ -13,7 +13,9 @@ package feedback
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -37,6 +39,8 @@ var (
 func WaitForFeedbackWithContext(ctx context.Context, timeoutSec int, tabID interface{}) map[string]interface{} {
 	if timeoutSec <= 0 {
 		timeoutSec = config.DefaultFeedbackTimeoutSec
+	} else if timeoutSec > config.MaxFeedbackTimeoutSec {
+		timeoutSec = config.MaxFeedbackTimeoutSec
 	}
 	waiterID := fmt.Sprintf("wait_%d_%d", time.Now().UnixNano(), waiterSeq.Add(1))
 	ch := make(chan map[string]interface{}, 1)
@@ -110,15 +114,38 @@ func WaitForFeedback(timeoutSec int, tabID interface{}) map[string]interface{} {
 	return WaitForFeedbackWithContext(context.Background(), timeoutSec, tabID)
 }
 
+func normalizeTabID(v interface{}) string {
+	switch n := v.(type) {
+	case int:
+		return strconv.Itoa(n)
+	case int64:
+		return strconv.FormatInt(n, 10)
+	case int32:
+		return strconv.FormatInt(int64(n), 10)
+	case float64:
+		if n == float64(int64(n)) {
+			return strconv.FormatInt(int64(n), 10)
+		}
+		return strconv.FormatFloat(n, 'f', -1, 64)
+	case json.Number:
+		if i, err := n.Int64(); err == nil {
+			return strconv.FormatInt(i, 10)
+		}
+		return n.String()
+	default:
+		return fmt.Sprintf("%v", v)
+	}
+}
+
 func tabIDMatches(waiterTabID interface{}, payloadTabID interface{}) bool {
 	if waiterTabID == nil {
 		return true
 	}
 	if payloadTabID == nil {
-		// Unscoped submission (e.g. from direct HTTP API without tabId) satisfies waiters unless both specify mismatched IDs.
+		// Tab-scoped waiters ignore unscoped submissions (no tabId).
 		return false
 	}
-	return fmt.Sprintf("%v", waiterTabID) == fmt.Sprintf("%v", payloadTabID)
+	return normalizeTabID(waiterTabID) == normalizeTabID(payloadTabID)
 }
 
 // CheckAndNotifyFeedbackWaiters delivers a saved session to matching waiting

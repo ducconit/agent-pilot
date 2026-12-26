@@ -76,6 +76,10 @@ export async function cropDataUrlInWorker(dataUrl, clip, formatOpts = {}) {
     const canvas = new OffscreenCanvas(sw, sh);
     const ctx = canvas.getContext("2d");
     ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, sw, sh);
+    if (bitmap && typeof bitmap.close === "function") {
+      bitmap.close();
+      bitmap = null;
+    }
 
     // Composite in-page drawing / annotation overlay if provided
     const overlayUrl = (clip && clip.overlayDataUrl) || formatOpts.overlayDataUrl;
@@ -86,6 +90,11 @@ export async function cropDataUrlInWorker(dataUrl, clip, formatOpts = {}) {
         ctx.drawImage(overlayBitmap, 0, 0, sw, sh);
       } catch (overlayErr) {
         logDebug("cropDataUrlInWorker overlay draw failed", overlayErr);
+      } finally {
+        if (overlayBitmap && typeof overlayBitmap.close === "function") {
+          overlayBitmap.close();
+          overlayBitmap = null;
+        }
       }
     }
 
@@ -93,6 +102,8 @@ export async function cropDataUrlInWorker(dataUrl, clip, formatOpts = {}) {
       type: formatOpts.mimeType || "image/png",
       ...(formatOpts.canvasQuality !== undefined ? { quality: formatOpts.canvasQuality } : {})
     });
+    canvas.width = 0;
+    canvas.height = 0;
     return await blobToDataUrl(croppedBlob);
   } catch (err) {
     logDebug("OffscreenCanvas crop", err);
@@ -118,10 +129,16 @@ async function convertDataUrlFormatInWorker(dataUrl, formatOpts = {}) {
     const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
     const ctx = canvas.getContext("2d");
     ctx.drawImage(bitmap, 0, 0, bitmap.width, bitmap.height);
+    if (bitmap && typeof bitmap.close === "function") {
+      bitmap.close();
+      bitmap = null;
+    }
     const convertedBlob = await canvas.convertToBlob({
       type: formatOpts.mimeType || "image/png",
       ...(formatOpts.canvasQuality !== undefined ? { quality: formatOpts.canvasQuality } : {})
     });
+    canvas.width = 0;
+    canvas.height = 0;
     return await blobToDataUrl(convertedBlob);
   } catch (err) {
     logDebug("OffscreenCanvas format convert", err);
@@ -265,6 +282,31 @@ async function resolveAnnotationOptions(tabId, params, targetTab, clip, mode) {
     return null;
   };
 
+  // Pre-warm unique selector lookups concurrently to avoid serial IPC waterfall.
+  const uniqueSelectors = new Set();
+  const collectSpecSelector = (type, list) => {
+    for (const raw of toArray(list)) {
+      const parsed = parseAnnotationSpecItem(type, raw);
+      if (!parsed) continue;
+      for (const candidate of [parsed.selector, parsed.target, parsed.to, parsed.from]) {
+        if (typeof candidate === "string" && candidate.trim() && !parseCoordinateTarget(candidate.trim())) {
+          uniqueSelectors.add(candidate.trim());
+        }
+      }
+    }
+  };
+  if (highlightSelector && !highlightRect) uniqueSelectors.add(String(highlightSelector).trim());
+  collectSpecSelector("box", params.boxes || params.box);
+  collectSpecSelector("circle", params.circles || params.circle);
+  collectSpecSelector("arrow", params.arrows || params.arrow);
+  collectSpecSelector("callout", params.callouts || params.callout);
+  collectSpecSelector("badge", params.badges || params.badge);
+  collectSpecSelector("icon", params.icons || params.icon);
+  collectSpecSelector("redact", params.redact || params.redactions);
+  if (uniqueSelectors.size > 1) {
+    await Promise.all([...uniqueSelectors].map((sel) => resolveTargetRect(sel)));
+  }
+
   if (highlightSelector && !highlightRect) {
     highlightRect = await resolveTargetRect(highlightSelector);
   }
@@ -339,19 +381,27 @@ async function resolveAnnotationOptions(tabId, params, targetTab, clip, mode) {
 
   if (annotateInteractive) {
     try {
-      const snapRes = await sendTabMessageWithRetry(tabId, {
-        action: "get_snapshot",
-        maxElements: Math.min(Number(params.maxInteractiveElements || params.maxElements) || 80, 200),
-        format: "json"
-      });
-      if (snapRes && Array.isArray(snapRes.elements)) {
-        const vpW = snapRes.viewport?.width || targetTab?.width || 1280;
-        const vpH = snapRes.viewport?.height || targetTab?.height || 800;
-        const dpr = snapRes.viewport?.devicePixelRatio || 1;
-        const scrollX = isFullPage ? Number(snapRes.scrollX || 0) : 0;
-        const scrollY = isFullPage ? Number(snapRes.scrollY || 0) : 0;
+      let snapData = params.snapshotData && Array.isArray(params.snapshotData.elements)
+        ? params.snapshotData
+        : null;
+      if (!snapData) {
+        const snapRes = await sendTabMessageWithRetry(tabId, {
+          action: "get_snapshot",
+          maxElements: Math.min(Number(params.maxInteractiveElements || params.maxElements) || 80, 200),
+          format: "json",
+          ...(params.agentId ? { agentId: params.agentId } : {}),
+          ...(params.baselineScope ? { baselineScope: params.baselineScope } : {})
+        });
+        snapData = snapRes?.result !== undefined ? snapRes.result : snapRes;
+      }
+      if (snapData && Array.isArray(snapData.elements)) {
+        const vpW = snapData.viewport?.width || targetTab?.width || 1280;
+        const vpH = snapData.viewport?.height || targetTab?.height || 800;
+        const dpr = snapData.viewport?.devicePixelRatio || 1;
+        const scrollX = isFullPage ? Number(snapData.scrollX || 0) : 0;
+        const scrollY = isFullPage ? Number(snapData.scrollY || 0) : 0;
 
-        for (const it of snapRes.elements) {
+        for (const it of snapData.elements) {
           const bx = it.bounds ? it.bounds.x : (it.rect ? it.rect.x - Math.round(it.rect.width / 2) : 0);
           const by = it.bounds ? it.bounds.y : (it.rect ? it.rect.y - Math.round(it.rect.height / 2) : 0);
           const bw = it.bounds ? it.bounds.width : (it.rect ? it.rect.width : 0);
@@ -557,15 +607,16 @@ export async function captureTabScreenshot(tabId, params = {}) {
     // If targetTab is running in background or CDP is attached or full page requested, capture via CDP
     if (!isTabActive || attachedTabs.has(tabId) || isFullPage) {
       let attachRes = null;
+      const bcast = typeof params.broadcastFn === "function" ? params.broadcastFn : null;
       if (!attachedTabs.has(tabId)) {
-        attachRes = await attachDebugger(tabId).catch((err) => ({
+        attachRes = await attachDebugger(tabId, bcast).catch((err) => ({
           success: false,
           error: err && err.message ? err.message : String(err)
         }));
         if (!attachedTabs.has(tabId)) {
           // Allow transient debugger detach/attach transition to settle
           await new Promise((r) => setTimeout(r, 200));
-          attachRes = await attachDebugger(tabId).catch((err) => ({
+          attachRes = await attachDebugger(tabId, bcast).catch((err) => ({
             success: false,
             error: err && err.message ? err.message : String(err)
           }));
@@ -576,11 +627,9 @@ export async function captureTabScreenshot(tabId, params = {}) {
         const cdpParams = {
           format: formatOpts.format,
           ...(formatOpts.quality !== undefined ? { quality: formatOpts.quality } : {}),
-          captureBeyondViewport: isFullPage
+          ...(isFullPage ? { captureBeyondViewport: true } : {}),
+          fromSurface: true
         };
-        if (isTabActive) {
-          cdpParams.fromSurface = true;
-        }
         if ((mode === "element" || mode === "region") && clip) {
           cdpParams.clip = {
             x: Math.max(0, clip.x),
@@ -599,14 +648,16 @@ export async function captureTabScreenshot(tabId, params = {}) {
             logDebug("CDP screenshot initial attempt note", firstErr);
             if (/not attached|no debugger/i.test(firstErr?.message || "")) {
               cleanupDebuggerState(tabId);
-              await attachDebugger(tabId).catch(() => {});
+              await attachDebugger(tabId, bcast).catch(() => {});
             }
             res = await sendCdpCommand(
               tabId,
               "Page.captureScreenshot",
               {
                 format: formatOpts.format,
-                ...(formatOpts.quality !== undefined ? { quality: formatOpts.quality } : {})
+                ...(formatOpts.quality !== undefined ? { quality: formatOpts.quality } : {}),
+                ...(isFullPage ? { captureBeyondViewport: true } : {}),
+                fromSurface: true
               },
               CDP_SCREENSHOT_TIMEOUT_MS
             );
@@ -728,48 +779,52 @@ function captureVisibleTabAndProcess(tabId, targetTab, mode, clip, formatOpts, a
   };
   return new Promise((resolve, reject) => {
     chrome.tabs.captureVisibleTab(winId, visibleOpts, async (rawUrl) => {
-      if (chrome.runtime.lastError) return reject(new Error(chrome.runtime.lastError.message));
-      const needsCrop = Boolean((mode === "element" || mode === "region") && clip);
-      const overlayUrl = params.overlayDataUrl || (clip && clip.overlayDataUrl) || undefined;
-      const cropOpts = {
-        ...formatOpts,
-        ...(overlayUrl ? { overlayDataUrl: overlayUrl } : {})
-      };
-      let finalUrl = rawUrl;
-      if (needsCrop) {
-        finalUrl = await cropDataUrlInWorker(rawUrl, clip, cropOpts);
-      } else if (overlayUrl) {
-        const fullClip = {
-          x: 0,
-          y: 0,
-          width: targetTab?.width || 1280,
-          height: targetTab?.height || 800,
-          pageWidth: targetTab?.width || 1280,
-          pageHeight: targetTab?.height || 800,
-          overlayDataUrl: overlayUrl
+      try {
+        if (chrome.runtime.lastError) return reject(new Error(chrome.runtime.lastError.message));
+        const needsCrop = Boolean((mode === "element" || mode === "region") && clip);
+        const overlayUrl = params.overlayDataUrl || (clip && clip.overlayDataUrl) || undefined;
+        const cropOpts = {
+          ...formatOpts,
+          ...(overlayUrl ? { overlayDataUrl: overlayUrl } : {})
         };
-        finalUrl = await cropDataUrlInWorker(rawUrl, fullClip, cropOpts);
+        let finalUrl = rawUrl;
+        if (needsCrop) {
+          finalUrl = await cropDataUrlInWorker(rawUrl, clip, cropOpts);
+        } else if (overlayUrl) {
+          const fullClip = {
+            x: 0,
+            y: 0,
+            width: targetTab?.width || 1280,
+            height: targetTab?.height || 800,
+            pageWidth: targetTab?.width || 1280,
+            pageHeight: targetTab?.height || 800,
+            overlayDataUrl: overlayUrl
+          };
+          finalUrl = await cropDataUrlInWorker(rawUrl, fullClip, cropOpts);
+        }
+        let annotated = false;
+        if (annotationOpts) {
+          const annRes = await annotateDataUrlInWorker(finalUrl, annotationOpts, formatOpts);
+          finalUrl = annRes.dataUrl;
+          annotated = annRes.annotated;
+        }
+        if (!needsCrop && !annotated && visibleFormat !== formatOpts.format) {
+          finalUrl = await convertDataUrlFormatInWorker(finalUrl, formatOpts);
+        }
+        resolve({
+          success: true,
+          tabId,
+          format: formatOpts.format,
+          isBackgroundTab: false,
+          dataUrl: finalUrl,
+          clip: clip,
+          requiresCrop: false,
+          ...(annotated ? { annotated: true } : {}),
+          ...(annotationOpts?.interactiveMarks?.length ? { interactiveCount: annotationOpts.interactiveMarks.length } : {})
+        });
+      } catch (err) {
+        reject(err);
       }
-      let annotated = false;
-      if (annotationOpts) {
-        const annRes = await annotateDataUrlInWorker(finalUrl, annotationOpts, formatOpts);
-        finalUrl = annRes.dataUrl;
-        annotated = annRes.annotated;
-      }
-      if (!needsCrop && !annotated && visibleFormat !== formatOpts.format) {
-        finalUrl = await convertDataUrlFormatInWorker(finalUrl, formatOpts);
-      }
-      resolve({
-        success: true,
-        tabId,
-        format: formatOpts.format,
-        isBackgroundTab: false,
-        dataUrl: finalUrl,
-        clip: clip,
-        requiresCrop: false,
-        ...(annotated ? { annotated: true } : {}),
-        ...(annotationOpts?.interactiveMarks?.length ? { interactiveCount: annotationOpts.interactiveMarks.length } : {})
-      });
     });
   });
 }

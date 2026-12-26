@@ -51,7 +51,10 @@ func prepareEndpoint(w http.ResponseWriter, r *http.Request, allowMethods string
 	}
 
 	if setCORS {
-		w.Header().Set("Access-Control-Allow-Origin", origin)
+		if origin != "" {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Add("Vary", "Origin")
+		}
 		w.Header().Set("Access-Control-Allow-Methods", allowMethods)
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Agent-Pilot-Key")
 	}
@@ -122,12 +125,101 @@ func extendWriteDeadline(w http.ResponseWriter, duration time.Duration) {
 	}
 }
 
+func executeBridgeCommandInProcess(ctx context.Context, method string, params map[string]interface{}) (interface{}, int, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	switch method {
+	case "feedback.save", "feedback.push":
+		res, err := feedback.SaveFeedbackSession(params)
+		if err != nil {
+			return nil, http.StatusInternalServerError, err
+		}
+		return res, http.StatusOK, nil
+
+	case "feedback.pending":
+		limit := config.DefaultFeedbackListLimit
+		if l, ok := getIntOrFloat(params, "limit"); ok && l > 0 {
+			limit = l
+		}
+		sid, _ := params["sessionId"].(string)
+		clear, _ := params["clear"].(bool)
+		res, _ := feedback.GetPendingFeedback(limit, sid, clear)
+		return res, http.StatusOK, nil
+
+	case "feedback.wait":
+		timeout := config.DefaultFeedbackTimeoutSec
+		if t, ok := getIntOrFloat(params, "timeout"); ok && t > 0 {
+			timeout = t
+		}
+		res := feedback.WaitForFeedbackWithContext(ctx, timeout, params["tabId"])
+		return res, http.StatusOK, nil
+
+	case "config.getSecretFilter":
+		res, err := SendCommandToExtensionWithContext(ctx, "config.getSecretFilter", params, config.ConfigRPCCommandTimeoutMs)
+		if err != nil {
+			return map[string]interface{}{"enabled": atomic.LoadInt32(&secretFilterOn) == 1}, http.StatusServiceUnavailable, err
+		}
+		return res, http.StatusOK, nil
+
+	case "config.setSecretFilter":
+		if enabled, ok := params["enabled"].(bool); ok {
+			if enabled {
+				atomic.StoreInt32(&secretFilterOn, 1)
+			} else {
+				atomic.StoreInt32(&secretFilterOn, 0)
+			}
+		}
+		res, err := SendCommandToExtensionWithContext(ctx, "config.setSecretFilter", params, config.ConfigRPCCommandTimeoutMs)
+		if err != nil {
+			return map[string]interface{}{"enabled": atomic.LoadInt32(&secretFilterOn) == 1}, http.StatusServiceUnavailable, err
+		}
+		return res, http.StatusOK, nil
+
+	case "ping":
+		return map[string]interface{}{"pong": true, "version": version.Raw()}, http.StatusOK, nil
+
+	case "instances.list":
+		return listConnectedClients(), http.StatusOK, nil
+
+	case "instances.select":
+		targetID, _ := params["instanceId"].(string)
+		clientsLock.Lock()
+		_, found := clients[targetID]
+		if found {
+			activeClientID = targetID
+		}
+		activeID := activeClientID
+		clientsLock.Unlock()
+		if !found && targetID != "" {
+			return nil, http.StatusOK, fmt.Errorf("Instance not found")
+		}
+		return map[string]interface{}{"activeInstanceId": activeID}, http.StatusOK, nil
+	}
+
+	res, err := dispatchLocalCommandWithContext(ctx, method, params)
+	if err != nil {
+		return nil, http.StatusInternalServerError, err
+	}
+	return res, http.StatusOK, nil
+}
+
 func handleHTTPAPI(w http.ResponseWriter, r *http.Request) {
-	if !prepareEndpoint(w, r, "POST", false, "Forbidden: Cross-origin request rejected") {
+	origin := r.Header.Get("Origin")
+	if !IsWebSocketOriginAllowed(origin) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "Forbidden: Cross-origin request rejected"})
 		return
 	}
+	w.Header().Set("Content-Type", "application/json")
 	if !requirePostMethod(w, r) {
 		return
+	}
+	if origin != "" {
+		ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
+		if !strings.HasPrefix(ct, "application/json") {
+			writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "Content-Type must be application/json"})
+			return
+		}
 	}
 
 	req, ok := decodeJSONRequest(w, r, config.MaxAPIBodyBytes)
@@ -160,105 +252,41 @@ func handleHTTPAPI(w http.ResponseWriter, r *http.Request) {
 		params = make(map[string]interface{})
 	}
 
+	if method == "page.uploadFile" || method == "page.upload" {
+		if err := EnrichUploadArgs(params); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]interface{}{"success": false, "error": err.Error()})
+			return
+		}
+	} else if method == "batch.run" || method == "batch.execute" {
+		if err := EnrichBatchUploadArgs(params); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]interface{}{"success": false, "error": err.Error()})
+			return
+		}
+	}
+
 	timeoutMs := DeriveCommandTimeout(method, params, config.DefaultCommandTimeoutMs)
 	extendWriteDeadline(w, time.Duration(timeoutMs)*time.Millisecond)
 
 	// Feedback & local bridge methods
-	switch method {
-	case "feedback.save", "feedback.push":
-		res, err := feedback.SaveFeedbackSession(params)
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]interface{}{"success": false, "error": err.Error()})
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "result": res})
-		return
-
-	case "feedback.pending":
-		limit := config.DefaultFeedbackListLimit
-		if l, ok := getIntOrFloat(params, "limit"); ok && l > 0 {
-			limit = l
-		}
-		sid, _ := params["sessionId"].(string)
-		clear, _ := params["clear"].(bool)
-		res, _ := feedback.GetPendingFeedback(limit, sid, clear)
-		writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "result": res})
-		return
-
-	case "feedback.wait":
-		timeout := config.DefaultFeedbackTimeoutSec
-		if t, ok := getIntOrFloat(params, "timeout"); ok && t > 0 {
-			timeout = t
-		}
-		res := feedback.WaitForFeedbackWithContext(r.Context(), timeout, params["tabId"])
-		writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "result": res})
-		return
-
-	case "config.getSecretFilter":
-		res, err := SendCommandToExtensionWithContext(r.Context(), "config.getSecretFilter", params, config.ConfigRPCCommandTimeoutMs)
-		if err != nil {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]interface{}{
-				"success": false,
-				"error":   err.Error(),
-				"result":  map[string]interface{}{"enabled": atomic.LoadInt32(&secretFilterOn) == 1},
-			})
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "result": res})
-		return
-
-	case "config.setSecretFilter":
-		if enabled, ok := params["enabled"].(bool); ok {
-			if enabled {
-				atomic.StoreInt32(&secretFilterOn, 1)
-			} else {
-				atomic.StoreInt32(&secretFilterOn, 0)
-			}
-		}
-		res, err := SendCommandToExtensionWithContext(r.Context(), "config.setSecretFilter", params, config.ConfigRPCCommandTimeoutMs)
-		if err != nil {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]interface{}{
-				"success": false,
-				"error":   err.Error(),
-				"result":  map[string]interface{}{"enabled": atomic.LoadInt32(&secretFilterOn) == 1},
-			})
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "result": res})
-		return
-
-	case "ping":
-		writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "result": map[string]interface{}{"pong": true, "version": version.Raw()}})
-		return
-
-	case "instances.list":
-		writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "result": listConnectedClients()})
-		return
-
-	case "instances.select":
-		targetID, _ := params["instanceId"].(string)
-		clientsLock.Lock()
-		_, found := clients[targetID]
-		if found {
-			activeClientID = targetID
-		}
-		activeID := activeClientID
-		clientsLock.Unlock()
-		if !found && targetID != "" {
-			writeJSON(w, http.StatusOK, map[string]interface{}{"success": false, "error": "Instance not found"})
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "activeInstanceId": activeID})
-		return
-	}
-
-	// Dispatch to extension
-	res, err := dispatchLocalCommandWithContext(r.Context(), method, params)
+	res, status, err := executeBridgeCommandInProcess(r.Context(), method, params)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]interface{}{"success": false, "error": err.Error()})
+		resp := map[string]interface{}{"success": false, "error": err.Error()}
+		if res != nil {
+			resp["result"] = res
+		}
+		writeJSON(w, status, resp)
 		return
 	}
-
+	if method == "instances.select" {
+		if m, ok := res.(map[string]interface{}); ok {
+			writeJSON(w, http.StatusOK, map[string]interface{}{
+				"success":          true,
+				"activeInstanceId": m["activeInstanceId"],
+				"result":           m,
+			})
+			return
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "result": res})
 }
 
@@ -344,7 +372,7 @@ func handleFeedbackWaitEndpoint(w http.ResponseWriter, r *http.Request) {
 	}
 	if p != nil {
 		if t, ok := getIntOrFloat(p, "timeout"); ok && t > 0 {
-			timeout = t
+			timeout = min(t, config.MaxFeedbackTimeoutSec)
 		}
 		tabID = p["tabId"]
 	}
@@ -382,60 +410,14 @@ func getIntOrFloat(m map[string]interface{}, key string) (int, bool) {
 // ForwardCommandToActiveServer relays the command as HTTP POST /api to the
 // already-running master bridge and unwraps its {success, result} envelope.
 func ForwardCommandToActiveServer(method string, params map[string]interface{}, port int) (interface{}, error) {
+	return ForwardCommandToActiveServerContext(context.Background(), method, params, port)
+}
+
+// ForwardCommandToActiveServerContext relays the command with caller cancellation.
+func ForwardCommandToActiveServerContext(parentCtx context.Context, method string, params map[string]interface{}, port int) (interface{}, error) {
 	if port <= 0 {
 		port = config.DefaultBridgePort()
 	}
 	url := fmt.Sprintf("http://%s:%d/api", config.DefaultHost, port)
-	payload := map[string]interface{}{
-		"method": method,
-		"params": params,
-	}
-	jsonBytes, err := json.Marshal(payload)
-	if err != nil {
-		return nil, err
-	}
-
-	timeoutDuration := time.Duration(DeriveCommandTimeout(method, params, config.ForwardCommandTimeoutMs)) * time.Millisecond
-	ctx, cancel := context.WithTimeout(context.Background(), timeoutDuration)
-	defer cancel()
-
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(jsonBytes))
-	if err != nil {
-		return nil, err
-	}
-	request.Header.Set("Content-Type", "application/json")
-	if key := config.BridgeAPIKey(); key != "" {
-		request.Header.Set(config.APIKeyHeader, key)
-	}
-	resp, err := forwardHTTPClient.Do(request)
-	if err != nil {
-		return nil, fmt.Errorf("failed to contact Agent Pilot Bridge at %s: %w", url, err)
-	}
-	defer func() {
-		_, _ = io.Copy(io.Discard, resp.Body)
-		_ = resp.Body.Close()
-	}()
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, config.MaxForwardBody+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(body)) > config.MaxForwardBody {
-		return nil, fmt.Errorf("bridge response exceeds maximum forwarded size (%d bytes)", config.MaxForwardBody)
-	}
-
-	var res map[string]interface{}
-	if err := json.Unmarshal(body, &res); err != nil {
-		return nil, fmt.Errorf("invalid response from bridge: %s", string(body))
-	}
-
-	if success, _ := res["success"].(bool); !success {
-		errMsg, _ := res["error"].(string)
-		if errMsg == "" {
-			errMsg = "Bridge request failed"
-		}
-		return nil, fmt.Errorf("%s", errMsg)
-	}
-
-	return res["result"], nil
+	return forwardCommandHTTP(parentCtx, forwardHTTPClient, url, "Bridge at "+url, method, params)
 }

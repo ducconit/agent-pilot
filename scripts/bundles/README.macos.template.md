@@ -1,100 +1,66 @@
-# 🍎 Agent Pilot {{VERSION}} — macOS ({{PLATFORM}})
+# 🍎 Agent Pilot — macOS Installation Guide ({{VERSION}})
 
-Dedicated installation bundle for **macOS ({{ARCH}} — Apple Silicon M1-M4)**, packaging the Chrome Extension, static MCP Server binary, and Agent Skill:
+> **Platform:** {{PLATFORM}} (`{{ARCH}}`) • **Binary:** `{{BINARY_NAME}}` • **Primary Transport:** Native Messaging IPC (`~/.agent-pilot/bridge.sock`, zero TCP port, zero `launchd`)
 
-```text
-agent-pilot-{{VERSION}}-{{PLATFORM}}/
-├── extensions/            Chrome Extension (Manifest V3) — loaded unpacked in Chrome/Brave/Arc
-├── install.sh             1-step automated installation script for macOS (clears Gatekeeper quarantine)
-├── skills/agent-pilot/    Agent Skill + scripts/{{BINARY_NAME}} native binary
-└── README.md              Documentation for macOS
-```
-
-## System Requirements
-- **OS**: macOS 12 Monterey or higher (`darwin-arm64` for M1/M2/M3/M4 or `darwin-amd64` for Intel)
-- **Browser**: Google Chrome 116+, Brave, Arc, or Microsoft Edge (Side Panel API support)
-- **Dependencies**: Zero runtime dependencies (`skills/agent-pilot/scripts/{{BINARY_NAME}}` is statically linked)
-
----
-
-## ⚡ 1-Step Quick Install (Recommended)
-
-Via `npx` from GitHub (auto-downloads, verifies SHA-256, strips Gatekeeper quarantine, installs under `~/.agent-pilot`, and adds `~/.agent-pilot/bin` to `PATH`):
-
+## 1. Automated Installation
 ```bash
-npx -y github:ducconit/agent-pilot install
+xattr -dr com.apple.quarantine .
+chmod +x install.sh
+./install.sh
 ```
 
-Or open **Terminal** (or iTerm2) in the unpacked directory and run:
+What `install.sh` does:
+1. Strips Gatekeeper quarantine (`xattr -cr`).
+2. Installs `{{BINARY_NAME}}` to `~/.agent-pilot/bin/{{BINARY_NAME}}` and adds it to `PATH` (`.zshrc` / `.bashrc` / `.profile` / `fish`).
+3. Syncs `extensions/` to `~/.agent-pilot/extensions` (preserving `inbox/` and `artifacts/`).
+4. Registers **Chrome Native Messaging Host** (`com.ducconit.agent_pilot`) across Chrome / Chromium / Brave / Edge (falls back to `service install` only if registration fails).
+5. Installs the embedded `agent-pilot` Skill.
 
-```bash
-chmod +x ./install.sh && ./install.sh
-```
+## 2. Load the Chrome Extension & Verify
+1. Open Chrome → `chrome://extensions` → enable **Developer mode** → click **Load unpacked** → select `~/.agent-pilot/extensions`.
+2. Pin **Agent Pilot (📌)** and verify:
+   ```bash
+   {{BINARY_NAME}} --version
+   {{BINARY_NAME}} native-host status
+   ```
+   *(Port `58765` stays intentionally empty when Native IPC is active. Optional fallback daemon: `{{BINARY_NAME}} service install`.)*
 
-The `install.sh` script automatically:
-1. Strips **macOS Gatekeeper quarantine flags** (`xattr -cr`) to prevent macOS from blocking background MCP process spawning.
-2. Installs `agent-pilot` binary into `~/.agent-pilot/bin/agent-pilot` and syncs the extension to `~/.agent-pilot/extensions` (preserves `inbox/` and `artifacts/`).
-3. Adds `export PATH="$HOME/.agent-pilot/bin:$PATH"` to your shell profile (`~/.zshrc`, `~/.bashrc`, `~/.profile`, or `fish`).
-4. Registers and starts `launchd` background agent (`~/Library/LaunchAgents/com.agentpilot.bridge.plist`).
-5. Installs Agent Skill to `~/.agents/skills/agent-pilot` and `~/.gemini/config/skills/agent-pilot` (Antigravity).
-6. Prints the ready-to-use MCP JSON configuration with exact macOS absolute paths.
+## 3. MCP Server Configuration (`stdio` — Code Mode Default)
 
----
+| AI Client | Config File |
+| :--- | :--- |
+| **Google Antigravity** | `~/.gemini/config/mcp_config.json` |
+| **Claude Desktop** | `~/Library/Application Support/Claude/claude_desktop_config.json` |
+| **Claude Code** | `claude mcp add agent-pilot -- {{BINARY_NAME}} mcp` |
+| **Cursor** | `~/.cursor/mcp.json` |
+| **Windsurf** | `~/.codeium/windsurf/mcp_config.json` |
 
-## 🛠️ Manual Step-by-Step Installation
-
-### Step 1: Clear Gatekeeper Quarantine & Install Binary
-> ⚠️ **Important on macOS**: Files downloaded via Safari/Chrome are tagged with `com.apple.quarantine`. If not stripped, IDEs (Claude Desktop, Cursor, Antigravity) will be silently blocked from launching `agent-pilot mcp`.
-
-```bash
-# 1. Clear macOS Gatekeeper quarantine attribute
-xattr -cr .
-chmod +x ./skills/agent-pilot/scripts/{{BINARY_NAME}}
-
-# 2. Copy binary to ~/.agent-pilot/bin
-mkdir -p ~/.agent-pilot/bin
-cp ./skills/agent-pilot/scripts/{{BINARY_NAME}} ~/.agent-pilot/bin/agent-pilot
-
-# 3. Ensure ~/.agent-pilot/bin is in PATH (add to ~/.zshrc if needed)
-export PATH="$HOME/.agent-pilot/bin:$PATH"
-
-# 4. Install and enable launchd daemon
-agent-pilot service install
-agent-pilot service status
-```
-
-### Step 2: Load Chrome Extension
-1. Open Chrome/Brave/Arc, navigate to `chrome://extensions`.
-2. Enable **Developer mode** in the top-right corner.
-3. Click **Load unpacked** → select `extensions/`.
-4. Pin the **Agent Pilot (📌)** icon to your toolbar.
-
-### Step 3: MCP Configuration for macOS Assistants
-Add to your AI agent MCP configuration (e.g. `~/Library/Application Support/Claude/claude_desktop_config.json`):
 ```json
 {
   "mcpServers": {
     "agent-pilot": {
-      "command": "/Users/YOUR_USERNAME/.agent-pilot/bin/agent-pilot",
+      "command": "/Users/YOUR_USER/.agent-pilot/bin/{{BINARY_NAME}}",
       "args": ["mcp"]
     }
   }
 }
 ```
-*(**MCP Code Mode** is the default — exposes 2 Pure-Go sandboxed tools with a 96.9% smaller schema. Pass `"args": ["mcp", "--mode", "classic"]` or `AGENT_PILOT_MCP_MODE=classic` only if you need Classic 68-tool mode.)*
-*(Replace `YOUR_USERNAME` with your macOS username, or run `which agent-pilot` to get the exact path)*.
+*(Add `"--mode", "classic"` only for all 68 discrete `browser_*` tools.)*
 
----
-
-## 🔍 Verification & Troubleshooting
-
-Check running `launchd` daemon:
+## 4. Skill Install & CLI Examples
 ```bash
-launchctl list | grep agentpilot
+{{BINARY_NAME}} skill install --force
+{{BINARY_NAME}} skill install --agy --force
+{{BINARY_NAME}} open "http://127.0.0.1:3000" --settle --agent-name "QA-macOS"
+{{BINARY_NAME}} snapshot --diff
+{{BINARY_NAME}} screenshot -o /tmp/check.webp --format webp -i --title "macOS QA"
+{{BINARY_NAME}} extensions reload
 ```
 
-Test CLI directly:
-```bash
-agent-pilot tabs
-agent-pilot open "https://example.com" --active
-```
+## 5. macOS Troubleshooting
+- **Gatekeeper warning:** Run `xattr -dr com.apple.quarantine ~/.agent-pilot`.
+- **`ENOENT` in GUI apps:** Always use the absolute `/Users/YOUR_USER/.agent-pilot/bin/{{BINARY_NAME}}` path.
+- **Socket path >96 bytes:** Automatically hashed into a user-private temp dir (`ap-*.sock`).
+- **Chrome 137+ ignores `--load-extension`:** Load unpacked via `chrome://extensions`.
+
+Repository: https://github.com/ducconit/agent-pilot

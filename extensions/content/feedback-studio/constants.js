@@ -61,6 +61,8 @@
       const rect = element.getBoundingClientRect();
       initLeft = rect.left;
       initTop = rect.top;
+      const elWidth = rect.width || 340;
+      const elHeight = rect.height || 200;
 
       if (typeof onStart === "function") {
         onStart(initLeft, initTop);
@@ -78,9 +80,6 @@
         if (!isDragging) return;
         const dx = moveEvent.clientX - startX;
         const dy = moveEvent.clientY - startY;
-
-        const elWidth = element.offsetWidth || 340;
-        const elHeight = element.offsetHeight || 200;
 
         let newLeft = initLeft + dx;
         let newTop = initTop + dy;

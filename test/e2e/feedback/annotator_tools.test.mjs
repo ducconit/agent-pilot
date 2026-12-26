@@ -1,8 +1,9 @@
 /**
  * Test Suite: Verify Annotator Tool Switching (Pin & Box) and Box Dragging
  */
+import fs from "node:fs";
 import path from "node:path";
-import { ANNOTATOR_HTTP_PORT, ROOT_DIR, ASSETS_DIR, NAV_WAIT_UNTIL, TIMEOUTS, SEPARATOR } from "../../../scripts/lib/config.mjs";
+import { ANNOTATOR_HTTP_PORT, ROOT_DIR, TEST_ARTIFACTS_DIR, NAV_WAIT_UNTIL, TIMEOUTS, SEPARATOR } from "../../../scripts/lib/config.mjs";
 import { startStaticServer, closeHttpServer, launchExtensionBrowser, sleep } from "../../../scripts/lib/harness.mjs";
 
 async function run() {
@@ -151,7 +152,8 @@ async function run() {
     });
 
     // Take screenshot of Annotator modal with both Box and Pin
-    const shotPath = path.join(ASSETS_DIR, "test_annotator_box_and_pin.png");
+    fs.mkdirSync(TEST_ARTIFACTS_DIR, { recursive: true });
+    const shotPath = path.join(TEST_ARTIFACTS_DIR, "test_annotator_box_and_pin.png");
     await page.screenshot({ path: shotPath });
     console.log(`- Saved annotator verification screenshot to ${shotPath}`);
 

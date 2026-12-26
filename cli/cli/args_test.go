@@ -712,3 +712,30 @@ func TestParseWaitArgsSettleAndInlineDiffFlags(t *testing.T) {
 		t.Fatalf("expected explicit text override to win, got %q", got)
 	}
 }
+
+func TestParseCmdArgsAcceptsBareDashForStdin(t *testing.T) {
+	cmdArgs, err := parseCmdArgs([]string{"-"}, []FlagDef{{Name: "tab", Aliases: []string{"t"}}})
+	if err != nil {
+		t.Fatalf("expected bare '-' to parse as positional arg, got error: %v", err)
+	}
+	if len(cmdArgs.Positional) != 1 || cmdArgs.Positional[0] != "-" {
+		t.Fatalf("expected positional ['-'], got %#v", cmdArgs.Positional)
+	}
+}
+
+func TestNormalizeLegacyFlagsPreservesDoubleDashAndValues(t *testing.T) {
+	got := normalizeLegacyFlags([]string{"type", "#q", "--text", "-name", "--", "-tab", "-x"})
+	want := []string{"type", "#q", "--text", "-name", "--", "-tab", "-x"}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("index %d: got %q, want %q (full=%v)", i, got[i], want[i], got)
+		}
+	}
+	gotLegacy := normalizeLegacyFlags([]string{"click", "-tab", "1", "-x", "10"})
+	wantLegacy := []string{"click", "--tab", "1", "--x", "10"}
+	for i := range wantLegacy {
+		if gotLegacy[i] != wantLegacy[i] {
+			t.Fatalf("legacy index %d: got %q, want %q (full=%v)", i, gotLegacy[i], wantLegacy[i], gotLegacy)
+		}
+	}
+}

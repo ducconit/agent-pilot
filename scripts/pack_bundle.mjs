@@ -8,7 +8,7 @@
  *   ├── extensions/            Chrome extension (Load unpacked source)
  *   ├── install.sh / .ps1      One-step OS-specific installer script
  *   ├── skills/agent-pilot/    Agent skill bundle + native scripts/ binary
- *   └── README.md              OS-specific installation & MCP guide (docs/bundles/README.<os>.md)
+ *   └── README.md              OS-specific installation & MCP guide (scripts/bundles/README.<os>.template.md)
  *
  * Usage:
  *   node scripts/pack_bundle.mjs                      # all 3 OSes (linux, macos, windows)
@@ -34,7 +34,6 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, "..");
 const EXT_DIR = path.join(ROOT_DIR, "extensions");
 const SKILLS_DIR = path.join(ROOT_DIR, "skills");
-const DOCS_BUNDLES_DIR = path.join(ROOT_DIR, "docs", "bundles");
 const SCRIPTS_BUNDLES_DIR = path.join(ROOT_DIR, "scripts", "bundles");
 const DIST_DIR = path.join(ROOT_DIR, "dist");
 const BUNDLES_DIR = path.join(DIST_DIR, "bundles");
@@ -275,52 +274,70 @@ if (platforms.length === ALL_PLATFORMS.length) {
 }
 
 const bundleResults = [];
+const hostGoos = process.platform === "win32" ? "windows" : process.platform;
+const hostGoarch = process.arch === "x64" ? "amd64" : process.arch;
+let lastBuiltPlatform = null;
 
-for (const platform of platforms) {
-  const label = platformLabel(platform);
-  const assets = OS_EDITION_ASSETS[platform.goos];
-  const folderName = `agent-pilot-v${version}-${label}`;
-  const stageBase = path.join(STAGE_DIR, label);
-  const bundleRoot = path.join(stageBase, folderName);
+try {
+  for (const platform of platforms) {
+    const label = platformLabel(platform);
+    const assets = OS_EDITION_ASSETS[platform.goos];
+    const folderName = `agent-pilot-v${version}-${label}`;
+    const stageBase = path.join(STAGE_DIR, label);
+    const bundleRoot = path.join(stageBase, folderName);
 
-  console.log(`\n→ [${label}] (${assets.editionName} - ${archLabel(platform)}) Building CLI binary & OS bundle...`);
-  fs.mkdirSync(bundleRoot, { recursive: true });
+    console.log(`\n→ [${label}] (${assets.editionName} - ${archLabel(platform)}) Building CLI binary & OS bundle...`);
+    fs.mkdirSync(bundleRoot, { recursive: true });
 
-  // 1. Extension (same excludes as the Chrome Web Store archive)
-  copyFiltered(EXT_DIR, path.join(bundleRoot, "extensions"), DEFAULT_EXCLUDES);
+    // 1. Extension (same excludes as the Chrome Web Store archive)
+    copyFiltered(EXT_DIR, path.join(bundleRoot, "extensions"), DEFAULT_EXCLUDES);
 
-  // 2. Skills bundle and its platform-native CLI/MCP binary
-  fs.cpSync(SKILLS_DIR, path.join(bundleRoot, "skills"), { recursive: true });
-  const skillScriptsDir = path.join(bundleRoot, "skills", "agent-pilot", "scripts");
-  fs.mkdirSync(skillScriptsDir, { recursive: true });
-  for (const staleBin of ["agent-pilot", "agent-pilot.exe"]) {
-    fs.rmSync(path.join(skillScriptsDir, staleBin), { force: true });
+    // 2. Skills bundle and its platform-native CLI/MCP binary
+    fs.cpSync(SKILLS_DIR, path.join(bundleRoot, "skills"), { recursive: true });
+    const skillScriptsDir = path.join(bundleRoot, "skills", "agent-pilot", "scripts");
+    fs.mkdirSync(skillScriptsDir, { recursive: true });
+    for (const staleBin of ["agent-pilot", "agent-pilot.exe"]) {
+      fs.rmSync(path.join(skillScriptsDir, staleBin), { force: true });
+    }
+    const skillBinaryPath = path.join(skillScriptsDir, binaryName(platform));
+    await buildBinary(platform, skillBinaryPath);
+    lastBuiltPlatform = platform;
+    if (platform.goos !== "windows") {
+      fs.chmodSync(skillBinaryPath, 0o755);
+    }
+
+    // 3. OS-specific 1-step installer script (install.sh or install.ps1)
+    copyOSInstaller(platform, bundleRoot);
+
+    // 4. OS-specific installation & MCP server guide
+    fs.writeFileSync(path.join(bundleRoot, "README.md"), renderBundleReadme(version, platform), "utf-8");
+
+    // 5. Zip the bundle folder (stageBase contains only this platform's folder)
+    const zipPath = path.join(BUNDLES_DIR, `${folderName}.zip`);
+    console.log(`→ [${label}] Creating ${path.relative(ROOT_DIR, zipPath)}...`);
+    createZip(stageBase, zipPath, { excludes: [] });
+
+    const stats = fs.statSync(zipPath);
+    bundleResults.push({
+      label,
+      editionName: assets.editionName,
+      zipName: path.basename(zipPath),
+      size: stats.size,
+      sha256: sha256File(zipPath)
+    });
   }
-  const skillBinaryPath = path.join(skillScriptsDir, binaryName(platform));
-  await buildBinary(platform, skillBinaryPath);
-  if (platform.goos !== "windows") {
-    fs.chmodSync(skillBinaryPath, 0o755);
+} finally {
+  // Restore host runtime.zip after multi-platform builds so local `go build` never embeds a foreign-OS binary.
+  if (
+    platforms.length > 1 &&
+    lastBuiltPlatform &&
+    (lastBuiltPlatform.goos !== hostGoos || lastBuiltPlatform.goarch !== hostGoarch) &&
+    ["linux", "darwin", "windows"].includes(hostGoos) &&
+    ["amd64", "arm64"].includes(hostGoarch)
+  ) {
+    console.log(`\n→ Restoring host DevTools runtime (${hostGoos}-${hostGoarch})...`);
+    await prepareDevtoolsRuntime({ goos: hostGoos, goarch: hostGoarch, release: true });
   }
-
-  // 3. OS-specific 1-step installer script (install.sh or install.ps1)
-  copyOSInstaller(platform, bundleRoot);
-
-  // 4. OS-specific installation & MCP server guide
-  fs.writeFileSync(path.join(bundleRoot, "README.md"), renderBundleReadme(version, platform), "utf-8");
-
-  // 6. Zip the bundle folder (stageBase contains only this platform's folder)
-  const zipPath = path.join(BUNDLES_DIR, `${folderName}.zip`);
-  console.log(`→ [${label}] Creating ${path.relative(ROOT_DIR, zipPath)}...`);
-  createZip(stageBase, zipPath, { excludes: [] });
-
-  const stats = fs.statSync(zipPath);
-  bundleResults.push({
-    label,
-    editionName: assets.editionName,
-    zipName: path.basename(zipPath),
-    size: stats.size,
-    sha256: sha256File(zipPath)
-  });
 }
 
 // Checksums for every bundle

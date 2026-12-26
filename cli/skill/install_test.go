@@ -179,3 +179,39 @@ func TestResolveSkillRoot(t *testing.T) {
 		t.Errorf("explicit path = %s", got)
 	}
 }
+
+func TestInstallSkillForceAtomicSwapPreservesTarget(t *testing.T) {
+	root := t.TempDir()
+	target, count1, err := InstallSkill(root, false)
+	if err != nil {
+		t.Fatalf("initial InstallSkill failed: %v", err)
+	}
+	if count1 == 0 {
+		t.Fatal("expected embedded files to be installed")
+	}
+	// Marker file from previous install should be replaced cleanly without leaving staging dirs.
+	marker := filepath.Join(target, "stale-file.txt")
+	if err := os.WriteFile(marker, []byte("old"), 0644); err != nil {
+		t.Fatalf("write marker: %v", err)
+	}
+	target2, count2, err := InstallSkill(root, true)
+	if err != nil {
+		t.Fatalf("force InstallSkill failed: %v", err)
+	}
+	if target2 != target || count2 != count1 {
+		t.Fatalf("unexpected reinstall result: target=%q count=%d (want %q, %d)", target2, count2, target, count1)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("expected stale marker to be removed after atomic swap, err=%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(target, "SKILL.md")); err != nil {
+		t.Fatalf("expected SKILL.md to exist after atomic swap: %v", err)
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatalf("readdir root: %v", err)
+	}
+	if len(entries) != 1 || entries[0].Name() != skillDirName {
+		t.Fatalf("expected no leftover staging/backup dirs, got %v", entries)
+	}
+}

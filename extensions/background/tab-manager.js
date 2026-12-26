@@ -133,22 +133,10 @@ function groupTitlesMatch(actualTitle, targetTitle, isDefault = false) {
   return norm(actualTitle) === norm(targetTitle);
 }
 
-function canAdoptSameGroupTab(existingOwner, callerAgentId, hasExplicitGroup) {
-  if (!existingOwner || (callerAgentId && existingOwner === callerAgentId)) {
-    return true;
-  }
-  if (!hasExplicitGroup) {
-    return false;
-  }
-  const ownerMcp = parseMcpAgentId(existingOwner);
-  const callerMcp = parseMcpAgentId(callerAgentId);
-  if (callerMcp?.isEphemeralRun) {
-    return false;
-  }
-  if (ownerMcp && callerMcp && ownerMcp.base === callerMcp.base) {
-    return false;
-  }
-  return true;
+function canAdoptSameGroupTab(existingOwner, callerAgentId, _hasExplicitGroup) {
+  // Never hijack a live tab owned by another concurrent agent session (even
+  // when both sessions share the same clientInfo.name group title).
+  return !existingOwner || (callerAgentId && existingOwner === callerAgentId);
 }
 
 /**
@@ -524,6 +512,25 @@ function updateAgentActionBadge(tabId, groupTitle) {
  * Serialized per windowId so concurrent calls for the same new agentName create
  * a single Tab Group instead of racing into duplicates.
  */
+function isUngroupableInternalTab(tab) {
+  const url = String(tab?.url || "");
+  if (
+    url.startsWith("chrome://") ||
+    url.startsWith("chrome-extension://") ||
+    url.startsWith("edge://") ||
+    url.startsWith("brave://") ||
+    url.startsWith("devtools://")
+  ) {
+    return true;
+  }
+  // Allow grouping about:blank tabs created by preAttachNav (especially when
+  // pendingUrl is already set to an HTTP/HTTPS target).
+  if (url.startsWith("about:") && url !== "about:blank" && !tab?.pendingUrl) {
+    return true;
+  }
+  return false;
+}
+
 export async function assignTabToAgentGroup(tabOrId, options = {}) {
   if (!chrome.tabs || !chrome.tabs.group || !tabOrId) return;
   try {
@@ -537,7 +544,7 @@ export async function assignTabToAgentGroup(tabOrId, options = {}) {
       });
     }
     if (!tab || !tab.id) return;
-    if (tab.url && (tab.url.startsWith("chrome://") || tab.url.startsWith("chrome-extension://") || tab.url.startsWith("about:"))) {
+    if (isUngroupableInternalTab(tab)) {
       return;
     }
 
@@ -556,7 +563,7 @@ async function assignTabToAgentGroupInner(initialTab, options = {}) {
     if (!refreshed || !refreshed.id) return;
     tab = refreshed;
   }
-  if (tab.url && (tab.url.startsWith("chrome://") || tab.url.startsWith("chrome-extension://") || tab.url.startsWith("about:"))) {
+  if (isUngroupableInternalTab(tab)) {
     return;
   }
 
@@ -726,8 +733,6 @@ async function ensureContentScriptInner(tabId) {
  * Send message to tab with automatic retry and script re-injection
  */
 export async function sendTabMessageWithRetry(tabId, message, maxRetries = 3, delayMs = 250) {
-  await ensureContentScript(tabId);
-
   return new Promise((resolve, reject) => {
     let attempts = 0;
     const attempt = () => {
@@ -736,7 +741,7 @@ export async function sendTabMessageWithRetry(tabId, message, maxRetries = 3, de
         if (chrome.runtime.lastError) {
           const errMsg = chrome.runtime.lastError.message;
           if (attempts < maxRetries) {
-            if (errMsg && errMsg.includes("Receiving end does not exist")) {
+            if (errMsg && (errMsg.includes("Receiving end does not exist") || errMsg.includes("Could not establish connection"))) {
               await ensureContentScript(tabId);
             }
             setTimeout(attempt, delayMs);
@@ -852,6 +857,7 @@ export async function runWithTabLock(tabId, actionName, runner) {
     } else if (!state.manualLock && state.autoCount === 0 && !hasQueuedWaiter) {
       state.unlockTimer = setTimeout(() => {
         state.unlockTimer = null;
+        if (tabLockStates.get(tabId) !== state) return;
         if (!state.sessionActive && !state.manualLock && state.autoCount === 0) {
           sendTabMessageWithRetry(tabId, { action: "set_agent_busy", busy: false }).catch((err) => logDebug("runWithTabLock auto-unlock error", err));
         }
@@ -859,15 +865,6 @@ export async function runWithTabLock(tabId, actionName, runner) {
     }
     releaseLock();
   }
-}
-
-// Clean up agentControlledTabs when tabs are ungrouped
-if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.onUpdated) {
-  chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
-    if (changeInfo.groupId !== undefined && changeInfo.groupId === -1) {
-      agentControlledTabs.delete(tabId);
-    }
-  });
 }
 
 /**

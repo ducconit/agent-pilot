@@ -6,6 +6,13 @@ on:
   pull_request:
     branches: [ main ]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   lint-and-package:
     name: Lint, Test & Package Verification
@@ -18,7 +25,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: 'npm'
 
       - name: Setup Go
@@ -55,3 +62,6 @@ jobs:
 
       - name: Test Extension Packaging
         run: npm run pack
+
+      - name: Build Documentation
+        run: npm run docs:build

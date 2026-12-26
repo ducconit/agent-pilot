@@ -62,12 +62,15 @@ func newMCPCommand() *cobra.Command {
 		})
 		return nil
 	})
-	cmd.Flags().String("mode", "code", "MCP server mode: code (default, 2 sandboxed tools: pilot_search, pilot_execute) or classic (68 discrete tools)")
+	cmd.Flags().String("mode", "code", fmt.Sprintf("MCP server mode: code (default, 2 sandboxed tools: pilot_search, pilot_execute) or classic (%d discrete tools)", len(mcp.Tools())))
 	return cmd
 }
 
 func newServerCommand() *cobra.Command {
 	return newLeafCommand("server", nil, func(args []string) error {
+		if len(args) > 0 {
+			return fmt.Errorf("❌ Tham số không hợp lệ cho lệnh server: %s", strings.Join(args, " "))
+		}
 		if err := bridge.StartBridgeServer(config.DefaultBridgePort()); err != nil {
 			return fmt.Errorf("❌ Server error: %v", err)
 		}
@@ -177,9 +180,11 @@ func newFeedbackCommand() *cobra.Command {
 		} else if sub == "wait" {
 			timeout := config.DefaultFeedbackTimeoutSec
 			if len(args) > 1 {
-				if t, parseErr := strconv.Atoi(args[1]); parseErr == nil && t > 0 {
-					timeout = t
+				t, parseErr := strconv.Atoi(args[1])
+				if parseErr != nil || t <= 0 {
+					return fmt.Errorf("❌ Lỗi: timeout phải là số nguyên dương (nhận %q)", args[1])
 				}
+				timeout = t
 			}
 			fmt.Printf("⏳ Đang chờ người dùng gửi feedback từ trình duyệt (Timeout: %ds)...\n", timeout)
 			res, err := bridge.DispatchFeedbackWait(timeout, nil, config.DefaultBridgePort())
@@ -192,6 +197,8 @@ func newFeedbackCommand() *cobra.Command {
 			} else {
 				fmt.Println(string(jsonB))
 			}
+		} else {
+			return fmt.Errorf("❌ Lỗi: subcommand không hợp lệ %q (hợp lệ: list, wait)", sub)
 		}
 		return nil
 	})
@@ -257,7 +264,7 @@ func newExportMCPCommand() *cobra.Command {
 		fmt.Printf("✅ Đã xuất %d tool schemas MCP (%s mode) thành công vào: %s\n", count, mode, outDir)
 		return nil
 	})
-	cmd.Flags().String("mode", "code", "Schema set to export: code (default, 2 tools) or classic (68 tools)")
+	cmd.Flags().String("mode", "code", fmt.Sprintf("Schema set to export: code (default, 2 tools) or classic (%d tools)", len(mcp.Tools())))
 	return cmd
 }
 
@@ -265,7 +272,7 @@ func newVersionCommand() *cobra.Command {
 	cmd := newLeafCommand("version", nil, execVersionCommand)
 	f := cmd.Flags()
 	f.Bool("json", false, "Output version metadata as JSON")
-	f.BoolP("short", "s", false, "Output only the version string (e.g. v1.0.14-beta)")
+	f.BoolP("short", "s", false, fmt.Sprintf("Output only the version string (e.g. %s)", version.Raw()))
 	f.String("format", "", "Output format (text|json)")
 	return cmd
 }

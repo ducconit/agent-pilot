@@ -1,5 +1,6 @@
+import fs from "node:fs";
 import path from "node:path";
-import { EDIT_DELETE_HTTP_PORT, ROOT_DIR, ASSETS_DIR, NAV_WAIT_UNTIL, TIMEOUTS, SEPARATOR } from "../../../scripts/lib/config.mjs";
+import { EDIT_DELETE_HTTP_PORT, ROOT_DIR, TEST_ARTIFACTS_DIR, NAV_WAIT_UNTIL, TIMEOUTS, SEPARATOR } from "../../../scripts/lib/config.mjs";
 import {
   startStaticServer,
   closeHttpServer,
@@ -219,7 +220,8 @@ async function run() {
 
     // 7. Take verified screenshot
     try {
-      await sidepanelPage.screenshot({ path: path.join(ASSETS_DIR, "test_feedback_edit_delete_verified.png") });
+      fs.mkdirSync(TEST_ARTIFACTS_DIR, { recursive: true });
+      await sidepanelPage.screenshot({ path: path.join(TEST_ARTIFACTS_DIR, "test_feedback_edit_delete_verified.png") });
     } catch (e) {
       console.warn("Screenshot warning (non-fatal):", e.message);
     }

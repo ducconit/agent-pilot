@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Agent Pilot — macOS One-Step Installer
 # Gỡ Gatekeeper quarantine, cài đặt thống nhất vào ~/.agent-pilot/{bin,extensions},
-# thêm ~/.agent-pilot/bin vào PATH, kích hoạt launchd User Agent và cài Agent Skill.
+# thêm ~/.agent-pilot/bin vào PATH, đăng ký Chrome Native Messaging Host (không cần launchd) và cài Agent Skill.
 
 set -euo pipefail
 
@@ -79,10 +79,11 @@ if [[ -d "${HOME}/.config/fish" || -f "${HOME}/.config/fish/config.fish" ]]; the
   fi
 fi
 
-# Cài đặt launchd User Agent
-echo "→ Đang đăng ký dịch vụ chạy ngầm (launchd User Agent)..."
-if ! "${BINARY_DST}" service install; then
-  echo "⚠️ Không thể kích hoạt launchd tự động. Bạn có thể chạy thủ công: ${BINARY_DST} server"
+# Đăng ký Chrome Native Messaging Host (kết nối IPC không cần mở TCP port hay launchd)
+echo "→ Đang đăng ký Native Messaging Host (IPC không cần port)..."
+if ! "${BINARY_DST}" native-host install --binary "${BINARY_DST}"; then
+  echo "⚠️ Không thể đăng ký Native Messaging Host tự động. Fallback sang WebSocket port 58765."
+  echo "   Nếu cần chạy daemon nền: ${BINARY_DST} service install"
 fi
 
 # Cài đặt Agent Skill

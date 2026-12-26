@@ -175,7 +175,9 @@ const port = parsePort(
   readOption(args, "--port", process.env.AGENT_PILOT_PORT || "58766"),
   "--port"
 );
-const profile = readOption(args, "--profile", path.join(os.tmpdir(), `agent-pilot-chrome-${port}-${Date.now()}`));
+const explicitProfile = readOption(args, "--profile", "");
+const autoCreatedProfile = !explicitProfile;
+const profile = explicitProfile || path.join(os.tmpdir(), `agent-pilot-chrome-${port}-${Date.now()}`);
 const url = readOption(args, "--url", "about:blank");
 const readyTimeoutMs = parsePositiveInteger(
   readOption(args, "--ready-timeout", process.env.AGENT_PILOT_READY_TIMEOUT_MS || String(DEFAULT_READY_TIMEOUT_MS)),
@@ -196,6 +198,7 @@ async function cleanup() {
   await terminateChild(chrome, "Chrome");
   await terminateChild(bridge, "Bridge");
   if (tempRoot) await fs.rm(tempRoot, { recursive: true, force: true });
+  if (autoCreatedProfile && profile) await fs.rm(profile, { recursive: true, force: true });
 }
 
 function requestShutdown(exitCode) {

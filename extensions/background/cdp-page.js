@@ -34,12 +34,24 @@ const FORBIDDEN_UPLOAD_PATH_SEGMENTS = [
   "/.aws/",
   "/.gnupg/",
   "/.kube/",
-  "/.config/gcloud/",
+  "/.config/",
+  "/.docker/",
+  "/.local/",
+  "/.git/",
+  "/.git-credentials",
+  "/.netrc",
+  "/.npmrc",
+  "/.pypirc",
   "/etc/shadow",
   "/etc/passwd",
   "/etc/gshadow",
   "/proc/",
-  "/sys/"
+  "/sys/",
+  "/dev/",
+  "id_rsa",
+  "id_ed25519",
+  "id_ecdsa",
+  "authorized_keys"
 ];
 
 function validateUploadFilePaths(filePaths) {
@@ -47,11 +59,15 @@ function validateUploadFilePaths(filePaths) {
     if (typeof rawPath !== "string" || !rawPath.trim()) {
       throw new Error("Each file path must be a non-empty string");
     }
-    const normalized = rawPath.replace(/\\/g, "/").toLowerCase();
+    const normalized = rawPath.replace(/\\/g, "/").replace(/\/+/g, "/").toLowerCase();
     for (const seg of FORBIDDEN_UPLOAD_PATH_SEGMENTS) {
       if (normalized.includes(seg)) {
         throw new Error(`Upload rejected: access to sensitive path (${seg}) is forbidden`);
       }
+    }
+    const base = normalized.split("/").pop() || "";
+    if (base === ".env" || base.startsWith(".env.")) {
+      throw new Error(`Upload rejected: access to sensitive file (${base}) is forbidden`);
     }
   }
 }

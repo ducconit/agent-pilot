@@ -1,93 +1,64 @@
-# 🐧 Agent Pilot {{VERSION}} — Ubuntu / Linux ({{PLATFORM}})
+# 🐧 Agent Pilot — Ubuntu / Linux Installation Guide ({{VERSION}})
 
-Dedicated installation bundle for **Ubuntu / Debian / Linux ({{ARCH}})**, packaging the Chrome Extension, static MCP Server binary, and Agent Skill:
+> **Platform:** {{PLATFORM}} (`{{ARCH}}`) • **Binary:** `{{BINARY_NAME}}` • **Primary Transport:** Native Messaging IPC (`~/.agent-pilot/bridge.sock`, zero TCP port, zero `systemd`)
 
-```text
-agent-pilot-{{VERSION}}-{{PLATFORM}}/
-├── extensions/            Chrome Extension (Manifest V3) — loaded unpacked in Chrome/Chromium
-├── install.sh             1-step automated installation script for Ubuntu/Linux
-├── skills/agent-pilot/    Agent Skill + scripts/{{BINARY_NAME}} native binary
-└── README.md              Documentation for Ubuntu/Linux
-```
-
-## System Requirements
-- **OS**: Ubuntu 20.04+ / Debian / Linux ({{ARCH}}) with `systemd`
-- **Browser**: Google Chrome 116+, Chromium, Brave, or Microsoft Edge (Side Panel API support)
-- **Dependencies**: Zero runtime dependencies (`skills/agent-pilot/scripts/{{BINARY_NAME}}` is statically linked `CGO_ENABLED=0`)
-
----
-
-## ⚡ 1-Step Quick Install (Recommended)
-
-Via `npx` from GitHub (auto-downloads & verifies SHA-256; installs everything under `~/.agent-pilot` and adds `~/.agent-pilot/bin` to `PATH`):
-
+## 1. Automated Installation
 ```bash
-npx -y github:ducconit/agent-pilot install
+chmod +x install.sh
+./install.sh
 ```
 
-Or open a terminal in the unpacked directory and run:
+What `install.sh` does:
+1. Installs `{{BINARY_NAME}}` to `~/.agent-pilot/bin/{{BINARY_NAME}}` and adds it to `PATH` (`.bashrc` / `.zshrc` / `.profile` / `fish`).
+2. Syncs `extensions/` to `~/.agent-pilot/extensions` (preserving `inbox/` and `artifacts/`).
+3. Registers **Chrome Native Messaging Host** (`com.ducconit.agent_pilot`) across Chrome / Chromium / Brave / Edge (falls back to `service install` only if registration fails).
+4. Installs the embedded `agent-pilot` Skill.
 
-```bash
-chmod +x ./install.sh && ./install.sh
-```
+## 2. Load the Chrome Extension & Verify
+1. Open Chrome → `chrome://extensions` → enable **Developer mode** → click **Load unpacked** → select `~/.agent-pilot/extensions`.
+2. Pin **Agent Pilot (📌)** and verify:
+   ```bash
+   {{BINARY_NAME}} --version
+   {{BINARY_NAME}} native-host status
+   ```
+   *(Port `58765` stays intentionally empty when Native IPC is active. Optional fallback daemon: `{{BINARY_NAME}} service install`.)*
 
-The `install.sh` script automatically:
-1. Installs `agent-pilot` binary into `~/.agent-pilot/bin/agent-pilot` and syncs the extension to `~/.agent-pilot/extensions` (no `sudo` required; preserves `inbox/` and `artifacts/`).
-2. Adds `export PATH="$HOME/.agent-pilot/bin:$PATH"` to your shell profile (`~/.bashrc`, `~/.zshrc`, `~/.profile`, or `fish`).
-3. Registers and enables `systemd --user` background service (`~/.config/systemd/user/agent-pilot.service`).
-4. Installs Agent Skill to `~/.agents/skills/agent-pilot` and `~/.gemini/config/skills/agent-pilot` (Antigravity).
-5. Prints the ready-to-use MCP JSON configuration with exact paths.
+## 3. MCP Server Configuration (`stdio` — Code Mode Default)
 
----
+| AI Client | Config File |
+| :--- | :--- |
+| **Google Antigravity** | `~/.gemini/config/mcp_config.json` |
+| **Claude Desktop** | `~/.config/Claude/claude_desktop_config.json` |
+| **Claude Code** | `claude mcp add agent-pilot -- {{BINARY_NAME}} mcp` |
+| **Cursor** | `~/.cursor/mcp.json` |
+| **Windsurf** | `~/.codeium/windsurf/mcp_config.json` |
 
-## 🛠️ Manual Step-by-Step Installation
-
-### Step 1: Load Chrome Extension
-1. Open Chrome/Chromium and navigate to `chrome://extensions`.
-2. Enable **Developer mode** toggle in the top-right corner.
-3. Click **Load unpacked** → select `~/.agent-pilot/extensions` (or the `extensions/` directory inside this bundle).
-4. Pin the **Agent Pilot (📌)** icon to your toolbar.
-
-### Step 2: Install CLI / MCP Server & Service (`systemd --user`)
-```bash
-# Make binary executable and copy to ~/.agent-pilot/bin
-mkdir -p ~/.agent-pilot/bin
-chmod +x ./skills/agent-pilot/scripts/{{BINARY_NAME}}
-cp ./skills/agent-pilot/scripts/{{BINARY_NAME}} ~/.agent-pilot/bin/agent-pilot
-
-# Ensure ~/.agent-pilot/bin is in PATH
-export PATH="$HOME/.agent-pilot/bin:$PATH"
-
-# Install and start systemd user service:
-agent-pilot service install
-agent-pilot service status
-```
-
-### Step 3: MCP Configuration for AI Assistants
-Add to your AI agent MCP configuration (e.g. `~/.gemini/config/mcp_config.json`):
 ```json
 {
   "mcpServers": {
     "agent-pilot": {
-      "command": "agent-pilot",
+      "command": "/home/YOUR_USER/.agent-pilot/bin/{{BINARY_NAME}}",
       "args": ["mcp"]
     }
   }
 }
 ```
-*(**MCP Code Mode** is the default — exposes 2 Pure-Go sandboxed tools with a 96.9% smaller schema. Pass `"args": ["mcp", "--mode", "classic"]` or `AGENT_PILOT_MCP_MODE=classic` only if you need Classic 68-tool mode.)*
+*(Add `"--mode", "classic"` only for all 68 discrete `browser_*` tools.)*
 
----
-
-## 🔍 Verification & Troubleshooting
-
-Check running daemon:
+## 4. Skill Install & CLI Examples
 ```bash
-systemctl --user status agent-pilot.service
+{{BINARY_NAME}} skill install --force
+{{BINARY_NAME}} skill install --agy --force
+{{BINARY_NAME}} open "http://127.0.0.1:3000" --settle --agent-name "QA-Linux"
+{{BINARY_NAME}} snapshot --diff
+{{BINARY_NAME}} screenshot -o /tmp/check.webp --format webp -i --title "Linux QA"
+{{BINARY_NAME}} extensions reload
 ```
 
-Test CLI directly:
-```bash
-agent-pilot tabs
-agent-pilot open "https://example.com" --active
-```
+## 5. Linux Troubleshooting
+- **`command not found`:** Run `source ~/.bashrc` (or `~/.zshrc`).
+- **Chrome 137+ ignores `--load-extension`:** Load unpacked via `chrome://extensions`.
+- **Socket path >96 bytes:** Automatically hashed into `$XDG_RUNTIME_DIR/agent-pilot/ap-*.sock`.
+- **Black headless screenshots:** Run with `xvfb-run -a` or `--disable-gpu --ozone-platform=x11`.
+
+Repository: https://github.com/ducconit/agent-pilot

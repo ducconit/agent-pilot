@@ -5,9 +5,12 @@
  * Supports running tests by group, individual file, or full suite:
  *
  * Groups:
- *   - node test/runner.mjs unit              # All 7 unit test files
+ *   - node test/runner.mjs unit              # All 19 browserless unit test suites
  *   - node test/runner.mjs unit:security     # Secret sanitizer & XSS schema
  *   - node test/runner.mjs unit:core         # Background API, color utils, recorder
+ *   - node test/runner.mjs unit:devtools     # Heap snapshot analysis (browserless)
+ *   - node test/runner.mjs unit:protocols    # WebMCP & PWA adapter (browserless)
+ *   - node test/runner.mjs unit:isolation    # Extension lifecycle & tab isolation (browserless)
  *   - node test/runner.mjs unit:harness      # Launch Chrome & harness cleanup
  *   - node test/runner.mjs core              # Core browser control & lifecycle (E2E)
  *   - node test/runner.mjs bridge            # AI Agent WebSocket bridge (E2E)
@@ -52,7 +55,19 @@ const TEST_GROUPS = Object.freeze({
     "test/unit/core/npx_installer.test.mjs",
     "test/unit/core/tab_lifecycle.test.mjs",
     "test/unit/core/devtools_concurrency.test.mjs",
-    "test/unit/core/snapshot_diff_settle.test.mjs"
+    "test/unit/core/snapshot_diff_settle.test.mjs",
+    "test/unit/core/native_transport.test.mjs"
+  ],
+  "unit:devtools": [
+    "test/e2e/devtools/heap_analysis.test.mjs"
+  ],
+  "unit:protocols": [
+    "test/e2e/protocols/webmcp.test.mjs",
+    "test/e2e/protocols/pwa_adapter.test.mjs"
+  ],
+  "unit:isolation": [
+    "test/e2e/core/extension_lifecycle.test.mjs",
+    "test/e2e/core/tab_group_isolation.test.mjs"
   ],
   "unit:harness": [
     "test/unit/harness/launch_chrome.test.mjs",
@@ -62,6 +77,9 @@ const TEST_GROUPS = Object.freeze({
     return [
       ...this["unit:security"],
       ...this["unit:core"],
+      ...this["unit:devtools"],
+      ...this["unit:protocols"],
+      ...this["unit:isolation"],
       ...this["unit:harness"]
     ];
   },
@@ -137,6 +155,27 @@ function runCommand(cmd, args, { stdio = "inherit", env = process.env } = {}) {
   return result.status ?? 0;
 }
 
+const BROWSERLESS_FILES = new Set([
+  "heap_analysis.test.mjs",
+  "webmcp.test.mjs",
+  "pwa_adapter.test.mjs",
+  "extension_lifecycle.test.mjs",
+  "tab_group_isolation.test.mjs"
+]);
+
+let cachedHasXvfb = null;
+function hasXvfbRun() {
+  if (cachedHasXvfb === null) {
+    try {
+      const check = spawnSync("command -v xvfb-run", { shell: true, stdio: "ignore" });
+      cachedHasXvfb = check.status === 0;
+    } catch (_) {
+      cachedHasXvfb = false;
+    }
+  }
+  return cachedHasXvfb;
+}
+
 function runSingleTest(scriptPath, extraArgs = []) {
   const absPath = resolveScriptPath(scriptPath);
   if (!absPath) {
@@ -147,30 +186,19 @@ function runSingleTest(scriptPath, extraArgs = []) {
     return 1;
   }
 
-  const isUnitTest = absPath.includes(path.sep + "unit" + path.sep) ||
-    /verify_(secret_sanitizer|feedback_item_xss|background_api|color_utils|recorder_regressions)\.mjs$/.test(absPath);
-  const isPlatformTest = absPath.includes(path.sep + "platform" + path.sep) ||
-    absPath.endsWith("run_powershell_tests.mjs") ||
-    absPath.endsWith("test_harness_cleanup.mjs") ||
-    absPath.endsWith("test_launch_test_chrome.mjs");
-  const isBrowserTest = !isUnitTest && !isPlatformTest && (absPath.includes(path.sep + "e2e" + path.sep) || absPath.includes("verify_"));
-  const isNodeTest = absPath.endsWith("recorder_regressions.test.mjs") || absPath.endsWith("verify_recorder_regressions.mjs");
+  const baseName = path.basename(absPath);
+  const isUnitTest = absPath.includes(path.sep + "unit" + path.sep) || BROWSERLESS_FILES.has(baseName);
+  const isPlatformTest = absPath.includes(path.sep + "platform" + path.sep);
+  const isBrowserTest = !isUnitTest && !isPlatformTest && absPath.includes(path.sep + "e2e" + path.sep);
+  const isNodeTest = baseName === "recorder_regressions.test.mjs";
 
   let cmd = "node";
   let args = isNodeTest ? ["--test", absPath, ...extraArgs] : [absPath, ...extraArgs];
 
   // Wrap with xvfb-run on Linux only when headless and running an e2e/browser test
-  if (process.platform === "linux" && isBrowserTest && !process.env.DISPLAY) {
-    let hasXvfb = false;
-    try {
-      const check = spawnSync("command -v xvfb-run", { shell: true, stdio: "ignore" });
-      hasXvfb = check.status === 0;
-    } catch (_) {}
-
-    if (hasXvfb) {
-      cmd = "xvfb-run";
-      args = ["-a", "node", ...(isNodeTest ? ["--test"] : []), absPath, ...extraArgs];
-    }
+  if (process.platform === "linux" && isBrowserTest && !process.env.DISPLAY && hasXvfbRun()) {
+    cmd = "xvfb-run";
+    args = ["-a", "node", ...(isNodeTest ? ["--test"] : []), absPath, ...extraArgs];
   }
 
   return runCommand(cmd, args);
@@ -231,9 +259,12 @@ Targets:
   (omitted)          Run the default Core E2E verification suite
   all                Run complete test matrix (Go CLI + JS Unit + Core E2E)
   <group>            Run a predefined group of test suites:
-                     • unit            All 7 unit and security test suites
+                     • unit            All 18 browserless unit and security test suites
                      • unit:security   Security filters (secret sanitizer & XSS)
                      • unit:core       Core modules (background API, color utils, recorder)
+                     • unit:devtools   Heap snapshot analysis (browserless)
+                     • unit:protocols  WebMCP & PWA adapter (browserless)
+                     • unit:isolation  Extension lifecycle & tab isolation (browserless)
                      • unit:harness    Harness lifecycle & cleanup
                      • core            Core E2E (all features, session & tab isolation)
                      • bridge          AI Agent bridge & WebSocket port 58765

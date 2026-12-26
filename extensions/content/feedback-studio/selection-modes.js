@@ -110,25 +110,13 @@
   // Mode 1: Element Selection Mode
   // =========================================================================
 
-  function onElementMouseMove(e) {
+  let elHoverRaf = 0;
+  let pendingElHoverTarget = null;
+  let lastElHoverTarget = null;
+
+  function renderElementHover(target) {
     const state = window.__AP_INTERNAL__.feedbackStudio.state;
     if (!state || !state.isActive() || state.getMode() !== "element") return;
-
-    if (e.target.closest("#agent-pilot-feedback-hud") ||
-        e.target.closest("#agent-pilot-feedback-popover") ||
-        e.target.closest("#agent-pilot-feedback-annotator") ||
-        e.target.closest("#agent-pilot-feedback-list-modal") ||
-        e.target.closest("#agent-pilot-feedback-pinned-layer")) {
-      hideHighlighter();
-      return;
-    }
-
-    const target = e.target;
-    if (target === document.body || target === document.documentElement) {
-      hideHighlighter();
-      return;
-    }
-
     state.setHoveredElement(target);
     const rect = target.getBoundingClientRect();
 
@@ -140,18 +128,57 @@
     highlighter.classList.remove("hidden");
     highlighter.style.display = "";
 
-    let tagInfo = target.tagName.toLowerCase();
-    if (target.id) tagInfo += `#${target.id}`;
-    else if (target.className && typeof target.className === "string") {
-      const cls = target.className.trim().split(/\s+/).filter((c) => !c.startsWith("agent-pilot")).slice(0, 2);
-      if (cls.length) tagInfo += `.${cls.join(".")}`;
+    if (target !== lastElHoverTarget) {
+      lastElHoverTarget = target;
+      let tagInfo = target.tagName.toLowerCase();
+      if (target.id) tagInfo += `#${target.id}`;
+      else if (target.className && typeof target.className === "string") {
+        const cls = target.className.trim().split(/\s+/).filter((c) => !c.startsWith("agent-pilot")).slice(0, 2);
+        if (cls.length) tagInfo += `.${cls.join(".")}`;
+      }
+      elementTooltip.textContent = `🎯 Click để chọn: <${tagInfo}>`;
     }
-
-    elementTooltip.textContent = `🎯 Click để chọn: <${tagInfo}>`;
     elementTooltip.style.left = `${Math.max(10, Math.min(window.innerWidth - 220, rect.left))}px`;
     elementTooltip.style.top = `${Math.max(10, rect.top - 28)}px`;
     elementTooltip.classList.remove("hidden");
     elementTooltip.style.display = "";
+  }
+
+  function onElementMouseMove(e) {
+    const state = window.__AP_INTERNAL__.feedbackStudio.state;
+    if (!state || !state.isActive() || state.getMode() !== "element") return;
+
+    if (e.target.closest("#agent-pilot-feedback-hud") ||
+        e.target.closest("#agent-pilot-feedback-popover") ||
+        e.target.closest("#agent-pilot-feedback-annotator") ||
+        e.target.closest("#agent-pilot-feedback-list-modal") ||
+        e.target.closest("#agent-pilot-feedback-pinned-layer")) {
+      lastElHoverTarget = null;
+      pendingElHoverTarget = null;
+      hideHighlighter();
+      return;
+    }
+
+    const target = e.target;
+    if (target === document.body || target === document.documentElement) {
+      lastElHoverTarget = null;
+      pendingElHoverTarget = null;
+      hideHighlighter();
+      return;
+    }
+
+    pendingElHoverTarget = target;
+    if (elHoverRaf) return;
+    const flush = () => {
+      elHoverRaf = 0;
+      if (!pendingElHoverTarget) return;
+      renderElementHover(pendingElHoverTarget);
+    };
+    if (typeof requestAnimationFrame === "function") {
+      elHoverRaf = requestAnimationFrame(flush);
+    } else {
+      flush();
+    }
   }
 
   async function onElementClick(e) {
@@ -234,7 +261,7 @@
       }
     } catch (err) {
       if (pinned?.hideDraftBox) pinned.hideDraftBox();
-      showToast("❌ Lỗi chụp ảnh: " + escapeHtml(err.message));
+      showToast("❌ Lỗi chụp ảnh: " + (err?.message || String(err)));
     }
   }
 
@@ -345,7 +372,7 @@
       }
     } catch (err) {
       if (pinned?.hideDraftBox) pinned.hideDraftBox();
-      showToast("❌ Lỗi chụp vùng chọn: " + escapeHtml(err.message));
+      showToast("❌ Lỗi chụp vùng chọn: " + (err?.message || String(err)));
     }
   }
 
@@ -363,7 +390,7 @@
         modals.openAnnotatorModal("screen", "Toàn màn hình (Viewport)", shot);
       }
     } catch (err) {
-      showToast("❌ Lỗi chụp màn hình: " + escapeHtml(err.message));
+      showToast("❌ Lỗi chụp màn hình: " + (err?.message || String(err)));
     }
   }
 
@@ -377,7 +404,7 @@
         modals.openAnnotatorModal("fullpage", "Toàn bộ trang web (Full Page)", shot);
       }
     } catch (err) {
-      showToast("❌ Lỗi chụp toàn trang: " + escapeHtml(err.message));
+      showToast("❌ Lỗi chụp toàn trang: " + (err?.message || String(err)));
     }
   }
 

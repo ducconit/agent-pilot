@@ -38,6 +38,7 @@
   let isInspectorActive = false;
   let isElementSnapActive = false;
   let lockedElement = null;
+  let activeCropCleanup = null;
   let cropState = { active: false, startX: 0, startY: 0, currentRect: null };
 
   // =========================================================================
@@ -896,6 +897,61 @@
     return lines.join("\n");
   }
 
+  let inspectorMoveRaf = 0;
+  let pendingInspectorEvent = null;
+  let lastInspectorTarget = null;
+
+  function renderInspectorHover(target) {
+    const rect = target.getBoundingClientRect();
+
+    inspectorBox.style.display = "block";
+    inspectorBox.style.left = `${rect.left}px`;
+    inspectorBox.style.top = `${rect.top}px`;
+    inspectorBox.style.width = `${rect.width}px`;
+    inspectorBox.style.height = `${rect.height}px`;
+
+    if (target !== lastInspectorTarget) {
+      lastInspectorTarget = target;
+      const selector = getElementSelector(target);
+      const matchCount = selectorUtils?.getSelectorMatchCount ? selectorUtils.getSelectorMatchCount(selector) : 1;
+      const testInfo = selectorUtils?.getTestIdInfo ? selectorUtils.getTestIdInfo(target) : null;
+      const classes = target.className && typeof target.className === "string"
+        ? target.className.trim().split(/\s+/).filter(c => !c.startsWith("agent-pilot")).slice(0, 2).map(c => `.${c}`).join("")
+        : "";
+
+      const safeTag = escapeHtml(target.tagName.toLowerCase());
+      const safeClasses = escapeHtml(classes);
+      const safeSelector = escapeHtml(selector);
+      const matchBadge = matchCount === 1
+        ? `<span style="color:#10b981;font-weight:700;margin-left:6px;">✓ 1 match</span>`
+        : `<span style="color:#f59e0b;font-weight:700;margin-left:6px;">⚠ ${matchCount} matches</span>`;
+      const testIdLine = testInfo
+        ? `<div style="font-size: 10px; color: #38bdf8; margin-top: 2px;">🧪 ${escapeHtml(testInfo.attr)}="${escapeHtml(testInfo.value)}"</div>`
+        : "";
+
+      setHtml(inspectorTooltip, `
+        <div class="agent-pilot-tooltip-header">
+          <span class="agent-pilot-tag">&lt;${safeTag}&gt;</span>
+          <span class="agent-pilot-class">${safeClasses}</span>
+          <span class="agent-pilot-dimensions">${Math.round(rect.width)} × ${Math.round(rect.height)} ${matchBadge}</span>
+        </div>
+        <div class="agent-pilot-selector">${safeSelector}</div>
+        ${testIdLine}
+        <div style="font-size: 10px; color: #64748b; margin-top: 2px;">Tọa độ: (${Math.round(rect.left)}, ${Math.round(rect.top)})</div>
+      `);
+      inspectorTooltip.dataset.hasTestId = testInfo ? "1" : "0";
+    }
+
+    // Position tooltip above or below element
+    let tooltipTop = rect.top - (inspectorTooltip.dataset.hasTestId === "1" ? 70 : 54);
+    if (tooltipTop < 10) tooltipTop = rect.bottom + 10;
+    let tooltipLeft = Math.max(10, Math.min(rect.left, window.innerWidth - 390));
+
+    inspectorTooltip.style.top = `${tooltipTop}px`;
+    inspectorTooltip.style.left = `${tooltipLeft}px`;
+    inspectorTooltip.style.display = "block";
+  }
+
   function handleInspectorMouseMove(e) {
     if (!isInspectorActive) return;
 
@@ -907,51 +963,18 @@
       return;
     }
 
-    const target = e.target;
-    const rect = target.getBoundingClientRect();
-
-    inspectorBox.style.display = "block";
-    inspectorBox.style.left = `${rect.left}px`;
-    inspectorBox.style.top = `${rect.top}px`;
-    inspectorBox.style.width = `${rect.width}px`;
-    inspectorBox.style.height = `${rect.height}px`;
-
-    const selector = getElementSelector(target);
-    const matchCount = selectorUtils?.getSelectorMatchCount ? selectorUtils.getSelectorMatchCount(selector) : 1;
-    const testInfo = selectorUtils?.getTestIdInfo ? selectorUtils.getTestIdInfo(target) : null;
-    const classes = target.className && typeof target.className === "string"
-      ? target.className.trim().split(/\s+/).filter(c => !c.startsWith("agent-pilot")).slice(0, 2).map(c => `.${c}`).join("")
-      : "";
-
-    const safeTag = escapeHtml(target.tagName.toLowerCase());
-    const safeClasses = escapeHtml(classes);
-    const safeSelector = escapeHtml(selector);
-    const matchBadge = matchCount === 1
-      ? `<span style="color:#10b981;font-weight:700;margin-left:6px;">✓ 1 match</span>`
-      : `<span style="color:#f59e0b;font-weight:700;margin-left:6px;">⚠ ${matchCount} matches</span>`;
-    const testIdLine = testInfo
-      ? `<div style="font-size: 10px; color: #38bdf8; margin-top: 2px;">🧪 ${escapeHtml(testInfo.attr)}="${escapeHtml(testInfo.value)}"</div>`
-      : "";
-
-    setHtml(inspectorTooltip, `
-      <div class="agent-pilot-tooltip-header">
-        <span class="agent-pilot-tag">&lt;${safeTag}&gt;</span>
-        <span class="agent-pilot-class">${safeClasses}</span>
-        <span class="agent-pilot-dimensions">${Math.round(rect.width)} × ${Math.round(rect.height)} ${matchBadge}</span>
-      </div>
-      <div class="agent-pilot-selector">${safeSelector}</div>
-      ${testIdLine}
-      <div style="font-size: 10px; color: #64748b; margin-top: 2px;">Tọa độ: (${Math.round(rect.left)}, ${Math.round(rect.top)})</div>
-    `);
-
-    // Position tooltip above or below element
-    let tooltipTop = rect.top - (testInfo ? 70 : 54);
-    if (tooltipTop < 10) tooltipTop = rect.bottom + 10;
-    let tooltipLeft = Math.max(10, Math.min(rect.left, window.innerWidth - 390));
-
-    inspectorTooltip.style.top = `${tooltipTop}px`;
-    inspectorTooltip.style.left = `${tooltipLeft}px`;
-    inspectorTooltip.style.display = "block";
+    pendingInspectorEvent = e.target;
+    if (inspectorMoveRaf) return;
+    const flush = () => {
+      inspectorMoveRaf = 0;
+      if (!isInspectorActive || !pendingInspectorEvent) return;
+      renderInspectorHover(pendingInspectorEvent);
+    };
+    if (typeof requestAnimationFrame === "function") {
+      inspectorMoveRaf = requestAnimationFrame(flush);
+    } else {
+      flush();
+    }
   }
 
   let highlightTimer = null;
@@ -991,7 +1014,7 @@
       details
     }).catch(() => {});
 
-    showToast(`🎯 Đã chọn &lt;${escapeHtml(details.tagName)}&gt; - Đã tắt chế độ soi.`);
+    showToast(`🎯 Đã chọn <${details.tagName}> - Đã tắt chế độ soi.`);
   }
 
   function handleInspectorKeyDown(e) {
@@ -1027,6 +1050,12 @@
       document.addEventListener("keydown", handleInspectorKeyDown, true);
       if (showToastNotice) showToast("🎯 Chế độ soi phần tử: Đã BẬT. Di chuột để soi, click để chọn.");
     } else {
+      if (inspectorMoveRaf && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(inspectorMoveRaf);
+        inspectorMoveRaf = 0;
+      }
+      pendingInspectorEvent = null;
+      lastInspectorTarget = null;
       document.removeEventListener("mousemove", handleInspectorMouseMove, true);
       document.removeEventListener("click", handleInspectorClick, true);
       document.removeEventListener("keydown", handleInspectorKeyDown, true);
@@ -1034,7 +1063,6 @@
       if (!highlightTimer) {
         inspectorBox.style.display = "none";
       }
-      window.__AP_INTERNAL__.snapshotElements = [null];
       if (showToastNotice) showToast("🎯 Chế độ soi phần tử: Đã TẮT.");
     }
   }
@@ -1042,6 +1070,41 @@
   // =========================================================================
   // Interactive Element Snap (Chụp Phần tử Trực tiếp trên DOM)
   // =========================================================================
+
+  let snapMoveRaf = 0;
+  let pendingSnapTarget = null;
+  let lastSnapTarget = null;
+
+  function renderElementSnapHover(target) {
+    const rect = target.getBoundingClientRect();
+    inspectorBox.style.top = `${rect.top}px`;
+    inspectorBox.style.left = `${rect.left}px`;
+    inspectorBox.style.width = `${rect.width}px`;
+    inspectorBox.style.height = `${rect.height}px`;
+    inspectorBox.style.borderColor = "#a855f7";
+    inspectorBox.style.boxShadow = "0 0 16px rgba(168, 85, 247, 0.7)";
+    inspectorBox.style.display = "block";
+
+    if (target !== lastSnapTarget) {
+      lastSnapTarget = target;
+      const safeTag = escapeHtml(target.tagName.toLowerCase());
+      setHtml(inspectorTooltip, `
+        <div class="agent-pilot-tooltip-header" style="color: #a855f7;">
+          <span class="agent-pilot-tag" style="background: rgba(168, 85, 247, 0.2); color: #d8b4fe;">📸 &lt;${safeTag}&gt;</span>
+          <span class="agent-pilot-dimensions">${Math.round(rect.width)} × ${Math.round(rect.height)}</span>
+        </div>
+        <div style="font-size: 11px; color: #cbd5e1; margin-top: 3px;">🎯 Click để chụp phần tử này • Esc để hủy</div>
+      `);
+    }
+
+    let tooltipTop = rect.top - 52;
+    if (tooltipTop < 10) tooltipTop = rect.bottom + 10;
+    let tooltipLeft = Math.max(10, Math.min(rect.left, window.innerWidth - 320));
+
+    inspectorTooltip.style.top = `${tooltipTop}px`;
+    inspectorTooltip.style.left = `${tooltipLeft}px`;
+    inspectorTooltip.style.display = "block";
+  }
 
   function handleElementSnapMouseMove(e) {
     if (!isElementSnapActive) return;
@@ -1058,31 +1121,18 @@
     const target = e.target;
     if (!target || target === document.documentElement || target === document.body) return;
 
-    const rect = target.getBoundingClientRect();
-    inspectorBox.style.top = `${rect.top}px`;
-    inspectorBox.style.left = `${rect.left}px`;
-    inspectorBox.style.width = `${rect.width}px`;
-    inspectorBox.style.height = `${rect.height}px`;
-    inspectorBox.style.borderColor = "#a855f7";
-    inspectorBox.style.boxShadow = "0 0 16px rgba(168, 85, 247, 0.7)";
-    inspectorBox.style.display = "block";
-
-    const safeTag = escapeHtml(target.tagName.toLowerCase());
-    setHtml(inspectorTooltip, `
-      <div class="agent-pilot-tooltip-header" style="color: #a855f7;">
-        <span class="agent-pilot-tag" style="background: rgba(168, 85, 247, 0.2); color: #d8b4fe;">📸 &lt;${safeTag}&gt;</span>
-        <span class="agent-pilot-dimensions">${Math.round(rect.width)} × ${Math.round(rect.height)}</span>
-      </div>
-      <div style="font-size: 11px; color: #cbd5e1; margin-top: 3px;">🎯 Click để chụp phần tử này • Esc để hủy</div>
-    `);
-
-    let tooltipTop = rect.top - 52;
-    if (tooltipTop < 10) tooltipTop = rect.bottom + 10;
-    let tooltipLeft = Math.max(10, Math.min(rect.left, window.innerWidth - 320));
-
-    inspectorTooltip.style.top = `${tooltipTop}px`;
-    inspectorTooltip.style.left = `${tooltipLeft}px`;
-    inspectorTooltip.style.display = "block";
+    pendingSnapTarget = target;
+    if (snapMoveRaf) return;
+    const flush = () => {
+      snapMoveRaf = 0;
+      if (!isElementSnapActive || !pendingSnapTarget) return;
+      renderElementSnapHover(pendingSnapTarget);
+    };
+    if (typeof requestAnimationFrame === "function") {
+      snapMoveRaf = requestAnimationFrame(flush);
+    } else {
+      flush();
+    }
   }
 
   function handleElementSnapClick(e) {
@@ -1137,7 +1187,7 @@
       tagName
     }).catch(() => {});
 
-    showToast(`📸 Đã chọn phần tử &lt;${escapeHtml(tagName)}&gt; - Đang chụp ảnh...`);
+    showToast(`📸 Đã chọn phần tử <${tagName}> - Đang chụp ảnh...`);
   }
 
   function handleElementSnapKeyDown(e) {
@@ -1173,6 +1223,12 @@
   function stopElementSnap(showToastNotice = false) {
     if (!isElementSnapActive) return;
     isElementSnapActive = false;
+    if (snapMoveRaf && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(snapMoveRaf);
+      snapMoveRaf = 0;
+    }
+    pendingSnapTarget = null;
+    lastSnapTarget = null;
     document.removeEventListener("mousemove", handleElementSnapMouseMove, true);
     document.removeEventListener("click", handleElementSnapClick, true);
     document.removeEventListener("keydown", handleElementSnapKeyDown, true);
@@ -1180,7 +1236,6 @@
     if (!highlightTimer) {
       inspectorBox.style.display = "none";
     }
-    window.__AP_INTERNAL__.snapshotElements = [null];
     if (showToastNotice) showToast("Đã hủy chụp phần tử.");
   }
 
@@ -1261,6 +1316,9 @@
   }
 
   function startRegionCrop() {
+    if (typeof activeCropCleanup === "function") {
+      activeCropCleanup();
+    }
     if (!ensureCropOverlayMounted()) return;
     if (isElementSnapActive) stopElementSnap(false);
     if (isInspectorActive) toggleInspector(false, false);
@@ -1426,6 +1484,9 @@
     window.addEventListener("keydown", onKeyDown);
 
     function cleanup() {
+      if (activeCropCleanup === cleanup) {
+        activeCropCleanup = null;
+      }
       cropOverlay.removeEventListener("mousedown", onMouseDown);
       window.removeEventListener("mousemove", onMouseMove);
       window.removeEventListener("mouseup", onMouseUp);
@@ -1436,6 +1497,7 @@
         annotator = null;
       }
     }
+    activeCropCleanup = cleanup;
 
     cropCancelBtn.onclick = (e) => {
       e?.stopPropagation();

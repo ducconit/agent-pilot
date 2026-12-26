@@ -41,10 +41,6 @@ func normalizeJSONNumbersForDisplay(v interface{}) interface{} {
 	}
 }
 
-func formatDisplayValue(v interface{}) interface{} {
-	return normalizeJSONNumbersForDisplay(v)
-}
-
 func mergeExtraParams(params map[string]interface{}, extra ...map[string]interface{}) {
 	for _, m := range extra {
 		for k, v := range m {
@@ -593,6 +589,14 @@ func ExecEvaluate(expression string, tabID interface{}, extra ...map[string]inte
 	if err != nil {
 		return err
 	}
+	if isCLIJSONOutput() {
+		jsonB, mErr := json.MarshalIndent(res, "", "  ")
+		if mErr != nil {
+			return mErr
+		}
+		fmt.Println(string(jsonB))
+		return nil
+	}
 	if res == nil {
 		fmt.Println("undefined")
 		return nil
@@ -846,11 +850,6 @@ func ExecWaitForFull(wa WaitArgs) error {
 	}
 	fmt.Println("✅ Wait successful")
 	return nil
-}
-
-func validateUploadFilePath(p string) error {
-	_, err := bridge.ValidateUploadFilePath(p)
-	return err
 }
 
 func ExecUploadFile(selector string, files []string, tabID interface{}, extra ...map[string]interface{}) error {

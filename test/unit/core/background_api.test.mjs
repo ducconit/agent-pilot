@@ -2572,11 +2572,15 @@ Object.assign(mockWsClient, transportMethods);
 mockWsClient.setBroadcastFn((ev) => broadcastEvents.push(ev));
 
 let createdMockWs = null;
+const sentWsFrames = [];
 class MockWebSocket {
   constructor(url) {
     this.url = url;
     this.readyState = 0;
     createdMockWs = this;
+  }
+  send(payload) {
+    sentWsFrames.push(JSON.parse(payload));
   }
   close() {
     this.readyState = 3;
@@ -2610,10 +2614,11 @@ if (createdMockWs && createdMockWs.onclose) {
   );
 }
 
+const handshakeFirst = sentWsFrames.length > 0 && sentWsFrames[0].type === "HANDSHAKE";
 record(
   "48. Agent bridge transport broadcasts AGENT_BRIDGE_STATUS_CHANGED on ws.onopen (connected: true) and ws.onclose (connected: false)",
-  connectCreatedWs && openBroadcastReceived && closeBroadcastReceived,
-  `createdWs=${connectCreatedWs}, openBroadcast=${openBroadcastReceived}, closeBroadcast=${closeBroadcastReceived}, events=${broadcastEvents.length}`
+  connectCreatedWs && handshakeFirst && openBroadcastReceived && closeBroadcastReceived,
+  `createdWs=${connectCreatedWs}, handshakeFirst=${handshakeFirst}, openBroadcast=${openBroadcastReceived}, closeBroadcast=${closeBroadcastReceived}, events=${broadcastEvents.length}`
 );
 
 // Cleanup mock client to prevent any reconnect timers from holding Node event loop
@@ -3187,6 +3192,45 @@ record(
       idleRes?.success === true &&
       idleRes?.state === "network-idle",
     `netCount=${netFiltered?.matchingCount}, req0=${JSON.stringify(req0)}, dtSummary=${JSON.stringify(dtErrors?.summary)}, idle=${JSON.stringify(idleRes)}`
+  );
+}
+
+// 56. Shared snapshot-helpers builders (buildSettleMessage & buildSnapshotMessage)
+{
+  const { buildSettleMessage, buildSnapshotMessage } = await import("../../../extensions/background/snapshot-helpers.js");
+  const settleNone = buildSettleMessage({});
+  const settleNumeric = buildSettleMessage({ settle: 250 }, { fallbackTimeout: 5000 });
+  const settleExplicit = buildSettleMessage({ settle: true, quietMs: 120, settleTimeoutMs: 3000 });
+  const snapDefault = buildSnapshotMessage({});
+  const snapDiff = buildSnapshotMessage(
+    { snapshotDiff: true, snapshotFormat: "json", diffThreshold: 0.4, baselineScope: "tab", agentId: "qa" },
+    { formatKey: "snapshotFormat", fallbackAgentId: "fallback" }
+  );
+  const snapMax = buildSnapshotMessage(
+    { diff: true, snapshotMaxElements: 35 },
+    { formatKey: "snapshotFormat", fallbackAgentId: "fallback-agent" }
+  );
+  recorder.record(
+    "snapshot-helpers buildSettleMessage & buildSnapshotMessage normalize options cleanly",
+    settleNone === null &&
+      settleNumeric?.action === "wait_for_settle" &&
+      settleNumeric?.quietMs === 250 &&
+      settleNumeric?.timeoutMs === 5000 &&
+      settleExplicit?.quietMs === 120 &&
+      settleExplicit?.timeoutMs === 3000 &&
+      snapDefault?.action === "get_snapshot" &&
+      snapDefault?.format === "text" &&
+      snapDefault?.diff === false &&
+      snapDefault?.maxElements === 80 &&
+      snapDiff?.diff === true &&
+      snapDiff?.format === "json" &&
+      snapDiff?.maxElements === undefined &&
+      snapDiff?.diffThreshold === 0.4 &&
+      snapDiff?.agentId === "qa" &&
+      snapDiff?.baselineScope === "tab" &&
+      snapMax?.maxElements === 35 &&
+      snapMax?.agentId === "fallback-agent",
+    `settleNumeric=${JSON.stringify(settleNumeric)}, snapDefault=${JSON.stringify(snapDefault)}, snapDiff=${JSON.stringify(snapDiff)}, snapMax=${JSON.stringify(snapMax)}`
   );
 }
 

@@ -84,4 +84,19 @@ func TestMCPToolsRegistry(t *testing.T) {
 			t.Errorf("exported schema for %s is invalid JSON: %v", name, err)
 		}
 	}
+
+	// Verify 1:1 dispatch coverage: every tool in mcpTools must have a handler.
+	specialCases := map[string]bool{
+		"browser_recorder_measure": true, "browser_run_actions": true,
+		"browser_open_tab": true, "browser_close_tab": true, "browser_navigate": true,
+		"browser_select_instance": true, "browser_end_session": true,
+		"browser_upload_file": true, "browser_snapshot": true, "browser_screenshot": true,
+		"browser_get_pending_feedback": true, "browser_wait_for_feedback": true,
+		"browser_take_heapsnapshot": true,
+	}
+	for _, tool := range mcpTools {
+		if _, inMap := mcpToolBridgeMap[tool.Name]; !inMap && !specialCases[tool.Name] {
+			t.Errorf("tool %q is registered in mcpTools but has no dispatch mapping", tool.Name)
+		}
+	}
 }

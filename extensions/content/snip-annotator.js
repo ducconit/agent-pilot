@@ -65,7 +65,7 @@
     }
 
     getCanvasPoint(e) {
-      const rect = this.canvas.getBoundingClientRect();
+      const rect = this._cachedRect || this.canvas.getBoundingClientRect();
       return {
         x: Math.round(e.clientX - rect.left),
         y: Math.round(e.clientY - rect.top)
@@ -73,6 +73,20 @@
     }
 
     bindCanvasEvents() {
+      let redrawRaf = 0;
+      const scheduleRedraw = () => {
+        if (redrawRaf) return;
+        const run = () => {
+          redrawRaf = 0;
+          this.redraw();
+        };
+        if (typeof requestAnimationFrame === "function") {
+          redrawRaf = requestAnimationFrame(run);
+        } else {
+          run();
+        }
+      };
+
       const onMouseDown = (e) => {
         if (e.button !== 0) return;
         if (this.activeTool === "select") return;
@@ -83,6 +97,7 @@
           if (this.activeTool === "text") return;
         }
 
+        this._cachedRect = this.canvas.getBoundingClientRect();
         const pt = this.getCanvasPoint(e);
         this.startX = pt.x;
         this.startY = pt.y;
@@ -130,10 +145,15 @@
           this.currentAction.w = Math.abs(pt.x - this.startX);
           this.currentAction.h = Math.abs(pt.y - this.startY);
         }
-        this.redraw();
+        scheduleRedraw();
       };
 
       const onMouseUp = (e) => {
+        if (redrawRaf && typeof cancelAnimationFrame === "function") {
+          cancelAnimationFrame(redrawRaf);
+          redrawRaf = 0;
+        }
+        this._cachedRect = null;
         if (!this.isDrawing) return;
         this.isDrawing = false;
         if (this.currentAction) {

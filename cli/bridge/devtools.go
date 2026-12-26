@@ -24,12 +24,24 @@ var devtoolsHost = devtools.NewHost(func(method string, params map[string]interf
 	return SendCommandToExtension(method, params, 120000)
 })
 
+// isDevtoolsBridgeMethod is the single predicate shared by devtools routing
+// and timeout derivation so newly added DevTools operations cannot drift.
+func isDevtoolsBridgeMethod(method string) bool {
+	return strings.HasPrefix(method, "contexts.") ||
+		strings.HasPrefix(method, "screencast.") ||
+		strings.HasPrefix(method, "developerTools.") ||
+		strings.HasPrefix(method, "webmcp.") ||
+		strings.HasPrefix(method, "pwa.") ||
+		method == "memory.analyzeSnapshot" ||
+		method == "performance.trace" ||
+		method == "performance.analyzeInsight" ||
+		method == "accessibility.snapshot" ||
+		method == "devtools.runtime"
+}
+
 func useDevtoolsHost(method string, params map[string]interface{}) bool {
 	if method == "extensions.manage" {
 		return false
-	}
-	if method == "memory.analyzeSnapshot" {
-		return true
 	}
 	if method == "memory.heapSnapshot" {
 		if filePath, _ := params["filePath"].(string); filePath != "" {
@@ -43,7 +55,7 @@ func useDevtoolsHost(method string, params map[string]interface{}) bool {
 			return true
 		}
 	}
-	if strings.HasPrefix(method, "lighthouse.") || strings.HasPrefix(method, "contexts.") || strings.HasPrefix(method, "screencast.") || strings.HasPrefix(method, "developerTools.") || strings.HasPrefix(method, "webmcp.") || strings.HasPrefix(method, "pwa.") || method == "performance.trace" || method == "performance.analyzeInsight" || method == "accessibility.snapshot" || method == "devtools.runtime" {
+	if strings.HasPrefix(method, "lighthouse.") || isDevtoolsBridgeMethod(method) {
 		return true
 	}
 	if context, _ := params["isolatedContext"].(string); context != "" {
@@ -79,8 +91,14 @@ func dispatchLocalCommandWithContext(ctx context.Context, method string, params 
 		}
 	}
 	result, err := devtoolsHost.CallWithContext(ctx, method, cloned, time.Duration(DeriveCommandTimeout(method, cloned, 0))*time.Millisecond)
+	enabled := atomic.LoadInt32(&secretFilterOn) == 1
+	if err != nil && enabled {
+		if maskedErr, changed, _ := MaskString(err.Error()); changed {
+			err = fmt.Errorf("%s", maskedErr)
+		}
+	}
 	// File artifacts contain their original bytes; redact only the inline result.
-	return SanitizeData(result, atomic.LoadInt32(&secretFilterOn) == 1), err
+	return SanitizeData(result, enabled), err
 }
 
 func CloseDevtoolsHost() { devtoolsHost.Close() }

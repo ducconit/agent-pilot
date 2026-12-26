@@ -83,6 +83,9 @@ export async function waitForNetworkIdle(tabId, { idleMs = 500, timeoutMs = 1000
   let lastPending = 0;
 
   while (Date.now() - start <= clampedTimeout) {
+    if (!attachedTabs.has(tabId)) {
+      return { success: false, state: "detached", pendingRequests: lastPending, error: "Debugger detached while waiting for network idle" };
+    }
     const buffer = getBuffer(tabId);
     const currentNavId = buffer.navigationId || 1;
     const now = Date.now();

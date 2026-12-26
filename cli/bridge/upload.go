@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"mime"
 	"net/http"
 	"os"
@@ -21,9 +22,95 @@ const MaxSyntheticUploadBytes = 20 * 1024 * 1024
 var forbiddenUploadSubstrings = []string{
 	"/.ssh/", "/.aws/", "/.gnupg/", "/.kube/", "/.config/",
 	"/.local/", "/.agk/", "/.git/", "/.docker/",
-	"/etc/shadow", "/etc/passwd", "/etc/gshadow", "/proc/", "/sys/",
+	"/etc/shadow", "/etc/passwd", "/etc/gshadow", "/proc/", "/sys/", "/dev/",
 	".git-credentials", ".netrc", ".npmrc", ".pypirc",
 	"_history", "id_rsa", "id_ed25519", "id_ecdsa", "authorized_keys",
+}
+
+// resolveDeepestExistingPath resolves symlinks on the deepest existing ancestor
+// of target (including dangling symlinks via Lstat/Readlink) and rejoins any
+// trailing non-existent segments. This prevents symlink escapes such as
+// tmpDir/dangling_link -> /etc/passwd or tmpDir/link_to_etc/newdir/out.json.
+func resolveDeepestExistingPath(target string) (string, bool) {
+	cur := filepath.Clean(target)
+	var tail []string
+	for {
+		if resolved, err := filepath.EvalSymlinks(cur); err == nil && resolved != "" {
+			for i := len(tail) - 1; i >= 0; i-- {
+				resolved = filepath.Join(resolved, tail[i])
+			}
+			return resolved, true
+		}
+		if fi, lerr := os.Lstat(cur); lerr == nil && fi.Mode()&os.ModeSymlink != 0 {
+			if linkTarget, rerr := os.Readlink(cur); rerr == nil && linkTarget != "" {
+				if !filepath.IsAbs(linkTarget) {
+					linkTarget = filepath.Join(filepath.Dir(cur), linkTarget)
+				}
+				linkTarget = filepath.Clean(linkTarget)
+				for i := len(tail) - 1; i >= 0; i-- {
+					linkTarget = filepath.Join(linkTarget, tail[i])
+				}
+				return linkTarget, true
+			}
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return "", false
+		}
+		tail = append(tail, filepath.Base(cur))
+		cur = parent
+	}
+}
+
+// WriteValidatedOutputFile creates parent directories, refuses overwriting
+// existing symbolic links or directories, and writes data with perm.
+func WriteValidatedOutputFile(absPath string, data []byte, perm os.FileMode) error {
+	if dir := filepath.Dir(absPath); dir != "" && dir != "." {
+		if mkErr := os.MkdirAll(dir, 0755); mkErr != nil {
+			return fmt.Errorf("failed to create directory %s: %w", dir, mkErr)
+		}
+	}
+	if info, statErr := os.Lstat(absPath); statErr == nil {
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("refusing to overwrite symbolic link %q", absPath)
+		}
+		if info.IsDir() {
+			return fmt.Errorf("refusing to overwrite directory %q", absPath)
+		}
+	} else if !os.IsNotExist(statErr) {
+		return fmt.Errorf("failed to stat output target %s: %w", absPath, statErr)
+	}
+	if writeErr := os.WriteFile(absPath, data, perm); writeErr != nil {
+		return fmt.Errorf("failed to write output to %s: %w", absPath, writeErr)
+	}
+	return nil
+}
+
+func readRegularFileLimited(targetPath string, maxBytes int64) ([]byte, os.FileInfo, error) {
+	f, err := os.Open(targetPath)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer f.Close()
+
+	info, err := f.Stat()
+	if err != nil {
+		return nil, nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, info, fmt.Errorf("expected a regular file")
+	}
+	if info.Size() > maxBytes {
+		return nil, info, fmt.Errorf("file size (%d bytes) exceeds maximum limit (%d bytes)", info.Size(), maxBytes)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	if err != nil {
+		return nil, info, err
+	}
+	if int64(len(data)) > maxBytes {
+		return nil, info, fmt.Errorf("file content exceeds maximum limit (%d bytes)", maxBytes)
+	}
+	return data, info, nil
 }
 
 var forbiddenEvalOutputExts = map[string]struct{}{
@@ -127,6 +214,7 @@ func EnrichUploadArgs(args map[string]interface{}) error {
 
 	resolvedFiles := make([]string, 0, len(rawFiles))
 	payloads := make([]map[string]interface{}, 0, len(rawFiles))
+	var cumulativeBytes int64
 
 	for _, f := range rawFiles {
 		targetPath, err := ValidateUploadFilePath(f)
@@ -139,28 +227,33 @@ func EnrichUploadArgs(args map[string]interface{}) error {
 			if via == "synthetic" {
 				return fmt.Errorf("failed to stat upload file %q: %w", f, statErr)
 			}
-			resolvedFiles = append(resolvedFiles, f)
+			resolvedFiles = append(resolvedFiles, targetPath)
 			continue
 		}
 		if info.IsDir() {
 			return fmt.Errorf("refusing to upload directory %q: expected a regular file", f)
 		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("refusing to upload non-regular file %q: expected a regular file", f)
+		}
 
 		resolvedFiles = append(resolvedFiles, targetPath)
-		if info.Size() > MaxSyntheticUploadBytes {
+		remaining := MaxSyntheticUploadBytes - cumulativeBytes
+		if info.Size() > MaxSyntheticUploadBytes || info.Size() > remaining {
 			if via == "synthetic" {
 				return fmt.Errorf("upload file %q (%d bytes) exceeds maximum synthetic upload size (%d bytes)", f, info.Size(), MaxSyntheticUploadBytes)
 			}
 			continue
 		}
 
-		data, readErr := os.ReadFile(targetPath)
+		data, _, readErr := readRegularFileLimited(targetPath, remaining)
 		if readErr != nil {
 			if via == "synthetic" {
 				return fmt.Errorf("failed to read upload file %q: %w", f, readErr)
 			}
 			continue
 		}
+		cumulativeBytes += int64(len(data))
 
 		payloads = append(payloads, map[string]interface{}{
 			"name":     filepath.Base(targetPath),
@@ -228,17 +321,29 @@ func isWithinAllowedEvalOutputRoot(targetAbs string) (bool, error) {
 		}
 	}
 
+	var dotErr error
 	for _, root := range roots {
 		rel, err := filepath.Rel(root, targetAbs)
 		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || strings.HasPrefix(rel, "../") {
 			continue
 		}
+		hasDot := false
 		for _, seg := range strings.Split(filepath.ToSlash(rel), "/") {
 			if strings.HasPrefix(seg, ".") && seg != "." {
-				return false, fmt.Errorf("writing to hidden dotfile or dot-directory %q is not permitted", targetAbs)
+				hasDot = true
+				break
 			}
 		}
+		if hasDot {
+			if dotErr == nil {
+				dotErr = fmt.Errorf("writing to hidden dotfile or dot-directory %q is not permitted", targetAbs)
+			}
+			continue
+		}
 		return true, nil
+	}
+	if dotErr != nil {
+		return false, dotErr
 	}
 	return false, nil
 }
@@ -265,24 +370,31 @@ func ValidateEvalOutputPath(outputPath string) (string, error) {
 	if absErr == nil {
 		checkTargets = append(checkTargets, absPath)
 	}
-	if evalPath, err := filepath.EvalSymlinks(cleanPath); err == nil {
+	if evalPath, ok := resolveDeepestExistingPath(cleanPath); ok {
 		checkTargets = append(checkTargets, evalPath)
-	} else if evalParent, pErr := filepath.EvalSymlinks(filepath.Dir(cleanPath)); pErr == nil {
-		checkTargets = append(checkTargets, filepath.Join(evalParent, filepath.Base(cleanPath)))
+	}
+	if absErr == nil {
+		if evalAbs, ok := resolveDeepestExistingPath(absPath); ok {
+			checkTargets = append(checkTargets, evalAbs)
+		}
 	}
 	for _, target := range checkTargets {
-		isTempPath := strings.HasPrefix(target, "/var/folders/") || strings.HasPrefix(target, "/var/tmp/")
+		lower := strings.ToLower(filepath.ToSlash(target))
+		isTempPath := strings.HasPrefix(lower, "/var/folders/") || strings.HasPrefix(lower, "/var/tmp/")
 		for _, forbidden := range forbiddenSystemPrefixes {
 			if forbidden == "/var" && isTempPath {
 				continue
 			}
-			if target == forbidden || strings.HasPrefix(target, forbidden+"/") {
+			if lower == forbidden || strings.HasPrefix(lower, forbidden+"/") {
 				return "", fmt.Errorf("writing to sensitive system path %q is not permitted", cleanPath)
 			}
 		}
-		if strings.Contains(target, ".ssh") || strings.Contains(target, "authorized_keys") ||
-			strings.Contains(target, ".bashrc") || strings.Contains(target, ".zshrc") ||
-			strings.Contains(target, ".profile") || containsForbiddenUploadSegment(filepath.ToSlash(target)) {
+		if strings.HasPrefix(lower, "c:/windows") || strings.HasPrefix(lower, "c:/program files") {
+			return "", fmt.Errorf("writing to sensitive system path %q is not permitted", cleanPath)
+		}
+		if strings.Contains(lower, ".ssh") || strings.Contains(lower, "authorized_keys") ||
+			strings.Contains(lower, ".bashrc") || strings.Contains(lower, ".zshrc") ||
+			strings.Contains(lower, ".profile") || containsForbiddenUploadSegment(lower) {
 			return "", fmt.Errorf("writing to sensitive user configuration %q is not permitted", cleanPath)
 		}
 		if filepath.IsAbs(target) {
@@ -320,10 +432,10 @@ func EnrichEvaluateArgs(args map[string]interface{}) error {
 		if info.IsDir() {
 			return fmt.Errorf("refusing to read directory %q as evaluate sourcePath: expected a regular file", sourcePath)
 		}
-		if info.Size() > MaxSyntheticUploadBytes {
-			return fmt.Errorf("evaluate sourcePath %q (%d bytes) exceeds maximum script size (%d bytes)", sourcePath, info.Size(), MaxSyntheticUploadBytes)
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("refusing to read non-regular file %q as evaluate sourcePath: expected a regular file", sourcePath)
 		}
-		data, readErr := os.ReadFile(cleanSource)
+		data, _, readErr := readRegularFileLimited(cleanSource, MaxSyntheticUploadBytes)
 		if readErr != nil {
 			return fmt.Errorf("failed to read evaluate sourcePath %q: %w", sourcePath, readErr)
 		}
@@ -393,8 +505,8 @@ func ProcessEvaluateResult(res interface{}, args map[string]interface{}) (interf
 		}
 	}
 
-	if writeErr := os.WriteFile(absOut, payload, 0600); writeErr != nil {
-		return res, fmt.Errorf("failed to write evaluation output to %s: %v", absOut, writeErr)
+	if writeErr := WriteValidatedOutputFile(absOut, payload, 0600); writeErr != nil {
+		return res, writeErr
 	}
 	return map[string]interface{}{
 		"saved":    true,

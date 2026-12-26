@@ -18,31 +18,31 @@ import (
 var screenshotSeq int64
 
 var forbiddenSystemPrefixes = []string{
-	"/etc", "/proc", "/sys", "/dev", "/boot", "/root",
-	"/bin", "/sbin", "/usr", "/lib", "/var",
+	"/etc", "/private/etc", "/proc", "/sys", "/dev", "/boot", "/root",
+	"/bin", "/sbin", "/usr", "/lib", "/var", "/system", "/library",
 }
 
-func hasValidImageMagicBytes(b []byte) bool {
+func detectImageMagicExt(b []byte) (string, bool) {
 	if len(b) < 4 {
-		return false
+		return "", false
 	}
 	// PNG: 89 50 4E 47 0D 0A 1A 0A
 	if bytes.HasPrefix(b, []byte("\x89PNG\r\n\x1a\n")) {
-		return true
+		return "png", true
 	}
 	// JPEG: FF D8 FF
 	if bytes.HasPrefix(b, []byte("\xff\xd8\xff")) {
-		return true
+		return "jpg", true
 	}
 	// WebP: RIFF....WEBP
 	if len(b) >= 12 && bytes.HasPrefix(b[0:4], []byte("RIFF")) && bytes.HasPrefix(b[8:12], []byte("WEBP")) {
-		return true
+		return "webp", true
 	}
 	// GIF: GIF87a / GIF89a
 	if bytes.HasPrefix(b, []byte("GIF87a")) || bytes.HasPrefix(b, []byte("GIF89a")) {
-		return true
+		return "gif", true
 	}
-	return false
+	return "", false
 }
 
 // DecodeImageDataURL splits a "data:image/<ext>;base64,<payload>" string,
@@ -59,18 +59,12 @@ func DecodeImageDataURL(dataURL string) ([]byte, string, error) {
 		return nil, "", fmt.Errorf("invalid screenshot dataUrl format: expected data:image/ prefix")
 	}
 
-	ext := "png"
-	if strings.Contains(header, "jpeg") || strings.Contains(header, "jpg") {
-		ext = "jpg"
-	} else if strings.Contains(header, "webp") {
-		ext = "webp"
-	}
-
 	imgBytes, err := base64.StdEncoding.DecodeString(parts[1])
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to decode base64 screenshot: %w", err)
 	}
-	if !hasValidImageMagicBytes(imgBytes) {
+	ext, ok := detectImageMagicExt(imgBytes)
+	if !ok {
 		return nil, "", fmt.Errorf("decoded screenshot payload does not contain valid image magic bytes")
 	}
 	return imgBytes, ext, nil
@@ -91,21 +85,31 @@ func ValidateScreenshotOutputPath(outputPath string) (string, error) {
 	checkTargets := []string{cleanPath}
 	if absPath, err := filepath.Abs(cleanPath); err == nil {
 		checkTargets = append(checkTargets, absPath)
+		if resolved, ok := resolveDeepestExistingPath(absPath); ok {
+			checkTargets = append(checkTargets, resolved)
+		}
+	}
+	if resolved, ok := resolveDeepestExistingPath(cleanPath); ok {
+		checkTargets = append(checkTargets, resolved)
 	}
 	for _, target := range checkTargets {
+		lower := strings.ToLower(filepath.ToSlash(target))
 		// Allow OS temp directories under /var/folders or /var/tmp when explicitly used by tests/system
-		isTempPath := strings.HasPrefix(target, "/var/folders/") || strings.HasPrefix(target, "/var/tmp/")
+		isTempPath := strings.HasPrefix(lower, "/var/folders/") || strings.HasPrefix(lower, "/var/tmp/")
 		for _, forbidden := range forbiddenSystemPrefixes {
 			if forbidden == "/var" && isTempPath {
 				continue
 			}
-			if target == forbidden || strings.HasPrefix(target, forbidden+"/") {
+			if lower == forbidden || strings.HasPrefix(lower, forbidden+"/") {
 				return "", fmt.Errorf("writing to sensitive system path %q is not permitted", cleanPath)
 			}
 		}
-		if strings.Contains(target, ".ssh") || strings.Contains(target, "authorized_keys") ||
-			strings.Contains(target, ".bashrc") || strings.Contains(target, ".zshrc") ||
-			strings.Contains(target, ".profile") {
+		if strings.HasPrefix(lower, "c:/windows") || strings.HasPrefix(lower, "c:/program files") {
+			return "", fmt.Errorf("writing to sensitive system path %q is not permitted", cleanPath)
+		}
+		if strings.Contains(lower, ".ssh") || strings.Contains(lower, "authorized_keys") ||
+			strings.Contains(lower, ".bashrc") || strings.Contains(lower, ".zshrc") ||
+			strings.Contains(lower, ".profile") || strings.Contains(lower, "/.git/") {
 			return "", fmt.Errorf("writing to sensitive user configuration %q is not permitted", cleanPath)
 		}
 	}
@@ -166,16 +170,10 @@ func SaveScreenshotDataURLWithOptions(dataURL, outputPath string, overwrite bool
 	}
 
 	if explicitPath && overwrite {
-		if info, statErr := os.Lstat(outputPath); statErr == nil {
-			if info.Mode()&os.ModeSymlink != 0 {
-				return "", 0, fmt.Errorf("refusing to overwrite symbolic link %q", outputPath)
-			}
-			if info.IsDir() {
-				return "", 0, fmt.Errorf("refusing to overwrite directory %q", outputPath)
-			}
-		} else if !os.IsNotExist(statErr) {
-			return "", 0, fmt.Errorf("failed to stat screenshot target %s: %w", outputPath, statErr)
+		if writeErr := WriteValidatedOutputFile(outputPath, imgBytes, 0600); writeErr != nil {
+			return "", 0, writeErr
 		}
+		return outputPath, len(imgBytes), nil
 	}
 
 	if writeErr := os.WriteFile(outputPath, imgBytes, 0600); writeErr != nil {

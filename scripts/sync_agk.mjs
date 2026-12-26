@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -71,15 +71,24 @@ if (fs.existsSync(extSourceDir) && fs.existsSync(targetExtDir)) {
 
 function atomicCopyExecutable(src, dest) {
   fs.mkdirSync(path.dirname(dest), { recursive: true });
-  const tmp = `${dest}.tmp.${Date.now()}`;
+  const tmp = `${dest}.tmp.${process.pid}.${Date.now()}`;
   fs.copyFileSync(src, tmp);
   if (process.platform !== "win32") {
     fs.chmodSync(tmp, 0o755);
   }
   try {
     fs.renameSync(tmp, dest);
-  } catch (_) {
-    try { fs.unlinkSync(tmp); } catch (_) {}
+  } catch (renameErr) {
+    try {
+      fs.copyFileSync(tmp, dest);
+      if (process.platform !== "win32") {
+        fs.chmodSync(dest, 0o755);
+      }
+      fs.unlinkSync(tmp);
+    } catch (fallbackErr) {
+      try { fs.unlinkSync(tmp); } catch (_) {}
+      throw new Error(`Failed to replace ${dest}: ${renameErr.message}; fallback failed: ${fallbackErr.message}`);
+    }
   }
 }
 
@@ -127,23 +136,26 @@ if (fs.existsSync(binarySource)) {
     }
 
     try {
-      execSync(`"${binarySource}" service restart`, { stdio: "ignore" });
+      execFileSync(binarySource, ["service", "restart"], { stdio: "ignore" });
       console.log(`✓ Restarted active Agent Pilot background service with upgraded binary`);
     } catch (_) {}
 
     // Export & synchronize MCP tool schemas
+    const repoMcpDir = path.join(ROOT_DIR, "mcp", "agent-pilot");
     const mcpTargets = [
-      path.join(ROOT_DIR, "mcp", "agent-pilot"),
-      path.join(agkDir, "mcp", "agent-pilot"),
-      path.join(homeDir, ".gemini", "antigravity", "mcp", "agent-pilot"),
-      path.join(homeDir, ".gemini", "antigravity", "mcp", "agk_agent-pilot"),
+      { dir: repoMcpDir, mode: "classic" },
+      { dir: path.join(agkDir, "mcp", "agent-pilot"), mode: "code" },
+      { dir: path.join(homeDir, ".gemini", "antigravity", "mcp", "agent-pilot"), mode: "code" },
+      { dir: path.join(homeDir, ".gemini", "antigravity", "mcp", "agk_agent-pilot"), mode: "code" },
     ];
-    for (const mcpDir of mcpTargets) {
-      if (mcpDir === path.join(ROOT_DIR, "mcp", "agent-pilot") || fs.existsSync(path.dirname(mcpDir))) {
+    for (const { dir: mcpDir, mode } of mcpTargets) {
+      if (mcpDir === repoMcpDir || fs.existsSync(path.dirname(mcpDir))) {
         try {
-          execSync(`"${binarySource}" export-mcp "${mcpDir}"`, { stdio: "ignore" });
-          console.log(`✓ Synchronized MCP schemas -> ${mcpDir}`);
-        } catch (_) {}
+          execFileSync(binarySource, ["export-mcp", "--mode", mode, mcpDir], { stdio: "ignore" });
+          console.log(`✓ Synchronized MCP schemas (${mode}) -> ${mcpDir}`);
+        } catch (err) {
+          console.warn(`⚠️ Failed to export MCP schemas (${mode}) -> ${mcpDir}:`, err.message);
+        }
       }
     }
   } catch (err) {
@@ -158,10 +170,10 @@ if (process.platform !== "win32") {
     const installScript = path.join(agkDir, "scripts", "install.sh");
 
     if (fs.existsSync(buildScript)) {
-      execSync(`bash "${buildScript}"`, { stdio: "inherit" });
+      execFileSync("bash", [buildScript], { stdio: "inherit" });
     }
     if (fs.existsSync(installScript)) {
-      execSync(`bash "${installScript}" --app`, { stdio: "inherit" });
+      execFileSync("bash", [installScript, "--app"], { stdio: "inherit" });
     }
   } catch (err) {
     console.warn("⚠️ Note: AGK build/install scripts exited with notice:", err.message);

@@ -225,9 +225,16 @@
     }
 
     if (conditionMet && text) {
-      const bodyText = document.body ? `${document.body.innerText || ""}\n${document.body.textContent || ""}` : "";
       const titleText = typeof document.title === "string" ? document.title : "";
-      const containsText = bodyText.includes(text) || titleText.includes(text);
+      let containsText = titleText.includes(text);
+      if (!containsText && document.body) {
+        const rawText = document.body.textContent || "";
+        containsText = rawText.includes(text);
+        if (!containsText) {
+          // Only trigger layout-dependent innerText when textContent missed (e.g., CSS-generated/line-broken text).
+          containsText = (document.body.innerText || "").includes(text);
+        }
+      }
       if (state === "hidden") {
         if (containsText) conditionMet = false;
       } else {

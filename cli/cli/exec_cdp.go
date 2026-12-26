@@ -29,7 +29,7 @@ func ExecCdpStatus(tabID interface{}) error {
 	}
 	attached, _ := resMap["attached"].(bool)
 	if attached {
-		fmt.Printf("🟢 CDP attached (trusted input available) — tab %v\n", formatDisplayValue(resMap["tabId"]))
+		fmt.Printf("🟢 CDP attached (trusted input available) — tab %v\n", normalizeJSONNumbersForDisplay(resMap["tabId"]))
 	} else {
 		fmt.Printf("🔴 CDP NOT attached — %v\n   Hint: %v\n", resMap["error"], resMap["hint"])
 	}

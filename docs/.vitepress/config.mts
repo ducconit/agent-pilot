@@ -66,7 +66,7 @@ export default withMermaid(
               text: '🐞 Support & Feedback',
               items: [
                 { text: '🐞 Report Bugs & Feature Requests', link: '/COMMUNITY_SUPPORT' },
-                { text: '🚀 GitHub Releases (v1.7.0)', link: 'https://github.com/ducconit/agent-pilot/releases' },
+                { text: '🚀 GitHub Releases (v2.0.0)', link: 'https://github.com/ducconit/agent-pilot/releases' },
               ]
             }
           ],
@@ -146,7 +146,7 @@ export default withMermaid(
               text: '🐞 Hỗ Trợ & Báo Lỗi',
               items: [
                 { text: '🐞 Báo Lỗi & Đề Xuất', link: '/vi/COMMUNITY_SUPPORT' },
-                { text: '🚀 GitHub Releases (v1.7.0)', link: 'https://github.com/ducconit/agent-pilot/releases' },
+                { text: '🚀 GitHub Releases (v2.0.0)', link: 'https://github.com/ducconit/agent-pilot/releases' },
               ]
             }
           ],
@@ -174,7 +174,7 @@ export default withMermaid(
       ['meta', { name: 'theme-color', content: '#06b6d4' }],
       ['meta', { property: 'og:type', content: 'website' }],
       ['meta', { property: 'og:title', content: 'Agent Pilot - Universal AI Agent Browser Controller' }],
-      ['meta', { property: 'og:description', content: 'Lightweight, zero-dependency browser controller built for AI Coding Agents (Google Antigravity, Claude Code, Cursor).' }],
+      ['meta', { property: 'og:description', content: 'Portless, zero-daemon browser controller via Hybrid Native Messaging IPC, Pure-Go MCP Code Mode, multi-agent Chrome Tab Groups, and DevTools QA suite for AI Coding Agents.' }],
       ['meta', { property: 'og:image', content: `${base}banner.svg` }],
       ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
     ],

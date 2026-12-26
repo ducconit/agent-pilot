@@ -133,13 +133,15 @@ export const CDP_PROTOCOL_VERSION = "1.3";
 export const CDP_SCREENSHOT_TIMEOUT_MS = 6000;
 export const DEFAULT_LOAD_TIMEOUT_MS = 12000;
 export const DEFAULT_AGENT_PORT = 58765;
+export const CANONICAL_DEFAULT_PORT = 58765;
+export const NATIVE_HOST_NAME = "com.ducconit.agent_pilot";
 export const MAX_DEVTOOLS_CONSOLE_ENTRIES = 500;
 export const MAX_DEVTOOLS_NETWORK_ENTRIES = 300;
 
 // Extension version resolved once at module load (falls back outside extension contexts)
 export const EXTENSION_VERSION = (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.getManifest)
   ? (chrome.runtime.getManifest().version_name || chrome.runtime.getManifest().version)
-  : "1.7.0";
+  : "2.0.0";
 export { EXTENSION_BUILD_ID };
 
 /**
@@ -207,7 +209,7 @@ export const DEFAULTS = Object.freeze({
 export const BRIDGE = Object.freeze({
   PORT: DEFAULT_AGENT_PORT,
   RECONNECT_BASE_MS: 2000,
-  RECONNECT_MAX_MS: 20000,
+  RECONNECT_MAX_MS: 5000,
   RECONNECT_JITTER_RATIO: 0.2,
   KEEPALIVE_PERIOD_MINUTES: 0.5
 });
@@ -227,6 +229,17 @@ export function getTabLockState(tabId) {
   return tabLockStates.get(tabId);
 }
 
+const debuggerCleanupHooks = new Set();
+
+/**
+ * Register a per-tab cleanup callback invoked on debugger detach / tab close.
+ */
+export function registerDebuggerCleanupHook(fn) {
+  if (typeof fn === "function") {
+    debuggerCleanupHooks.add(fn);
+  }
+}
+
 /**
  * Drop per-tab CDP session state (attached flag, devtools buffer, active trace, active dialog, memory baseline).
  */
@@ -237,6 +250,11 @@ export function cleanupDebuggerState(tabId) {
   activeDialogs.delete(tabId);
   memoryBaselines.delete(tabId);
   beforeUnloadPolicies.delete(tabId);
+  for (const hook of debuggerCleanupHooks) {
+    try {
+      hook(tabId);
+    } catch (_) {}
+  }
 }
 
 /**

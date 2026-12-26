@@ -110,16 +110,18 @@ export function startStaticServer(port, rootDir = ROOT_DIR) {
         .replace(/^(\.\.[\/\\])+/, "");
 
       // Try test/ directory first (e.g. test-page.html -> test/test-page.html)
+      const rootPrefix = rootDir.endsWith(path.sep) ? rootDir : rootDir + path.sep;
+      const isInsideRoot = (p) => p === rootDir || p.startsWith(rootPrefix);
       const subPath = sanitizedUrl.replace(/^\/?test\//, "");
       let filePath = path.join(rootDir, "test", subPath);
 
       // If not in test/, check relative to rootDir (e.g. assets/...)
-      if (!filePath.startsWith(rootDir) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+      if (!isInsideRoot(filePath) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
         filePath = path.join(rootDir, sanitizedUrl);
       }
 
       // Fallback: serve test/test-page.html (or rootDir/test-page.html)
-      if (!filePath.startsWith(rootDir) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+      if (!isInsideRoot(filePath) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
         filePath = path.join(rootDir, "test", "test-page.html");
         if (!fs.existsSync(filePath)) {
           filePath = path.join(rootDir, "test-page.html");

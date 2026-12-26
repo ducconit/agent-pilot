@@ -152,6 +152,12 @@ func TestOriginValidation(t *testing.T) {
 	if IsOriginAllowed("https://malicious.localhost.com") {
 		t.Fatalf("subdomain of localhost on external web should be rejected")
 	}
+	if IsOriginAllowed("file://localhost/etc/passwd") {
+		t.Fatalf("non-HTTP file://localhost origin should be rejected")
+	}
+	if IsOriginAllowed("ftp://127.0.0.1/data") {
+		t.Fatalf("non-HTTP ftp://127.0.0.1 origin should be rejected")
+	}
 }
 
 func TestMaskStringPreservesValidJSON(t *testing.T) {
@@ -333,4 +339,63 @@ func TestSanitizeSyncedPatternsAndCopyOnWrite(t *testing.T) {
 		t.Fatal("expected copy-on-write to return original map unchanged when no secret is present")
 	}
 	delete(cleanMap, "cowCheck")
+}
+
+func TestSanitizeDataMapPreservesAllUnchangedKeys(t *testing.T) {
+	input := map[string]interface{}{
+		"secret_token": "top-secret-value-123456",
+	}
+	for i := 0; i < 25; i++ {
+		input[string(rune('a'+i))+"_field"] = i
+	}
+	for iter := 0; iter < 50; iter++ {
+		out := SanitizeData(input, true).(map[string]interface{})
+		for i := 0; i < 25; i++ {
+			k := string(rune('a'+i)) + "_field"
+			v, ok := out[k]
+			if !ok || v != i {
+				t.Fatalf("iter %d: key %q missing or altered: ok=%v v=%v", iter, k, ok, v)
+			}
+		}
+		if !strings.Contains(out["secret_token"].(string), "[MASKED_SECRET") {
+			t.Fatalf("iter %d: secret_token not masked", iter)
+		}
+	}
+}
+
+func TestMaskStringIdempotencyAndEdgeCases(t *testing.T) {
+	ghPat := "github_pat_11ABCDEFG01234567890_abcdefghijklmnopqrstuvwxyz01234567890123456789"
+	idempotentCases := []struct {
+		name  string
+		input string
+	}{
+		{"URL param double pass", "https://example.com/api?token=secret123456&user=bob"},
+		{"GitHub PAT JSON double pass", `{"token": "` + ghPat + `"}`},
+		{"KV with commas", `{"cookie": "a=1, b=2, c=3"}`},
+		{"KV with escaped quotes", `{"password": "my\"escaped\"pw"}`},
+		{"KV with opposite quote", `{"password": "my'pass"}`},
+		{"KV with single quotes", `{'password': 'my"pass,123'}`},
+	}
+	for _, tc := range idempotentCases {
+		t.Run(tc.name, func(t *testing.T) {
+			once, didMask, _ := MaskString(tc.input)
+			if !didMask {
+				t.Fatalf("expected first pass to mask %q", tc.input)
+			}
+			twice, didMaskTwice, _ := MaskString(once)
+			if didMaskTwice || twice != once {
+				t.Fatalf("expected idempotent second pass.\nonce:  %s\ntwice: %s\ndidMaskTwice=%v", once, twice, didMaskTwice)
+			}
+		})
+	}
+
+	// Ensure UTF-8 multibyte secrets never get split mid-rune.
+	utf8Res := SanitizeData(map[string]interface{}{"password": "mật_khẩu_bí_mật"}, true).(map[string]interface{})
+	pw := utf8Res["password"].(string)
+	if !strings.HasPrefix(pw, "mậ****") || strings.Contains(pw, "\uFFFD") {
+		t.Fatalf("unexpected UTF-8 prefix masking result: %q", pw)
+	}
+	if !strings.HasPrefix(func() string { s, _, _ := MaskString(ghPat); return s }(), "github_pat_********************") {
+		t.Fatalf("expected github_pat_ prefix parity with JS sanitizer")
+	}
 }

@@ -33,15 +33,15 @@ for (const route of routes) {
   pilot.waitFor({ tabId: tab.id, networkIdle: true, idleMs: 500 });
   const diag = pilot.getDevtoolsData({
     tabId: tab.id,
-    type: "all",
+    type: "errors",
     detail: "summary",
     errorsOnly: true,
     excludeStatic: true,
     includePreserved: false,
     limit: 10
   });
-  const consoleErrs = diag.consoleErrors || diag.console || [];
-  const netErrs = diag.failedRequests || diag.network || [];
+  const consoleErrs = diag.console || [];
+  const netErrs = diag.network || [];
   if (consoleErrs.length > 0 || netErrs.length > 0) {
     // Omit `path` for temp checks (auto-saves to OS temp dir); pass `path` only to keep long-term.
     const shot = pilot.screenshot({ tabId: tab.id, mode: "visible", format: "webp", quality: 75 });
@@ -155,7 +155,7 @@ for (const vp of viewports) {
   });
   const hasOverflow = pilot.evaluate({
     tabId: tab.id,
-    expression: "() => document.documentElement.scrollWidth > window.innerWidth"
+    expression: "() => document.documentElement.scrollWidth > document.documentElement.clientWidth"
   });
   shots.push({ viewport: vp.name, hasHorizontalOverflow: Boolean(hasOverflow), path: shot.path || shot.savedPath || null });
 }

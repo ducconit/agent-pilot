@@ -387,7 +387,7 @@ func parseCmdArgs(args []string, allowedFlags []FlagDef) (FlexibleCmdArgs, error
 			break
 		}
 		isNegativeNumber := len(arg) > 1 && arg[0] == '-' && arg[1] >= '0' && arg[1] <= '9'
-		if strings.HasPrefix(arg, "-") && !isNegativeNumber {
+		if arg != "-" && strings.HasPrefix(arg, "-") && !isNegativeNumber {
 			if strings.Contains(arg, "=") {
 				parts := strings.SplitN(arg, "=", 2)
 				flagName := strings.TrimLeft(parts[0], "-")

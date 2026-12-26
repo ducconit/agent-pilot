@@ -43,6 +43,11 @@ const CDP_KEY_MAP = {
   "pause": { code: "Pause", keyCode: 19, key: "Pause" },
   "contextmenu": { code: "ContextMenu", keyCode: 93, key: "ContextMenu" },
   "printscreen": { code: "PrintScreen", keyCode: 44, key: "PrintScreen" },
+  "shift": { code: "ShiftLeft", keyCode: 16, key: "Shift" },
+  "control": { code: "ControlLeft", keyCode: 17, key: "Control" },
+  "ctrl": { code: "ControlLeft", keyCode: 17, key: "Control" },
+  "alt": { code: "AltLeft", keyCode: 18, key: "Alt" },
+  "meta": { code: "MetaLeft", keyCode: 91, key: "Meta" },
   "f1": { code: "F1", keyCode: 112, key: "F1" },
   "f2": { code: "F2", keyCode: 113, key: "F2" },
   "f3": { code: "F3", keyCode: 114, key: "F3" },
@@ -407,32 +412,43 @@ export async function dispatchCdpMouseDrag(tabId, fromX, fromY, toX, toY, option
     clickCount: 1
   });
 
-  for (let i = 1; i <= steps; i++) {
-    const x = Math.round(x1 + ((x2 - x1) * i) / steps);
-    const y = Math.round(y1 + ((y2 - y1) * i) / steps);
+  let finalX = x1;
+  let finalY = y1;
+  try {
+    for (let i = 1; i <= steps; i++) {
+      const stepStart = Date.now();
+      const x = Math.round(x1 + ((x2 - x1) * i) / steps);
+      const y = Math.round(y1 + ((y2 - y1) * i) / steps);
+      finalX = x;
+      finalY = y;
+      await sendCdpCommand(tabId, "Input.dispatchMouseEvent", {
+        type: "mouseMoved",
+        x,
+        y,
+        button,
+        buttons
+      });
+      // Pause only the remaining frame budget so slow CDP round trips do not
+      // compound unnecessary sleeps on top of step latency.
+      const remaining = TIMEOUTS.CDP_DRAG_STEP_DELAY_MS - (Date.now() - stepStart);
+      if (remaining > 0) {
+        await new Promise((resolve) => setTimeout(resolve, remaining));
+      }
+    }
+
+    if (holdMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, holdMs));
+    }
+  } finally {
     await sendCdpCommand(tabId, "Input.dispatchMouseEvent", {
-      type: "mouseMoved",
-      x,
-      y,
+      type: "mouseReleased",
+      x: finalX,
+      y: finalY,
       button,
-      buttons
-    });
-    // Pause ~one frame so the page can process each intermediate position.
-    await new Promise((resolve) => setTimeout(resolve, TIMEOUTS.CDP_DRAG_STEP_DELAY_MS));
+      buttons: 0,
+      clickCount: 1
+    }).catch(() => {});
   }
-
-  if (holdMs > 0) {
-    await new Promise((resolve) => setTimeout(resolve, holdMs));
-  }
-
-  await sendCdpCommand(tabId, "Input.dispatchMouseEvent", {
-    type: "mouseReleased",
-    x: x2,
-    y: y2,
-    button,
-    buttons: 0,
-    clickCount: 1
-  });
 
   return {
     success: true,

@@ -11,6 +11,7 @@
  * left next to the assertion they support.
  */
 
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -22,6 +23,10 @@ export const ROOT_DIR = path.resolve(HERE, "..", "..");
 export const TEST_DIR = path.join(ROOT_DIR, "test");
 export const EXTENSIONS_DIR = path.join(ROOT_DIR, "extensions");
 export const ASSETS_DIR = path.join(ROOT_DIR, "assets");
+export const TEST_ARTIFACTS_DIR =
+  process.env.UPDATE_TEST_ASSETS === "1"
+    ? ASSETS_DIR
+    : path.join(os.tmpdir(), "agent-pilot-test-artifacts");
 export const TEST_PAGE = path.join(TEST_DIR, "test-page.html");
 
 // ── Networking ───────────────────────────────────────────────────────────────
@@ -85,6 +90,7 @@ export const config = deepFreeze({
   TEST_DIR,
   EXTENSIONS_DIR,
   ASSETS_DIR,
+  TEST_ARTIFACTS_DIR,
   TEST_PAGE,
   LOCAL_HOST,
   BRIDGE_HOST,

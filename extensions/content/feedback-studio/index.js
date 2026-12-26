@@ -38,7 +38,6 @@
     const newItem = state.addItem(item);
     hud.updateCounters();
     pinned.renderPinnedBoxes();
-    notifyItemsUpdated();
     showToast(`✓ Đã lưu vị trí #${state.getItems().length} vào danh sách!`);
     return newItem;
   }
@@ -48,7 +47,6 @@
     hud.updateCounters();
     pinned.renderPinnedBoxes();
     modals.renderItemsListModal();
-    notifyItemsUpdated();
     showToast("🗑️ Đã xóa vị trí này.");
   }
 
@@ -58,7 +56,6 @@
       hud.updateCounters();
       pinned.renderPinnedBoxes();
       modals.renderItemsListModal();
-      notifyItemsUpdated();
       showToast("✓ Đã cập nhật ghi chú!");
     }
   }
@@ -69,7 +66,6 @@
       hud.updateCounters();
       pinned.renderPinnedBoxes();
       modals.renderItemsListModal();
-      notifyItemsUpdated();
       showToast("🗑️ Đã xóa toàn bộ danh sách chú thích.");
     }
   }

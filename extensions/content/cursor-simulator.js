@@ -335,7 +335,7 @@
   }
 
   function isElementVisible(el) {
-    if (!el || !document.contains(el)) return false;
+    if (!el || !el.isConnected) return false;
     try {
       const style = window.getComputedStyle(el);
       if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") {
@@ -412,18 +412,11 @@
       await new Promise((resolve) => setTimeout(resolve, 60));
     }
 
-    // Find element under pointer if selector was not specified
+    // Find element under pointer if selector was not specified.
+    // Both cursorLayer and lockOverlayEl carry pointer-events: none in content.css,
+    // so toggling display: none forces unnecessary layout reflows.
     if (!el) {
-      const prevCursorDisplay = cursorLayer.style.display;
-      const lockOverlayEl = window.__AP_INTERNAL__.shield?.getLockOverlayEl?.();
-      const prevOverlayDisplay = lockOverlayEl ? lockOverlayEl.style.display : null;
-      cursorLayer.style.display = "none";
-      if (lockOverlayEl) lockOverlayEl.style.display = "none";
-
       el = document.elementFromPoint(x, y);
-
-      cursorLayer.style.display = prevCursorDisplay;
-      if (lockOverlayEl && prevOverlayDisplay !== null) lockOverlayEl.style.display = prevOverlayDisplay;
     }
 
     if (el) {
@@ -1016,8 +1009,12 @@
     } else if (el.scrollIntoView) {
       el.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
-    const center = getElementCenter(selector);
-    if (!center) {
+    const rect = el.getBoundingClientRect();
+    const center = {
+      x: Math.round(rect.left + rect.width / 2),
+      y: Math.round(rect.top + rect.height / 2)
+    };
+    if (rect.width === 0 && rect.height === 0) {
       return { success: false, error: "Could not calculate element center for selector: " + selector };
     }
     activateCursor();
@@ -1110,7 +1107,7 @@
         updateCursorTransform(curX, curY);
 
         const moveInit = { ...baseInit, clientX: curX, clientY: curY, buttons: 1 };
-        const targetEl = document.elementFromPoint(curX, curY) || fromEl || document.body;
+        const targetEl = deepElementFromPoint(curX, curY) || fromEl || document.body;
         if (typeof PointerEvent !== "undefined") {
           targetEl.dispatchEvent(new PointerEvent("pointermove", { ...moveInit, pointerType: "mouse", isPrimary: true }));
         }
@@ -1118,7 +1115,9 @@
         if (fromEl.draggable) {
           toEl.dispatchEvent(new DragEvent("dragover", { ...moveInit, dataTransfer }));
         }
-        await new Promise((r) => setTimeout(r, CONFIG.DRAG_STEP_DELAY_MS));
+        if (!document.hidden) {
+          await new Promise((r) => setTimeout(r, CONFIG.DRAG_STEP_DELAY_MS));
+        }
       }
 
       const dropInit = { ...baseInit, clientX: toCenter.x, clientY: toCenter.y, buttons: 0 };
@@ -1148,6 +1147,26 @@
     const impl = window.__AP_INTERNAL__.cursorWait && window.__AP_INTERNAL__.cursorWait.waitFor;
     if (impl) return impl(options);
     return Promise.resolve({ success: false, error: "cursorWait module unavailable" });
+  }
+
+  function deepElementFromPoint(x, y) {
+    let el = document.elementFromPoint(x, y);
+    while (el && el.shadowRoot && typeof el.shadowRoot.elementFromPoint === "function") {
+      const inner = el.shadowRoot.elementFromPoint(x, y);
+      if (!inner || inner === el) break;
+      el = inner;
+    }
+    return el;
+  }
+
+  function deepActiveElement() {
+    let el = document.activeElement;
+    while (el && el.shadowRoot && el.shadowRoot.activeElement) {
+      const inner = el.shadowRoot.activeElement;
+      if (inner === el) break;
+      el = inner;
+    }
+    return el;
   }
 
   function waitForSettle(options) {

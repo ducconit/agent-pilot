@@ -1,8 +1,9 @@
 {
   "manifest_version": 3,
   "name": "Agent Pilot - Universal AI Agent Browser Control",
-  "version": "1.7.0",
-  "version_name": "1.7.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqP+IV0G7hcksoELVikdfjFInNKF6tClN/ivFeTlMhgsONJdZNZc/eTOOxiDKOjPMu7+ZfN4Cd/8xhqcE61pDE2yILislHW3JjRw3PA/BVX5hMUHWYsvhJtYCXK+y8hv0I3AaVwlIzYpdQkBREuDGJHOGSylU096vQJ7cPRC2dqx4NnnTBfQdgckPXKmwY8/3lUHiElPzRY/NcxQF3KXAO/ApkSoe34cwvyuy75UQv+vCXbUHA9pB/hQgZ9MiCtlu0mH76p7evcidseFdBJPm6HXhgvPY2uruKUTZ8lXITZqQqsApgSaGjWsoO68cE6HW69R2l79515M/Qkm6N/dagwIDAQAB",
+  "version": "2.0.0",
+  "version_name": "2.0.0",
   "description": "Cầu nối trực tiếp cho AI Agent (Google Antigravity, Claude, Cursor) điều khiển trình duyệt thời gian thực qua CDP. Element Inspector, Color Picker & Screenshot Suite. Antigravity-First.",
   "author": "DNT (https://github.com/ducconit)",
   "icons": {
@@ -87,7 +88,8 @@
     "contextMenus",
     "alarms",
     "clipboardWrite",
-    "management"
+    "management",
+    "nativeMessaging"
   ],
   "commands": {
     "_execute_action": {

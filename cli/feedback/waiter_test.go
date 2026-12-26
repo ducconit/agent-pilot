@@ -140,3 +140,18 @@ func TestFeedbackWaiterTabIDFiltering(t *testing.T) {
 		t.Fatalf("waiter for tab 42 did not resolve")
 	}
 }
+
+func TestTabIDMatchesLargeChromeTabIDs(t *testing.T) {
+	if !tabIDMatches(float64(1234567890), 1234567890) {
+		t.Fatal("expected float64(1234567890) to match int(1234567890)")
+	}
+	if !tabIDMatches(float64(1234567890), "1234567890") {
+		t.Fatal("expected float64(1234567890) to match string '1234567890'")
+	}
+	if !tabIDMatches(int64(9876543210), float64(9876543210)) {
+		t.Fatal("expected int64(9876543210) to match float64(9876543210)")
+	}
+	if tabIDMatches(1234567890, 1234567891) {
+		t.Fatal("expected mismatched large tab IDs not to match")
+	}
+}

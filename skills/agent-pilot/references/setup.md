@@ -8,7 +8,7 @@ This reference guide provides end-to-end instructions for installing, configurin
 
 Agent Pilot consists of two core components:
 1. **Chrome Extension (Manifest V3)**: Injected into the browser to control DOM, mouse cursor, screenshots, and DevTools via CDP. Static `content_scripts` in `manifest.json` are scoped to loopback (`localhost` / `127.0.0.1`); managed Agent Pilot tabs receive automatic runtime injection on navigation or adoption, keeping non-managed personal tabs overhead-free.
-2. **Standalone Go CLI & MCP Server (`agent-pilot`)**: High-performance local bridge running as a user background service on the configured port (default `58765`).
+2. **Standalone Go CLI, Native Host & MCP Server (`agent-pilot`)**: Connects primarily via **Hybrid Native Messaging + Unix IPC Socket** (`~/.agent-pilot/bridge.sock`, zero open TCP port, zero `systemd`/`launchd` daemon) with automatic **WebSocket `58765` fallback**.
 
 ### 1.0 1-Command Cross-Platform Install (`npx` from GitHub)
 
@@ -16,13 +16,13 @@ Agent Pilot consists of two core components:
 npx -y github:ducconit/agent-pilot install
 ```
 
-Zero npm dependencies. Downloads the matching GitHub Release bundle (`linux-x64`, `darwin-arm64`, `win32-x64`), verifies SHA-256, installs everything under `~/.agent-pilot` (`%USERPROFILE%\.agent-pilot` on Windows, preserving `inbox/` and `artifacts/`), adds `bin/` to `PATH` idempotently (`--no-path` to skip), starts the background daemon (`--no-service` for single-IDE MCP-only users who rely on MCP's built-in Embedded Bridge), and installs the skill:
+Zero npm dependencies. Downloads the matching GitHub Release bundle (`linux-x64`, `darwin-arm64`, `win32-x64`), verifies SHA-256, installs everything under `~/.agent-pilot` (`%USERPROFILE%\.agent-pilot` on Windows, preserving `inbox/` and `artifacts/`), adds `bin/` to `PATH` idempotently (`--no-path` to skip), registers the **Chrome Native Messaging Host** (`com.ducconit.agent_pilot`, with background daemon only as fallback; `--no-service` to skip), and installs the skill:
 
-| OS / Arch | Binary (`PATH`) | Chrome Extension (`Load unpacked`) | Background Service | Agent Skill |
+| OS / Arch | Binary (`PATH`) | Chrome Extension (`Load unpacked`) | Primary Transport (Zero Daemon) | Agent Skill |
 | :--- | :--- | :--- | :--- | :--- |
-| Linux (`linux-x64`) | `~/.agent-pilot/bin/agent-pilot` | `~/.agent-pilot/extensions` | `systemd --user` (`~/.config/systemd/user/agent-pilot.service`) | `~/.agents/skills/agent-pilot` |
-| macOS (`darwin-arm64`) | `~/.agent-pilot/bin/agent-pilot` | `~/.agent-pilot/extensions` | `launchd` (`~/Library/LaunchAgents/com.agentpilot.bridge.plist`) | `~/.agents/skills/agent-pilot` |
-| Windows (`win32-x64`) | `%USERPROFILE%\.agent-pilot\bin\agent-pilot.exe` | `%USERPROFILE%\.agent-pilot\extensions` | Task Scheduler (`AgentPilotBridge`) | `%USERPROFILE%\.agents\skills\agent-pilot` |
+| Linux (`linux-x64`) | `~/.agent-pilot/bin/agent-pilot` | `~/.agent-pilot/extensions` | Native Messaging IPC (`~/.agent-pilot/bridge.sock`) | `~/.agents/skills/agent-pilot` |
+| macOS (`darwin-arm64`) | `~/.agent-pilot/bin/agent-pilot` | `~/.agent-pilot/extensions` | Native Messaging IPC (`~/.agent-pilot/bridge.sock`) | `~/.agents/skills/agent-pilot` |
+| Windows (`win32-x64`) | `%USERPROFILE%\.agent-pilot\bin\agent-pilot.exe` | `%USERPROFILE%\.agent-pilot\extensions` | Native Messaging Host (HKCU registry) + IPC | `%USERPROFILE%\.agents\skills\agent-pilot` |
 
 ### 1.1 Rapid AI Agent Installation (`npx skills add`)
 
@@ -55,7 +55,7 @@ ls ~/.agents/skills/agent-pilot/SKILL.md
 
 ## 2. OS-Specific All-in-One Bundle Installation (Recommended)
 
-Each release provides 3 OS-specific bundles (`agent-pilot-v1.7.0-linux.zip`, `agent-pilot-v1.7.0-macos.zip`, `agent-pilot-v1.7.0-windows.zip`) containing:
+Each release provides 3 OS-specific bundles (`agent-pilot-v2.0.0-linux.zip`, `agent-pilot-v2.0.0-macos.zip`, `agent-pilot-v2.0.0-windows.zip`) containing:
 - `extensions/` — Chrome/Brave/Edge Manifest V3 unpacked extension
 - `skills/agent-pilot/scripts/agent-pilot` (`agent-pilot.exe` on Windows) — Pre-compiled standalone CLI & MCP server for that OS
 - `install.sh` / `install.ps1` — 1-step automated installer
@@ -65,18 +65,18 @@ Each release provides 3 OS-specific bundles (`agent-pilot-v1.7.0-linux.zip`, `ag
 ### Step 1: Run the 1-Step Installer (CLI + Background Service + Skill)
 - **Ubuntu / Linux**:
   ```bash
-  unzip agent-pilot-v1.7.0-linux.zip -d /tmp/agent-pilot
-  cd /tmp/agent-pilot/agent-pilot-v1.7.0-linux && ./install.sh
+  unzip agent-pilot-v2.0.0-linux.zip -d /tmp/agent-pilot
+  cd /tmp/agent-pilot/agent-pilot-v2.0.0-linux && ./install.sh
   ```
 - **macOS (Apple Silicon)**:
   ```bash
-  unzip agent-pilot-v1.7.0-macos.zip -d /tmp/agent-pilot
-  cd /tmp/agent-pilot/agent-pilot-v1.7.0-macos && ./install.sh
+  unzip agent-pilot-v2.0.0-macos.zip -d /tmp/agent-pilot
+  cd /tmp/agent-pilot/agent-pilot-v2.0.0-macos && ./install.sh
   ```
 - **Windows (PowerShell)**:
   ```powershell
-  Expand-Archive .\agent-pilot-v1.7.0-windows.zip -DestinationPath "$env:TEMP\agent-pilot"
-  cd "$env:TEMP\agent-pilot\agent-pilot-v1.7.0-windows"
+  Expand-Archive .\agent-pilot-v2.0.0-windows.zip -DestinationPath "$env:TEMP\agent-pilot"
+  cd "$env:TEMP\agent-pilot\agent-pilot-v2.0.0-windows"
   powershell -ExecutionPolicy Bypass -File .\install.ps1
   ```
 
@@ -111,21 +111,15 @@ mkdir -p ~/.agent-pilot/bin && cp cli/agent-pilot ~/.agent-pilot/bin/   # or sud
 go build -o cli/agent-pilot ./cli/cmd/agent-pilot
 ```
 
-### Step 2: Install Persistent Background Service
-Agent Pilot includes an OS-native service manager that requires **no root/administrator privileges** (it automatically copies the binary to a permanent per-OS location if invoked from a temporary folder):
-
+### Step 2: Register Native Messaging Host (Primary — Zero Daemon)
 ```bash
-# Install and enable auto-start on boot
-agent-pilot service install
+# Primary portless IPC (no systemd/launchd/Task Scheduler needed):
+agent-pilot native-host install
+agent-pilot native-host status
+agent-pilot native-host uninstall
 
-# Check status (active, PID, memory, listening port)
-agent-pilot service status
-
-# Restart service after updates
-agent-pilot service restart
-
-# Uninstall service if no longer needed
-agent-pilot service uninstall
+# Optional WebSocket 58765 fallback daemon:
+agent-pilot service install|status|restart|uninstall
 ```
 
 #### OS Background Daemon Specifications:

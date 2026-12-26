@@ -1,8 +1,15 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import lighthouse, { snapshot, generateReport } from "lighthouse";
 import { randomUUID } from "node:crypto";
-import { artifactRoot, boundedJSON, writeArtifact } from "./artifacts.mjs";
+import { artifactRoot, boundedJSON, validateSafeOutputPath, validateSafeReadPath, writeArtifact } from "./artifacts.mjs";
+
+let lighthouseModPromise = null;
+function loadLighthouse() {
+  if (!lighthouseModPromise) {
+    lighthouseModPromise = import("lighthouse");
+  }
+  return lighthouseModPromise;
+}
 
 const reports = new Map();
 function auditSummary(audit) {
@@ -24,7 +31,7 @@ export async function runAudit(page, options = {}) {
   if (!["desktop", "mobile"].includes(options.device || "desktop")) throw new Error("Lighthouse device must be desktop or mobile");
   const categories = options.categories || ["accessibility", "best-practices", "seo"];
   if (!Array.isArray(categories) || !categories.length || categories.some(c => !["performance", "accessibility", "best-practices", "seo"].includes(c))) throw new Error("Invalid Lighthouse categories");
-  const directory = path.resolve(options.outputDirPath || artifactRoot);
+  const directory = options.outputDirPath ? validateSafeOutputPath(options.outputDirPath) : path.resolve(artifactRoot);
   await fs.mkdir(directory, { recursive: true });
   const id = randomUUID();
   const jsonPath = path.join(directory, `lighthouse-${id}.json`), htmlPath = path.join(directory, `lighthouse-${id}.html`);
@@ -32,6 +39,7 @@ export async function runAudit(page, options = {}) {
   const flags = { logLevel: "silent", onlyCategories: categories, disableStorageReset: true, throttlingMethod: "provided", formFactor: desktop ? "desktop" : "mobile", screenEmulation: { disabled: true }, emulatedUserAgent: false };
   // A caller can audit its current responsive viewport; device selects Lighthouse
   // scoring assumptions without destroying the current page's emulation.
+  const { default: lighthouse, snapshot, generateReport } = await loadLighthouse();
   const result = mode === "snapshot" ? await snapshot(page, { flags }) : await lighthouse(page.url(), flags, undefined, page);
   if (!result?.lhr) throw new Error("Lighthouse produced no report");
   const lhr = result.lhr;
@@ -46,7 +54,7 @@ export async function runAudit(page, options = {}) {
 export async function analyzeAudit(options = {}) {
   let report = reports.get(options.reportId);
   if (!report && options.filePath) {
-    const filePath = path.resolve(options.filePath);
+    const filePath = await validateSafeReadPath(options.filePath, { maxBytes: 64 * 1024 * 1024 });
     const lhr = JSON.parse(await fs.readFile(filePath, "utf8"));
     if (!lhr.audits || !lhr.categories || !lhr.lighthouseVersion) throw new Error("Not a Lighthouse JSON report");
     report = { lhr, jsonPath: filePath };

@@ -435,12 +435,12 @@ export class FeedbackPanel {
       const lines = [];
       if (cCount > 0) {
         diag.consoleErrors.slice(-3).forEach((err) => {
-          lines.push(`<div style="color:#f87171;margin-bottom:3px;">🚨 <strong>[${this.escapeHtml(err.type || "error")}]</strong> ${this.escapeHtml(err.message.slice(0, 120))}</div>`);
+          lines.push(`<div style="color:#f87171;margin-bottom:3px;">🚨 <strong>[${this.escapeHtml(String(err.type || "error"))}]</strong> ${this.escapeHtml(String(err.message || "").slice(0, 120))}</div>`);
         });
       }
       if (nCount > 0) {
         diag.networkErrors.slice(-3).forEach((net) => {
-          lines.push(`<div style="color:#fbbf24;margin-bottom:3px;">🌐 <strong>[${this.escapeHtml(String(net.status || "ERR"))}]</strong> ${this.escapeHtml(net.method)} ${this.escapeHtml(net.url.slice(0, 90))}</div>`);
+          lines.push(`<div style="color:#fbbf24;margin-bottom:3px;">🌐 <strong>[${this.escapeHtml(String(net.status || "ERR"))}]</strong> ${this.escapeHtml(String(net.method || ""))} ${this.escapeHtml(String(net.url || "").slice(0, 90))}</div>`);
         });
       }
       if (lines.length > 0) {
@@ -654,12 +654,11 @@ export class FeedbackPanel {
 
   async updateComment(id, newComment) {
     const res = await this.sendTabMessage({ action: "update_feedback_comment", id, comment: newComment });
-    if (res && res.success) {
-      this.items = res.items || [];
-    } else {
-      const target = this.items.find(it => it.id === id);
-      if (target) target.comment = newComment;
+    if (!res?.success) {
+      this.ui.showToast("Không thể cập nhật ghi chú trên trang hiện tại.", "warning");
+      return;
     }
+    this.items = res.items || [];
     this.renderItemsList();
     this.ui.showToast("✓ Đã cập nhật ghi chú!");
   }

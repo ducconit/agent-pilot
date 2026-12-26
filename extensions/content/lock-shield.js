@@ -107,7 +107,8 @@
       action === "page.pressKey" ||
       action === "page.key" ||
       action === "cdp.send" ||
-      action === "batch.run"
+      action === "batch.run" ||
+      action === "flow.replay"
     );
   }
 

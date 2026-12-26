@@ -28,6 +28,7 @@ import (
 
 	"github.com/ducconit/agent-pilot/cli/bridge"
 	"github.com/ducconit/agent-pilot/cli/config"
+	"github.com/ducconit/agent-pilot/cli/nativehost"
 	"github.com/ducconit/agent-pilot/cli/version"
 )
 
@@ -142,10 +143,13 @@ func RunMCPServerWithOptions(opts ServerOptions) {
 	}
 	SetBridgePort(port)
 	SetMode(mode)
-	// Automatically ensure bridge server is listening only when no master bridge
-	// already owns the selected port. MCP commonly runs beside a long-lived
-	// bridge; probing first avoids a misleading EADDRINUSE log on every startup.
-	if !bridge.BridgeReachable(port) {
+	// Automatically ensure an embedded TCP bridge is listening only when no
+	// portless Native IPC host is active/installed and no TCP master already owns
+	// the selected port. Keeping TCP dormant under Native Messaging gives users
+	// zero-port, zero-systemd multi-session operation.
+	preferIPC := config.ShouldPreferIPC(port)
+	ipcReady := preferIPC && !bridge.AuthEnabled() && (bridge.IPCBridgeReachable(config.DefaultBridgeSocketPath()) || nativehost.IsInstalled())
+	if !ipcReady && !bridge.BridgeReachable(port) {
 		go func() {
 			if err := bridge.StartBridgeServer(port); err != nil {
 				log.Printf("[MCP] Embedded bridge server error: %v", err)
@@ -154,6 +158,8 @@ func RunMCPServerWithOptions(opts ServerOptions) {
 	}
 
 	reader := bufio.NewReaderSize(os.Stdin, 64*1024)
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 64)
 
 	for {
 		line, dropped, err := readMCPLine(reader)
@@ -197,13 +203,19 @@ func RunMCPServerWithOptions(opts ServerOptions) {
 			continue
 		}
 
-		// Dispatch each request on its own goroutine so a slow tool call (e.g. a
-		// long batch) never blocks subsequent requests. Because handlers run
-		// concurrently, responses may be emitted out of order; JSON-RPC clients
-		// match them by id. req is copied so the loop can reuse its stack slot.
+		// Dispatch each request on its own bounded goroutine so a slow tool call
+		// (e.g. a long batch) never blocks subsequent requests. Track with wg so
+		// piped EOF waits for in-flight responses before process exit.
 		reqCopy := req
-		go handleMCPRequest(&reqCopy)
+		sem <- struct{}{}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			handleMCPRequest(&reqCopy)
+		}()
 	}
+	wg.Wait()
 }
 
 // readMCPLine reads one newline-delimited JSON-RPC message, capping the size.
@@ -236,6 +248,37 @@ func readMCPLine(reader *bufio.Reader) ([]byte, bool, error) {
 	}
 }
 
+var (
+	underlyingToolIndexOnce sync.Once
+	underlyingToolByName    map[string]*ToolInfo
+	underlyingToolRequired  map[string][]string
+)
+
+func initUnderlyingToolIndex() {
+	underlyingToolIndexOnce.Do(func() {
+		byName := make(map[string]*ToolInfo, len(mcpTools))
+		required := make(map[string][]string, len(mcpTools))
+		for i := range mcpTools {
+			t := &mcpTools[i]
+			byName[t.Name] = t
+			switch r := t.InputSchema["required"].(type) {
+			case []string:
+				required[t.Name] = r
+			case []interface{}:
+				var req []string
+				for _, item := range r {
+					if s, ok := item.(string); ok {
+						req = append(req, s)
+					}
+				}
+				required[t.Name] = req
+			}
+		}
+		underlyingToolByName = byName
+		underlyingToolRequired = required
+	})
+}
+
 func findToolIn(list []ToolInfo, name string) *ToolInfo {
 	for i := range list {
 		if list[i].Name == name {
@@ -246,25 +289,35 @@ func findToolIn(list []ToolInfo, name string) *ToolInfo {
 }
 
 func findTool(name string) *ToolInfo {
+	if CurrentMode() != ModeCode {
+		initUnderlyingToolIndex()
+		return underlyingToolByName[name]
+	}
 	return findToolIn(activeTools(), name)
 }
 
 func findUnderlyingTool(name string) *ToolInfo {
-	return findToolIn(mcpTools, name)
+	initUnderlyingToolIndex()
+	return underlyingToolByName[name]
 }
 
 func validateArgsAgainstTool(tool *ToolInfo, name string, args map[string]interface{}) error {
 	if tool == nil {
 		return fmt.Errorf("unknown tool: %s", name)
 	}
+	initUnderlyingToolIndex()
 	var required []string
-	switch r := tool.InputSchema["required"].(type) {
-	case []string:
-		required = r
-	case []interface{}:
-		for _, item := range r {
-			if s, ok := item.(string); ok {
-				required = append(required, s)
+	if underlyingToolByName[name] == tool {
+		required = underlyingToolRequired[name]
+	} else {
+		switch r := tool.InputSchema["required"].(type) {
+		case []string:
+			required = r
+		case []interface{}:
+			for _, item := range r {
+				if s, ok := item.(string); ok {
+					required = append(required, s)
+				}
 			}
 		}
 	}
@@ -389,13 +442,11 @@ func sendMCPResponse(id interface{}, result interface{}, rpcErr interface{}) {
 		log.Printf("[MCP] Failed to marshal JSON-RPC response: %v", err)
 		return
 	}
+	data = append(data, '\n')
 	mcpWriteMu.Lock()
 	defer mcpWriteMu.Unlock()
 	if _, err := os.Stdout.Write(data); err != nil {
 		log.Printf("[MCP] Failed to write JSON-RPC response: %v", err)
 		return
-	}
-	if _, err := os.Stdout.Write([]byte("\n")); err != nil {
-		log.Printf("[MCP] Failed to write JSON-RPC terminator: %v", err)
 	}
 }

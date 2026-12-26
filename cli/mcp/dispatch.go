@@ -4,6 +4,7 @@
 package mcp
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -78,6 +79,23 @@ func SetSessionAgentName(name string) {
 	mcpSessionMu.Unlock()
 }
 
+func mcpBaseAgentID() string {
+	if configured := config.DefaultAgentID(); configured != "" {
+		return configured
+	}
+	mcpSessionMu.Lock()
+	defer mcpSessionMu.Unlock()
+	return mcpSessionAgentID
+}
+
+const maxSessionCacheEntries = 1024
+
+func pruneSessionMapLocked[K comparable, V any](m map[K]V) {
+	if len(m) > maxSessionCacheEntries {
+		clear(m)
+	}
+}
+
 func mcpSessionName() string {
 	if configured := config.DefaultAgentName(); configured != "" {
 		return configured
@@ -111,6 +129,7 @@ func prepareSessionArgs(raw map[string]interface{}) map[string]interface{} {
 	}
 
 	sessionDefaultName := mcpSessionName()
+	baseID := mcpBaseAgentID()
 	explicitAgentID := firstNonEmptyString(cloned, "agentId")
 	hasAgent := explicitAgentID != ""
 	explicitName := firstNonEmptyString(cloned, "agentName", "groupName")
@@ -123,8 +142,11 @@ func prepareSessionArgs(raw map[string]interface{}) map[string]interface{} {
 	explicitContextID := firstNonEmptyString(cloned, "contextId")
 
 	mcpSessionMu.Lock()
-	baseAgentID := mcpSessionAgentID
+	baseAgentID := baseID
 	instanceID := mcpSessionInstanceID
+	pruneSessionMapLocked(mcpSessionLastTabByAgent)
+	pruneSessionMapLocked(mcpSessionTabIdentity)
+	pruneSessionMapLocked(mcpSessionContextIdentity)
 
 	// Preserve tab/context affinity when callers pass only tabId or contextId
 	// after creating it under a distinct subagent identity. Fall back to
@@ -459,14 +481,53 @@ var mcpToolBridgeMap = map[string]string{
 }
 
 func executeToolCall(name string, rawArgs map[string]interface{}) (string, bool) {
+	return executeToolCallContext(context.Background(), name, rawArgs)
+}
+
+func executeToolCallContext(ctx context.Context, name string, rawArgs map[string]interface{}) (string, bool) {
+	val, isRawText, isErr := executeToolCallValueContext(ctx, name, rawArgs)
+	if isErr {
+		if str, ok := val.(string); ok {
+			return str, true
+		}
+		return formatRecorderToolResultValue(val, true)
+	}
+	if isRawText {
+		if str, ok := val.(string); ok {
+			return str, false
+		}
+	}
+	return formatToolResult(val, nil)
+}
+
+func formatRecorderToolResultValue(val interface{}, isErr bool) (string, bool) {
+	encoded, marshalErr := json.MarshalIndent(val, "", "  ")
+	if marshalErr != nil {
+		return fmt.Sprintf("Error: could not encode recorder result: %v", marshalErr), true
+	}
+	return string(encoded), isErr
+}
+
+// executeToolCallValueContext runs an MCP tool and returns native Go values
+// so Code Mode avoids redundant json.MarshalIndent -> json.Unmarshal churn on
+// every pilot.* call.
+func executeToolCallValueContext(ctx context.Context, name string, rawArgs map[string]interface{}) (interface{}, bool, bool) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	dispatch := func(method string, params map[string]interface{}, port int) (interface{}, error) {
+		return bridge.DispatchCommandContext(ctx, method, params, port)
+	}
 	args := prepareSessionArgs(rawArgs)
 	port := BridgePort()
 	if name == "browser_recorder_measure" {
 		if !bridge.ValidRecorderMeasureTabID(args["tabId"]) {
-			return `Error: browser_recorder_measure requires a positive integer tabId`, true
+			return `Error: browser_recorder_measure requires a positive integer tabId`, true, true
 		}
-		measureResult, measureErr := bridge.RunRecorderMeasure(args["tabId"], args, port, bridge.DispatchCommand)
-		return formatRecorderMeasureResult(measureResult, measureErr)
+		measureResult, measureErr := bridge.RunRecorderMeasure(args["tabId"], args, port, dispatch)
+		success, hasSuccess := measureResult["success"].(bool)
+		isErr := measureErr != nil || !hasSuccess || !success
+		return measureResult, false, isErr
 	}
 	if name == "browser_screencast_start" {
 		args["action"] = "start"
@@ -484,16 +545,16 @@ func executeToolCall(name string, rawArgs map[string]interface{}) (string, bool)
 	if bridgeMethod, ok := mcpToolBridgeMap[name]; ok {
 		if name == "browser_evaluate" {
 			if err := bridge.EnrichEvaluateArgs(args); err != nil {
-				return fmt.Sprintf("Error: %v", err), true
+				return fmt.Sprintf("Error: %v", err), true, true
 			}
 			expr, _ := args["expression"].(string)
 			script, _ := args["script"].(string)
 			code, _ := args["code"].(string)
 			if strings.TrimSpace(expr) == "" && strings.TrimSpace(script) == "" && strings.TrimSpace(code) == "" {
-				return `Error: missing required parameter "expression" or "script" for tool "browser_evaluate"`, true
+				return `Error: missing required parameter "expression" or "script" for tool "browser_evaluate"`, true, true
 			}
 		}
-		res, err := bridge.DispatchCommand(bridgeMethod, args, port)
+		res, err := dispatch(bridgeMethod, args, port)
 		if name == "browser_evaluate" && err == nil {
 			res, err = bridge.ProcessEvaluateResult(res, args)
 		}
@@ -505,53 +566,68 @@ func executeToolCall(name string, rawArgs map[string]interface{}) (string, bool)
 				recordSessionClosedContext(res, args)
 			}
 		}
-		if strings.HasPrefix(name, "browser_recorder_") {
-			return formatRecorderToolResult(res, err)
+		if err != nil {
+			return fmt.Sprintf("Error: %v", err), true, true
 		}
-		return formatToolResult(res, err)
+		if strings.HasPrefix(name, "browser_recorder_") && bridge.RecorderResultFailure(res) != nil {
+			return res, false, true
+		}
+		return res, false, false
 	}
 
 	switch name {
 	case "browser_run_actions":
 		if err := bridge.EnrichBatchUploadArgs(args); err != nil {
-			return fmt.Sprintf("Error: %v", err), true
+			return fmt.Sprintf("Error: %v", err), true, true
 		}
-		res, err := bridge.DispatchCommand("batch.run", args, port)
+		res, err := dispatch("batch.run", args, port)
 		if err == nil {
 			recordSessionBatchOutcomeWithArgs(res, args)
 			res, err = bridge.ProcessBatchScreenshots(res)
 		}
-		return formatToolResult(res, err)
+		if err != nil {
+			return fmt.Sprintf("Error: %v", err), true, true
+		}
+		return res, false, false
 
 	case "browser_open_tab":
-		res, err := bridge.DispatchCommand("tabs.create", args, port)
+		res, err := dispatch("tabs.create", args, port)
 		if err == nil {
 			recordSessionOpenedTabWithArgs(res, args)
 		}
-		return formatToolResult(res, err)
+		if err != nil {
+			return fmt.Sprintf("Error: %v", err), true, true
+		}
+		return res, false, false
 
 	case "browser_close_tab":
-		res, err := bridge.DispatchCommand("tabs.remove", args, port)
+		res, err := dispatch("tabs.remove", args, port)
 		if err == nil {
 			recordSessionClosedTabWithArgs(res, args["tabId"], args)
 		}
-		return formatToolResult(res, err)
+		if err != nil {
+			return fmt.Sprintf("Error: %v", err), true, true
+		}
+		return res, false, false
 
 	case "browser_navigate":
 		navAction, _ := args["action"].(string)
 		navAction = strings.ToLower(strings.TrimSpace(navAction))
 		urlStr, _ := args["url"].(string)
 		if (navAction == "" || navAction == "url") && strings.TrimSpace(urlStr) == "" {
-			return `Error: missing required parameter "url" for tool "browser_navigate" when action is "url"`, true
+			return `Error: missing required parameter "url" for tool "browser_navigate" when action is "url"`, true, true
 		}
-		res, err := bridge.DispatchCommand("tabs.update", args, port)
+		res, err := dispatch("tabs.update", args, port)
 		if err == nil {
 			recordSessionOpenedTabWithArgs(res, args)
 		}
-		return formatToolResult(res, err)
+		if err != nil {
+			return fmt.Sprintf("Error: %v", err), true, true
+		}
+		return res, false, false
 
 	case "browser_select_instance":
-		res, err := bridge.DispatchCommand("instances.select", args, port)
+		res, err := dispatch("instances.select", args, port)
 		if err == nil {
 			if instID, ok := args["instanceId"].(string); ok && instID != "" {
 				mcpSessionMu.Lock()
@@ -559,55 +635,70 @@ func executeToolCall(name string, rawArgs map[string]interface{}) (string, bool)
 				mcpSessionMu.Unlock()
 			}
 		}
-		return formatToolResult(res, err)
+		if err != nil {
+			return fmt.Sprintf("Error: %v", err), true, true
+		}
+		return res, false, false
 
 	case "browser_end_session":
-		res, err := bridge.DispatchCommand("session.end", args, port)
+		res, err := dispatch("session.end", args, port)
 		if err == nil {
 			if closeTab, _ := args["closeTab"].(bool); closeTab {
 				recordSessionClosedTabWithArgs(res, args["tabId"], args)
 			}
 		}
-		return formatToolResult(res, err)
+		if err != nil {
+			return fmt.Sprintf("Error: %v", err), true, true
+		}
+		return res, false, false
 
 	case "browser_upload_file":
 		if err := bridge.EnrichUploadArgs(args); err != nil {
-			return fmt.Sprintf("Error: %v", err), true
+			return fmt.Sprintf("Error: %v", err), true, true
 		}
-		res, err := bridge.DispatchCommand("page.uploadFile", args, port)
-		return formatToolResult(res, err)
+		res, err := dispatch("page.uploadFile", args, port)
+		if err != nil {
+			return fmt.Sprintf("Error: %v", err), true, true
+		}
+		return res, false, false
 
 	case "browser_snapshot":
-		res, err := bridge.DispatchCommand("page.snapshot", args, port)
+		res, err := dispatch("page.snapshot", args, port)
 		if err != nil {
-			return fmt.Sprintf("Error: %v", err), true
+			return fmt.Sprintf("Error: %v", err), true, true
 		}
 		if str, ok := res.(string); ok {
-			return str, false
+			return str, true, false
 		}
-		return formatToolResult(res, nil)
+		return res, false, false
 
 	case "browser_screenshot":
-		res, err := bridge.DispatchCommand("page.screenshot", args, port)
-		return processScreenshotResult(res, err, args)
+		res, err := dispatch("page.screenshot", args, port)
+		return processScreenshotResultValue(res, err, args)
 
 	case "browser_get_pending_feedback":
 		limit := config.DefaultFeedbackListLimit
-		if l, ok := args["limit"].(float64); ok && l > 0 {
-			limit = int(l)
+		if l := extractPositiveInt(args["limit"]); l > 0 {
+			limit = l
 		}
 		sid, _ := args["sessionId"].(string)
 		clear, _ := args["clear"].(bool)
 		res, err := feedback.GetPendingFeedback(limit, sid, clear)
-		return formatToolResult(res, err)
+		if err != nil {
+			return fmt.Sprintf("Error: %v", err), true, true
+		}
+		return res, false, false
 
 	case "browser_wait_for_feedback":
 		timeout := config.DefaultFeedbackTimeoutSec
-		if t, ok := args["timeout"].(float64); ok && t > 0 {
-			timeout = int(t)
+		if t := extractPositiveInt(args["timeout"]); t > 0 {
+			timeout = t
 		}
-		res, err := bridge.DispatchFeedbackWait(timeout, args["tabId"], port)
-		return formatToolResult(res, err)
+		res, err := bridge.DispatchFeedbackWaitContext(ctx, timeout, args["tabId"], port)
+		if err != nil {
+			return fmt.Sprintf("Error: %v", err), true, true
+		}
+		return res, false, false
 
 	case "browser_take_heapsnapshot":
 		method := "memory.heapSnapshot"
@@ -616,11 +707,14 @@ func executeToolCall(name string, rawArgs map[string]interface{}) (string, bool)
 		if action == "gc" {
 			method = "memory.collectGarbage"
 		}
-		res, err := bridge.DispatchCommand(method, args, port)
-		return formatToolResult(res, err)
+		res, err := dispatch(method, args, port)
+		if err != nil {
+			return fmt.Sprintf("Error: %v", err), true, true
+		}
+		return res, false, false
 
 	default:
-		return fmt.Sprintf("Unknown tool: %s", name), true
+		return fmt.Sprintf("Unknown tool: %s", name), true, true
 	}
 }
 
@@ -658,24 +752,19 @@ func formatToolResult(res interface{}, err error) (string, bool) {
 	return string(bytes), false
 }
 
-func validateMCPUploadPath(p string) error {
-	_, err := bridge.ValidateUploadFilePath(p)
-	return err
-}
-
-func processScreenshotResult(res interface{}, err error, args map[string]interface{}) (string, bool) {
+func processScreenshotResultValue(res interface{}, err error, args map[string]interface{}) (interface{}, bool, bool) {
 	if err != nil {
-		return formatToolResult(res, err)
+		return fmt.Sprintf("Error: %v", err), true, true
 	}
 
 	resMap, ok := res.(map[string]interface{})
 	if !ok {
-		return formatToolResult(res, nil)
+		return res, false, false
 	}
 
 	dataURL, _ := resMap["dataUrl"].(string)
 	if dataURL == "" {
-		return formatToolResult(res, nil)
+		return res, false, false
 	}
 
 	includeBase64 := false
@@ -695,7 +784,7 @@ func processScreenshotResult(res interface{}, err error, args map[string]interfa
 
 	// When base64 is requested and no file path is specified, return inline dataUrl without writing to disk
 	if includeBase64 && pathParam == "" {
-		return formatToolResult(res, nil)
+		return res, false, false
 	}
 
 	overwrite := true
@@ -707,12 +796,12 @@ func processScreenshotResult(res interface{}, err error, args map[string]interfa
 
 	savedPath, byteCount, saveErr := bridge.SaveScreenshotDataURLWithOptions(dataURL, pathParam, overwrite)
 	if saveErr != nil {
-		return fmt.Sprintf("Error: %v", saveErr), true
+		return fmt.Sprintf("Error: %v", saveErr), true, true
 	}
 
 	absPath, absErr := filepath.Abs(savedPath)
 	if absErr != nil {
-		return fmt.Sprintf("Error: failed to resolve absolute path for %s: %v", savedPath, absErr), true
+		return fmt.Sprintf("Error: failed to resolve absolute path for %s: %v", savedPath, absErr), true, true
 	}
 
 	result := make(map[string]interface{}, len(resMap)+2)
@@ -727,5 +816,15 @@ func processScreenshotResult(res interface{}, err error, args map[string]interfa
 		result["dataUrl"] = dataURL
 	}
 
-	return formatToolResult(result, nil)
+	return result, false, false
+}
+
+func processScreenshotResult(res interface{}, err error, args map[string]interface{}) (string, bool) {
+	val, isRawText, isErr := processScreenshotResultValue(res, err, args)
+	if isErr || isRawText {
+		if str, ok := val.(string); ok {
+			return str, isErr
+		}
+	}
+	return formatToolResult(val, nil)
 }

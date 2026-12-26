@@ -15,8 +15,8 @@ for known sequences and `--format json` for individual commands.
 ## Fast path
 
 ```bash
-# Start or verify the bridge
-agent-pilot service status
+# Start or verify Native Messaging Host & IPC socket (zero TCP port; service optional for WS fallback)
+agent-pilot native-host status
 
 # Always create a controlled tab first; capture the returned tab id
 agent-pilot open http://127.0.0.1:3000
@@ -55,7 +55,7 @@ agent-pilot click '#submit' --tab 123 --port 58766 --instance-id browser_...
 # Compact diagnostics
 agent-pilot devtools status --tab 123
 
-# Clean up tabs created by the workflow
+# Leave your group's primary tab open for reuse; close extra parallel tabs or when asked
 agent-pilot close --tab 123
 ```
 
@@ -99,7 +99,7 @@ If `tabs` returns an empty list, it normally means no tab has been opened or gra
 ## Choose the execution engine
 
 - `snapshot`, `inspect`, `fill`, `type`, `scroll`, `wait`, and normal `evaluate` use the synthetic DOM path and do not need a debugger.
-- `click` and `drag` are synthetic by default. Add `--via cdp` for cross-origin iframes, canvas, WebGL, or trusted input; use `--via auto` when fallback is desirable.
+- `click` and `drag` are synthetic by default (coordinate-only `drag` auto-selects CDP and scales timeout dynamically `25s..120s`). Add `--via cdp` for cross-origin iframes, canvas, WebGL, or trusted input; use `--via auto` when fallback is desirable.
 - `screenshot` of a background tab, `dialog`, `emulate`, `resize`, `network`, `trace`, `metrics`, and `heap` require CDP.
 - Check availability with `agent-pilot cdp status --tab <id>` only before a CDP-dependent operation.
 

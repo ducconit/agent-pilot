@@ -578,6 +578,24 @@ try {
     "Masks sk-svcacct- keys and URL query refresh_token parameters"
   );
 
+  // 35. Idempotency for GitHub PAT (11-char prefix) and URL query secret param
+  const ghPat = "github_pat_11ABCDEFG01234567890_abcdefghijklmnopqrstuvwxyz01234567890123456789";
+  const ghJsonOnce = maskString(`{"token": "${ghPat}"}`);
+  const ghJsonTwice = maskString(ghJsonOnce.text);
+  const urlOnce = maskString("https://example.com/api?token=secret123456&user=bob");
+  const urlTwice = maskString(urlOnce.text);
+  record(
+    "35. Idempotency for GitHub PAT JSON & URL Secret Parameter",
+    ghJsonOnce.masked &&
+    !ghJsonTwice.masked &&
+    ghJsonTwice.text === ghJsonOnce.text &&
+    ghJsonTwice.text.includes("github_pat_******************** [MASKED_SECRET: GitHub Token]") &&
+    urlOnce.masked &&
+    !urlTwice.masked &&
+    urlTwice.text === urlOnce.text,
+    "Re-masking github_pat_ JSON and URL query params preserves exact original marker"
+  );
+
   recorder.summarize();
   recorder.exitIfFailed();
 

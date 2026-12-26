@@ -6,11 +6,15 @@
 package bridge
 
 import (
+	"context"
+	"errors"
 	"log"
 	"net"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/ducconit/agent-pilot/cli/config"
@@ -62,8 +66,38 @@ func BridgeReachable(port int) bool {
 	return true
 }
 
-// DispatchCommand routes the command either via local in-memory bridge or forwarder HTTP
+// DispatchCommand routes the command either via local in-memory bridge or forwarder HTTP.
 func DispatchCommand(method string, params map[string]interface{}, port int) (interface{}, error) {
+	return DispatchCommandContext(context.Background(), method, params, port)
+}
+
+func isDialOrMissingError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ENOENT) || errors.Is(err, os.ErrNotExist) {
+		return true
+	}
+	if opErr, ok := errors.AsType[*net.OpError](err); ok && opErr.Op == "dial" {
+		return true
+	}
+	return false
+}
+
+func isLocalOnlyBridgeMethod(method string) bool {
+	switch method {
+	case "ping", "feedback.save", "feedback.push", "feedback.pending", "feedback.wait":
+		return true
+	default:
+		return false
+	}
+}
+
+// DispatchCommandContext routes the command with caller cancellation propagation.
+func DispatchCommandContext(ctx context.Context, method string, params map[string]interface{}, port int) (interface{}, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if params == nil {
 		params = make(map[string]interface{})
 	}
@@ -106,23 +140,52 @@ func DispatchCommand(method string, params map[string]interface{}, port int) (in
 		port = config.DefaultBridgePort()
 	}
 
-	addr := net.JoinHostPort(config.DefaultHost, strconv.Itoa(port))
-	if BridgeReachable(port) {
-		// Master bridge is running on port -> forward via HTTP
-		return ForwardCommandToActiveServer(method, params, port)
+	preferIPC := config.ShouldPreferIPC(port)
+	sockPath := ""
+	if preferIPC {
+		sockPath = config.DefaultBridgeSocketPath()
+	}
+	ownsIPC := preferIPC && sockPath != "" && ActiveBridgeSocket() == sockPath
+	instanceID, _ := params["instanceId"].(string)
+
+	// Fast path: if this process owns the IPC socket or TCP bridge on port,
+	// execute directly in-process without loopback HTTP or TCP probes.
+	if ownsIPC || (int(activeBridgePort.Load()) == port && (isLocalOnlyBridgeMethod(method) || getClientByID(instanceID) != nil || !preferIPC || !IPCBridgeReachable(sockPath))) {
+		res, _, err := executeBridgeCommandInProcess(ctx, method, params)
+		return res, err
 	}
 
+	// Primary Hybrid IPC path: try the portless Unix domain socket owned by the
+	// Chrome Native Messaging host before falling back to localhost TCP.
+	if preferIPC && sockPath != "" {
+		res, ipcErr := ForwardCommandToUnixServerContext(ctx, method, params, sockPath)
+		if ipcErr == nil || !isDialOrMissingError(ipcErr) {
+			return res, ipcErr
+		}
+	}
+
+	// Secondary TCP path: optimistic keep-alive forward to master bridge; fall
+	// back to starting an embedded bridge only on dial/connection-refused errors.
+	res, fwdErr := ForwardCommandToActiveServerContext(ctx, method, params, port)
+	if fwdErr == nil || !isDialOrMissingError(fwdErr) {
+		return res, fwdErr
+	}
+
+	addr := net.JoinHostPort(config.DefaultHost, strconv.Itoa(port))
 	// Master bridge is NOT running -> start embedded bridge in background
 	ensureEmbeddedBridgeRunning(port, addr)
 	if useDevtoolsHost(method, params) {
-		return dispatchLocalCommand(method, params)
+		res, _, err := executeBridgeCommandInProcess(ctx, method, params)
+		return res, err
 	}
 
 	// Give the Chrome Extension a brief window to connect to the newly started
 	// embedded server before failing with "no Chrome Extension connected".
-	instanceID, _ := params["instanceId"].(string)
 	clientDeadline := time.Now().Add(config.EmbeddedClientWaitBudget)
 	for time.Now().Before(clientDeadline) {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		if getClientByID(instanceID) != nil {
 			break
 		}
@@ -130,7 +193,8 @@ func DispatchCommand(method string, params map[string]interface{}, port int) (in
 	}
 
 	// Now try dispatching
-	return dispatchLocalCommand(method, params)
+	res, _, err := executeBridgeCommandInProcess(ctx, method, params)
+	return res, err
 }
 
 // DispatchFeedbackWait routes a feedback long-poll either to an external master
@@ -138,17 +202,36 @@ func DispatchCommand(method string, params map[string]interface{}, port int) (in
 // it) or to the in-process feedback waiter after ensuring the embedded bridge
 // server is listening.
 func DispatchFeedbackWait(timeout int, tabID interface{}, port int) (interface{}, error) {
+	return DispatchFeedbackWaitContext(context.Background(), timeout, tabID, port)
+}
+
+// DispatchFeedbackWaitContext routes a feedback long-poll with caller cancellation.
+func DispatchFeedbackWaitContext(ctx context.Context, timeout int, tabID interface{}, port int) (interface{}, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if port <= 0 {
 		port = config.DefaultBridgePort()
 	}
 
-	// If this process is already running the bridge on port, wait directly in-process.
-	if int(activeBridgePort.Load()) == port {
-		return feedback.WaitForFeedback(timeout, tabID), nil
+	// If this process is already running the bridge on port or IPC socket, wait directly in-process.
+	preferIPC := config.ShouldPreferIPC(port)
+	sockPath := ""
+	if preferIPC {
+		sockPath = config.DefaultBridgeSocketPath()
+	}
+	if int(activeBridgePort.Load()) == port || (preferIPC && sockPath != "" && ActiveBridgeSocket() == sockPath) {
+		return feedback.WaitForFeedbackWithContext(ctx, timeout, tabID), nil
+	}
+	if preferIPC && sockPath != "" && IPCBridgeReachable(sockPath) {
+		return ForwardCommandToUnixServerContext(ctx, "feedback.wait", map[string]interface{}{
+			"timeout": timeout,
+			"tabId":   tabID,
+		}, sockPath)
 	}
 
 	if BridgeReachable(port) {
-		return ForwardCommandToActiveServer("feedback.wait", map[string]interface{}{
+		return ForwardCommandToActiveServerContext(ctx, "feedback.wait", map[string]interface{}{
 			"timeout": timeout,
 			"tabId":   tabID,
 		}, port)
@@ -156,5 +239,5 @@ func DispatchFeedbackWait(timeout int, tabID interface{}, port int) (interface{}
 
 	addr := net.JoinHostPort(config.DefaultHost, strconv.Itoa(port))
 	ensureEmbeddedBridgeRunning(port, addr)
-	return feedback.WaitForFeedback(timeout, tabID), nil
+	return feedback.WaitForFeedbackWithContext(ctx, timeout, tabID), nil
 }

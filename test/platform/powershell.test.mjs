@@ -86,10 +86,7 @@ if (!pwsh) {
 console.log(`✓ Using PowerShell runtime: ${pwsh.cmd} (v${pwsh.version})`);
 
 // 3. Run Parser AST Check & Simulation Test
-let simScript = path.join(ROOT_DIR, "test", "platform", "test_windows_installer.ps1");
-if (!fs.existsSync(simScript)) {
-  simScript = path.join(ROOT_DIR, "scripts", "test_windows_installer.ps1");
-}
+const simScript = path.join(ROOT_DIR, "test", "platform", "test_windows_installer.ps1");
 
 try {
   console.log("\n▶ Running test_windows_installer.ps1...");

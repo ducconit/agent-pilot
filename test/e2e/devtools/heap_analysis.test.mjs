@@ -41,6 +41,35 @@ try {
   assert.equal(query.total, 1);
   assert.equal(query.objects[0].name, "Detached HTMLDivElement");
 
+  const queryByClass = await analyzeHeapSnapshot({ filePath: firstPath, action: "query", className: "App" });
+  assert.equal(queryByClass.total, 1);
+  assert.equal(queryByClass.objects[0].name, "App");
+
+  const contexts = await analyzeHeapSnapshot({ filePath: firstPath, action: "contexts" });
+  assert.equal(contexts.total, 1);
+  assert.equal(contexts.objects[0].name, "NativeContext");
+
+  // Sparse V8 ID >= nodeCount must resolve to exact node start offset (not offset + id field)
+  const sparsePath = path.join(tempDir, "sparse.heapsnapshot");
+  await fs.writeFile(sparsePath, JSON.stringify({
+    snapshot: { meta },
+    strings,
+    nodes: [
+      2, 1, 101, 0, 0, 0, 0,
+      1, 2, 205, 420, 0, 0, 0
+    ],
+    edges: []
+  }));
+  const sparseDetails = await analyzeHeapSnapshot({ filePath: sparsePath, action: "details", nodeId: 205 });
+  assert.equal(sparseDetails.node.id, 205);
+  assert.equal(sparseDetails.node.name, "App");
+  assert.equal(sparseDetails.node.selfSize, 420);
+
+  // Relative path close_snapshot must match cached absolute path
+  const relSparse = path.relative(process.cwd(), sparsePath);
+  const sparseClosed = await analyzeHeapSnapshot({ action: "close_snapshot", filePath: relSparse });
+  assert.equal(sparseClosed.closed, true);
+
   const details = await analyzeHeapSnapshot({ filePath: firstPath, action: "details", nodeId: 1 });
   assert(details.outgoing.some(edge => edge.name === "child"));
 

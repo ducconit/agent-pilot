@@ -11,15 +11,19 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
-	"github.com/ducconit/agent-pilot/cli/bridge"
-	"github.com/ducconit/agent-pilot/cli/config"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 
+	"github.com/ducconit/agent-pilot/cli/bridge"
+	"github.com/ducconit/agent-pilot/cli/config"
 	"github.com/ducconit/agent-pilot/cli/mcp"
+	"github.com/ducconit/agent-pilot/cli/nativehost"
 	"github.com/spf13/cobra"
 )
 
@@ -51,6 +55,20 @@ func isCLIJSONOutput() bool {
 
 // Run executes the CLI with the given arguments (os.Args[1:]).
 func Run(args []string) {
+	// Intercept Chrome Native Messaging invocations BEFORE Cobra or any log/print
+	// can touch stdout, keeping Chrome's binary length-prefixed framing spotless.
+	if ok, origin := isNativeMessagingInvocation(args); ok {
+		nativeOut := os.Stdout
+		os.Stdout = os.Stderr
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if err := nativehost.Run(ctx, os.Stdin, nativeOut, origin); err != nil {
+			fmt.Fprintln(os.Stderr, err.Error())
+			os.Exit(1)
+		}
+		return
+	}
+
 	defer bridge.CloseDevtoolsHost()
 	_ = config.SetBridgePortOverride(0)
 	config.SetInstanceIDOverride("")
@@ -113,7 +131,7 @@ func newLeafCommand(name string, aliases []string, run func(args []string) error
 			}
 			filteredArgs, opts, err := extractProcessOptions(args)
 			if err != nil {
-				return fmt.Errorf("❌ Invalid bridge port: %v", err)
+				return fmt.Errorf("❌ Invalid option: %v", err)
 			}
 			if opts.Port > 0 {
 				if err := config.SetBridgePortOverride(opts.Port); err != nil {
@@ -351,6 +369,7 @@ func newRootCommand() *cobra.Command {
 		newBatchCommand(),
 		newServerCommand(),
 		newServiceCommand(),
+		newNativeHostCommand(),
 		newVersionCommand(),
 		newMCPCommand(),
 		newExportMCPCommand(),
@@ -358,45 +377,83 @@ func newRootCommand() *cobra.Command {
 	return root
 }
 
-// legacyLongFlags is the fixed allowlist of long flag names that may be written
-// with a single dash (e.g. -tab). Only these names are rewritten to double-dash
-// form; single-letter shorthands that are not listed here are left untouched.
-var legacyLongFlags = []string{
-	"active", "tab", "x", "y", "via", "clear", "enter", "selector", "sel",
-	"steps", "hold", "from-x", "from-y", "to-x", "to-y", "prompt", "file",
-	"max", "format", "mode", "o", "output", "clip", "text", "state", "timeout",
-	"wait", "sleep", "wait-ms", "sleep-ms", "wait-for", "wait-text", "ms",
-	"dx", "dy", "styles", "include-styles", "submit",
-	"action", "name", "network", "cpu", "theme", "filter", "method", "type", "bridge-port", "instance-id", "agent-id", "agent-name", "agent",
-	"limit", "categories", "enabled", "path", "force", "agy", "antigravity",
-	"gc", "port", "step", "step-id", "operation", "index", "title", "url", "steps",
-	"level", "load-timeout", "version", "json", "short", "all", "delay", "delay-ms", "repeat",
-	"arrow", "arrows", "callout", "callouts", "badge", "badges", "box", "boxes", "rect",
-	"circle", "circles", "ellipse", "icon", "icons", "redact", "redactions", "spotlight", "dim",
-	"caption", "caption-pos", "caption-position", "position", "pos", "desc", "description", "highlight", "highlight-selector",
-	"errors-only", "exclude-static", "summary", "network-idle", "idle-ms", "all-nav", "include-static",
+// legacyLongFlagsSet is the fixed allowlist of long flag names that may be written
+// with a single dash (e.g. -tab). Using a map avoids duplicate entries and O(N) scans.
+var legacyLongFlagsSet = map[string]struct{}{
+	"active": {}, "tab": {}, "x": {}, "y": {}, "via": {}, "clear": {}, "enter": {}, "selector": {}, "sel": {},
+	"steps": {}, "hold": {}, "from-x": {}, "from-y": {}, "to-x": {}, "to-y": {}, "prompt": {}, "file": {},
+	"max": {}, "format": {}, "mode": {}, "o": {}, "output": {}, "clip": {}, "text": {}, "state": {}, "timeout": {},
+	"wait": {}, "sleep": {}, "wait-ms": {}, "sleep-ms": {}, "wait-for": {}, "wait-text": {}, "ms": {},
+	"dx": {}, "dy": {}, "styles": {}, "include-styles": {}, "submit": {},
+	"action": {}, "name": {}, "network": {}, "cpu": {}, "theme": {}, "filter": {}, "method": {}, "type": {},
+	"bridge-port": {}, "instance-id": {}, "agent-id": {}, "agent-name": {}, "agent": {},
+	"limit": {}, "categories": {}, "enabled": {}, "path": {}, "force": {}, "agy": {}, "antigravity": {},
+	"gc": {}, "port": {}, "step": {}, "step-id": {}, "operation": {}, "index": {}, "title": {}, "url": {},
+	"level": {}, "load-timeout": {}, "version": {}, "json": {}, "short": {}, "all": {}, "delay": {}, "delay-ms": {}, "repeat": {},
+	"arrow": {}, "arrows": {}, "callout": {}, "callouts": {}, "badge": {}, "badges": {}, "box": {}, "boxes": {}, "rect": {},
+	"circle": {}, "circles": {}, "ellipse": {}, "icon": {}, "icons": {}, "redact": {}, "redactions": {}, "spotlight": {}, "dim": {},
+	"caption": {}, "caption-pos": {}, "caption-position": {}, "position": {}, "pos": {}, "desc": {}, "description": {},
+	"highlight": {}, "highlight-selector": {},
+	"errors-only": {}, "exclude-static": {}, "summary": {}, "network-idle": {}, "idle-ms": {}, "all-nav": {}, "include-static": {},
+	"extension-id": {}, "browser": {}, "binary": {}, "user-data-dir": {},
+}
+
+// legacyValueFlags skip rewriting the immediately following argument token so
+// literal user values like `--text -name` or `--caption -step` are preserved.
+var legacyValueFlags = map[string]struct{}{
+	"text": {}, "caption": {}, "desc": {}, "description": {}, "title": {},
+	"selector": {}, "sel": {}, "prompt": {}, "url": {}, "file": {}, "f": {},
+	"o": {}, "output": {}, "path": {}, "filter": {}, "agent": {}, "agent-name": {},
+	"agent-id": {}, "instance-id": {}, "submit": {}, "wait-text": {}, "wait-for": {},
+	"step": {}, "step-id": {},
+	"extension-id": {}, "browser": {}, "binary": {}, "user-data-dir": {},
 }
 
 // normalizeLegacyFlags rewrites any token that is exactly "-<name>" or starts
-// with "-<name>=" into "--<name>…" for the names in legacyLongFlags. This keeps
-// the historic `agent-pilot click -tab 1 -x 2` spellings working while pflag/
-// Cobra (and help output) only ever see the long form.
+// with "-<name>=" into "--<name>…" for the names in legacyLongFlagsSet. It stops
+// at "--" and skips values immediately following value flags so user strings
+// are never corrupted.
 func normalizeLegacyFlags(args []string) []string {
 	out := make([]string, len(args))
 	copy(out, args)
+	skipNext := false
 	for i, a := range out {
-		if len(a) < 2 || a[0] != '-' || a[1] == '-' {
+		if skipNext {
+			skipNext = false
+			continue
+		}
+		if a == "--" {
+			break
+		}
+		if len(a) < 2 || a[0] != '-' {
+			continue
+		}
+		if a[1] == '-' {
+			name := a[2:]
+			if j := strings.IndexByte(name, '='); j >= 0 {
+				name = name[:j]
+			} else if _, takesVal := legacyValueFlags[name]; takesVal {
+				skipNext = true
+			}
 			continue
 		}
 		rest := a[1:]
 		name := rest
+		hasEq := false
 		if j := strings.IndexByte(rest, '='); j >= 0 {
 			name = rest[:j]
+			hasEq = true
 		}
-		for _, lf := range legacyLongFlags {
-			if name == lf {
-				out[i] = "-" + a
-				break
+		if _, ok := legacyLongFlagsSet[name]; ok {
+			out[i] = "-" + a
+			if !hasEq {
+				if _, takesVal := legacyValueFlags[name]; takesVal {
+					skipNext = true
+				}
+			}
+		} else if !hasEq {
+			if _, takesVal := legacyValueFlags[name]; takesVal {
+				skipNext = true
 			}
 		}
 	}

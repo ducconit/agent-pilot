@@ -7,7 +7,6 @@
 import {
   attachedTabs,
   DEFAULTS,
-  LIMITS,
   NO_TARGET_TAB_ERROR,
   logDebug
 } from "../constants.js";
@@ -23,6 +22,7 @@ import {
 } from "../cdp-manager.js";
 import { sendTabMessageWithRetry } from "../tab-manager.js";
 import { getPositiveNumber } from "../batch-validation.js";
+import { buildSettleMessage, buildSnapshotMessage } from "../snapshot-helpers.js";
 import { waitForNetworkIdle } from "./devtools.js";
 
 const DEFAULT_EVAL_SCRIPTING_TIMEOUT_MS = 10000;
@@ -94,7 +94,6 @@ export async function evaluateInTab(tabId, script, broadcastFn = null, evalArgsO
                 for (const desc of descriptors) {
                   if (desc && desc.kind === "element" && desc.attr && desc.prefix) {
                     const el = document.querySelector(`[${desc.attr}="${desc.prefix}"]`);
-                    if (el) el.removeAttribute(desc.attr);
                     resolvedArgs.push(el);
                   } else {
                     resolvedArgs.push(desc ? desc.value : undefined);
@@ -288,10 +287,10 @@ export async function runInlineWait(client, tabId, params = {}) {
   }
 
   if (wantsSettle && client && typeof client.sendTabMessageWithRetry === "function") {
-    const settleMsg = { action: "wait_for_settle" };
-    if (quietMs !== undefined && quietMs !== null) settleMsg.quietMs = quietMs;
-    if (settleTimeoutMs !== undefined && settleTimeoutMs !== null) settleMsg.timeoutMs = settleTimeoutMs;
-    settleResult = await client.sendTabMessageWithRetry(tabId, settleMsg);
+    const settleMsg = buildSettleMessage(params);
+    if (settleMsg) {
+      settleResult = await client.sendTabMessageWithRetry(tabId, settleMsg);
+    }
   }
 
   if (sleepMs > 0) {
@@ -302,24 +301,7 @@ export async function runInlineWait(client, tabId, params = {}) {
   let snapshot = undefined;
   if (includeSnapshot && client && typeof client.sendTabMessageWithRetry === "function") {
     try {
-      const wantsDiff = Boolean(wantsSnapshotDiff || params.diff);
-      const explicitMax = params.snapshotMaxElements ?? params.maxElements;
-      const snapMsg = {
-        action: "get_snapshot",
-        format: params.snapshotFormat || "text",
-        diff: wantsDiff,
-        resetBaseline: Boolean(params.resetBaseline)
-      };
-      if (explicitMax !== undefined && explicitMax !== null && explicitMax !== "") {
-        snapMsg.maxElements = explicitMax;
-      } else if (!wantsDiff) {
-        snapMsg.maxElements = LIMITS.SNAPSHOT_MAX_ELEMENTS_DEFAULT;
-      }
-      if (params.diffThreshold !== undefined && params.diffThreshold !== null) {
-        snapMsg.diffThreshold = params.diffThreshold;
-      }
-      if (params.agentId) snapMsg.agentId = params.agentId;
-      if (params.baselineScope) snapMsg.baselineScope = params.baselineScope;
+      const snapMsg = buildSnapshotMessage(params, { formatKey: "snapshotFormat" });
       const snapRes = await client.sendTabMessageWithRetry(tabId, snapMsg);
       snapshot = snapRes?.result !== undefined ? snapRes.result : snapRes;
     } catch (err) {
@@ -521,9 +503,10 @@ export const pageInputHandlers = {
   "page.drag": async (client, params, respond) => {
     const tabId = await client.getTargetTabId(params.tabId, params.agentId);
     if (!tabId) return respond(null, new Error(NO_TARGET_TAB_ERROR));
-    const via = client.normalizeVia(params);
     const fromSelector = params.from || params.fromSelector;
     const toSelector = params.to || params.toSelector;
+    const hasCoords = (params.fromX !== undefined && params.fromY !== undefined) || (params.toX !== undefined && params.toY !== undefined);
+    const via = !params.via && hasCoords && (!fromSelector || !toSelector) ? "cdp" : client.normalizeVia(params);
     const syntheticDrag = () =>
       client.sendTabMessageWithRetry(tabId, {
         action: "virtual_drag",
@@ -556,6 +539,7 @@ export const pageInputHandlers = {
         );
         await ensureCdpAttached(tabId, client.broadcastFn);
         dragRes = await dispatchCdpMouseDrag(tabId, fromPoint.x, fromPoint.y, toPoint.x, toPoint.y, {
+          button: params.button || "left",
           steps: params.steps || DEFAULTS.DRAG_STEPS_CDP,
           holdMs: params.holdMs || params.hold || 0
         });

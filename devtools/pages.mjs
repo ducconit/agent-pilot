@@ -411,27 +411,69 @@ export async function pageCommand(tab, method, p) {
       break;
     case "page.pressKey": {
       if (p.selector) { const handle = await element(tab, p.selector); try { await handle.focus(); } finally { await handle.dispose(); } }
-      const keys = String(p.key).split("+");
-      try { for (const key of keys.slice(0, -1)) await page.keyboard.down(key); await page.keyboard.press(keys.at(-1)); }
-      finally { for (const key of keys.slice(0, -1).reverse()) await page.keyboard.up(key); }
+      const mapKey = (raw) => {
+        const k = String(raw || "").trim();
+        const lower = k.toLowerCase();
+        if (lower === "ctrl") return "Control";
+        if (lower === "cmd" || lower === "command" || lower === "win") return "Meta";
+        if (lower === "option") return "Alt";
+        if (lower === "esc") return "Escape";
+        if (lower === "del") return "Delete";
+        if (lower === "space") return " ";
+        return k;
+      };
+      const seq = Array.isArray(p.keys) && p.keys.length > 0 ? p.keys : [p.key];
+      const repeat = Math.max(1, Math.min(100, Number(p.repeat) || 1));
+      const delayMs = Math.max(0, Math.min(5000, Number(p.delayMs ?? p.delay) || 0));
+      for (let r = 0; r < repeat; r++) {
+        for (let i = 0; i < seq.length; i++) {
+          let combo = String(seq[i] || "");
+          let parts;
+          if (combo === "+") parts = ["+"];
+          else if (combo.endsWith("++")) parts = [...combo.slice(0, -2).split("+").filter(Boolean), "+"];
+          else parts = combo.split("+").filter(Boolean);
+          const keys = parts.map(mapKey);
+          try {
+            for (const key of keys.slice(0, -1)) await page.keyboard.down(key);
+            if (keys.length > 0) await page.keyboard.press(keys.at(-1));
+          } finally {
+            for (const key of keys.slice(0, -1).reverse()) await page.keyboard.up(key);
+          }
+          if (delayMs > 0) await new Promise((res) => setTimeout(res, delayMs));
+        }
+      }
       break;
     }
     case "page.scroll": await page.mouse.wheel({ deltaX: Number(p.deltaX) || 0, deltaY: Number(p.deltaY) || 0 }); break;
     case "page.drag": {
       let from = { x: p.fromX, y: p.fromY }, to = { x: p.toX, y: p.toY };
-      for (const [key, selector] of [["from", p.from], ["to", p.to]]) if (selector) {
+      for (const [key, selector] of [["from", p.from || p.fromSelector], ["to", p.to || p.toSelector]]) if (selector) {
         const handle = await element(tab, selector);
         try { const box = await handle.boundingBox(); if (!box) throw new Error(`Element is not visible: ${selector}`); const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }; if (key === "from") from = point; else to = point; }
         finally { await handle.dispose(); }
       }
-      await page.mouse.move(from.x, from.y); await page.mouse.down();
-      try { await page.mouse.move(to.x, to.y, { steps: Math.min(120, Math.max(2, p.steps || 12)) }); tab.lastCursor = { x: to.x, y: to.y }; }
-      finally { await page.mouse.up(); }
+      if (!Number.isFinite(Number(from.x)) || !Number.isFinite(Number(from.y)) || !Number.isFinite(Number(to.x)) || !Number.isFinite(Number(to.y))) {
+        throw new Error("page.drag requires valid source and target coordinates or selectors");
+      }
+      const button = p.button || "left";
+      const holdMs = Math.max(0, Math.min(10000, Number(p.holdMs ?? p.hold) || 0));
+      await page.mouse.move(Number(from.x), Number(from.y));
+      await page.mouse.down({ button });
+      try {
+        await page.mouse.move(Number(to.x), Number(to.y), { steps: Math.min(120, Math.max(2, Number(p.steps) || 12)) });
+        if (holdMs > 0) await new Promise((res) => setTimeout(res, holdMs));
+        tab.lastCursor = { x: Number(to.x), y: Number(to.y) };
+      } finally {
+        await page.mouse.up({ button });
+      }
       break;
     }
     case "page.waitFor": {
       const wantsSettle = Boolean(p.settle) || (typeof p.settle === "number" && p.settle > 0);
-      if (p.selector) await page.waitForSelector(p.selector, { visible: p.state !== "attached" && p.state !== "hidden", hidden: p.state === "hidden", timeout: p.timeoutMs || 10000 });
+      if (p.selector) {
+        const handle = await page.waitForSelector(p.selector, { visible: p.state !== "attached" && p.state !== "hidden", hidden: p.state === "hidden", timeout: p.timeoutMs || 10000 });
+        await handle?.dispose().catch(() => {});
+      }
       else if (p.text) await page.waitForFunction((text, hidden) => !!document.body?.innerText.includes(text) !== hidden, { timeout: p.timeoutMs || 10000 }, p.text, p.state === "hidden");
       if (wantsSettle) {
         const settleRes = await waitForSettleInPage(tab, p);
@@ -444,10 +486,12 @@ export async function pageCommand(tab, method, p) {
       if (p.accept === false || p.action === "dismiss") await tab.dialog.dismiss(); else await tab.dialog.accept(p.promptText);
       tab.dialog = null; break;
     case "page.uploadFile": {
+      const { validateSafeReadPath } = await import("./artifacts.mjs");
+      const safeFiles = await Promise.all((p.files || []).map((f) => validateSafeReadPath(f, { maxBytes: 50 * 1024 * 1024 })));
       const handle = await element(tab, p.selector);
       try { const isInput = await handle.evaluate(el => el.tagName === "INPUT" && el.type === "file");
-        if (isInput) await handle.uploadFile(...p.files);
-        else { const chooser = page.waitForFileChooser(); await handle.click(); await (await chooser).accept(p.files); }
+        if (isInput) await handle.uploadFile(...safeFiles);
+        else { const chooser = page.waitForFileChooser(); await handle.click(); await (await chooser).accept(safeFiles); }
       } finally { await handle.dispose(); }
       break;
     }
@@ -568,7 +612,19 @@ export async function pageCommand(tab, method, p) {
       return detail;
     }
     case "devtools.getData": return { tabId: tab.tabId, console: tab.console.slice(-(p.limit || 100)), network: [...tab.requests.values()].slice(-(p.limit || 100)) };
-    case "performance.metrics": await client.send("Performance.enable"); return { metrics: Object.fromEntries((await client.send("Performance.getMetrics")).metrics.map(m => [m.name, m.value])) };
+    case "performance.metrics": {
+      await client.send("Performance.enable");
+      const metrics = Object.fromEntries((await client.send("Performance.getMetrics")).metrics.map(m => [m.name, m.value]));
+      const memory = {
+        jsHeapUsedMB: Number(((metrics.JSHeapUsedSize || 0) / (1024 * 1024)).toFixed(2)),
+        jsHeapTotalMB: Number(((metrics.JSHeapTotalSize || 0) / (1024 * 1024)).toFixed(2)),
+        domNodes: metrics.Nodes || 0,
+        jsEventListeners: metrics.JSEventListeners || 0,
+        documents: metrics.Documents || 0,
+        frames: metrics.Frames || 0
+      };
+      return { metrics, memory };
+    }
     case "memory.collectGarbage": await client.send("HeapProfiler.collectGarbage"); break;
     case "memory.heapCapability": {
       try {
@@ -641,6 +697,7 @@ export async function pageCommand(tab, method, p) {
       }
       finally {
         client.off("HeapProfiler.addHeapSnapshotChunk", listener);
+        await writes.catch(() => {});
         await file.close();
         if (!snapshotComplete) await fs.unlink(filePath).catch(() => {});
       }

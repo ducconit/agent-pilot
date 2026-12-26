@@ -179,17 +179,37 @@
     loupeRgb = document.getElementById("agent-pilot-loupe-rgb");
   }
 
+  let snapshotRequestSeq = 0;
+  let loupeMoveRaf = 0;
+  let pendingLoupeCoords = null;
+
+  function releaseSnapshotCanvas() {
+    if (snapshotCanvas) {
+      snapshotCanvas.width = 0;
+      snapshotCanvas.height = 0;
+      snapshotCanvas = null;
+    }
+    snapshotCtx = null;
+    isSnapshotReady = false;
+  }
+
   async function refreshSnapshot() {
+    const reqSeq = ++snapshotRequestSeq;
     isSnapshotReady = false;
     try {
       const res = await new Promise((resolve) => {
         chrome.runtime.sendMessage({ action: "capture_screenshot", mode: "visible" }, resolve);
       });
+      if (reqSeq !== snapshotRequestSeq) return;
 
       if (res && res.success && res.dataUrl) {
         await new Promise((resolve) => {
           const img = new Image();
           img.onload = () => {
+            if (reqSeq !== snapshotRequestSeq) {
+              resolve();
+              return;
+            }
             if (!snapshotCanvas) {
               snapshotCanvas = window.__AP_INTERNAL__.createHtmlElement
                 ? window.__AP_INTERNAL__.createHtmlElement("canvas")
@@ -307,23 +327,10 @@
 
       if (width > 0 && height > 0) {
         try {
-          const imgData = snapshotCtx.getImageData(minX, minY, width, height);
-          const data = imgData.data;
-
-          for (let y = 0; y < height; y++) {
-            for (let x = 0; x < width; x++) {
-              const idx = (y * width + x) * 4;
-              const r = data[idx];
-              const g = data[idx + 1];
-              const b = data[idx + 2];
-
-              const gridX = (minX + x) - (sampled.sx - GRID_RADIUS);
-              const gridY = (minY + y) - (sampled.sy - GRID_RADIUS);
-
-              loupeCtx.fillStyle = `rgb(${r}, ${g}, ${b})`;
-              loupeCtx.fillRect(gridX * PIXEL_ZOOM, gridY * PIXEL_ZOOM, PIXEL_ZOOM, PIXEL_ZOOM);
-            }
-          }
+          const dstX = (minX - (sampled.sx - GRID_RADIUS)) * PIXEL_ZOOM;
+          const dstY = (minY - (sampled.sy - GRID_RADIUS)) * PIXEL_ZOOM;
+          loupeCtx.imageSmoothingEnabled = false;
+          loupeCtx.drawImage(snapshotCanvas, minX, minY, width, height, dstX, dstY, width * PIXEL_ZOOM, height * PIXEL_ZOOM);
         } catch (_) {
           loupeCtx.fillStyle = sampled.hex || "#38bdf8";
           loupeCtx.fillRect(0, 0, LOUPE_CANVAS_SIZE, LOUPE_CANVAS_SIZE);
@@ -334,21 +341,18 @@
       loupeCtx.fillRect(0, 0, LOUPE_CANVAS_SIZE, LOUPE_CANVAS_SIZE);
     }
 
-    // 3. Draw grid lines separating individual magnified pixels
+    // 3. Draw grid lines separating individual magnified pixels in one batched stroke
     loupeCtx.strokeStyle = "rgba(255, 255, 255, 0.16)";
     loupeCtx.lineWidth = 1;
+    loupeCtx.beginPath();
     for (let i = 1; i < GRID_COUNT; i++) {
       const p = i * PIXEL_ZOOM;
-      loupeCtx.beginPath();
       loupeCtx.moveTo(p, 0);
       loupeCtx.lineTo(p, LOUPE_CANVAS_SIZE);
-      loupeCtx.stroke();
-
-      loupeCtx.beginPath();
       loupeCtx.moveTo(0, p);
       loupeCtx.lineTo(LOUPE_CANVAS_SIZE, p);
-      loupeCtx.stroke();
     }
+    loupeCtx.stroke();
 
     // 4. Center reticle/target box over the exact targeted pixel.
     // RETICLE_CENTER (=60) is the top-left corner, in canvas px, of the centre source
@@ -384,8 +388,20 @@
     if (!isActive) return;
     lastClientX = e.clientX;
     lastClientY = e.clientY;
-    currentSample = samplePixelAt(e.clientX, e.clientY);
-    renderLoupe(e.clientX, e.clientY, currentSample);
+    pendingLoupeCoords = { x: e.clientX, y: e.clientY };
+    if (loupeMoveRaf) return;
+    const flush = () => {
+      loupeMoveRaf = 0;
+      if (!isActive || !pendingLoupeCoords) return;
+      const { x, y } = pendingLoupeCoords;
+      currentSample = samplePixelAt(x, y);
+      renderLoupe(x, y, currentSample);
+    };
+    if (typeof requestAnimationFrame === "function") {
+      loupeMoveRaf = requestAnimationFrame(flush);
+    } else {
+      flush();
+    }
   }
 
   function onClick(e) {
@@ -447,7 +463,7 @@
     const finalSample = sample || currentSample || sampleFallbackColor(0, 0);
 
     emitPickedColor(finalSample);
-    showToast(`🎨 Đã chọn màu: <b>${finalSample.hex}</b> (đã copy vào clipboard)`);
+    showToast(`🎨 Đã chọn màu: ${finalSample.hex} (đã copy vào clipboard)`);
 
     chrome.runtime.sendMessage({
       type: "EYEDROPPER_STATUS_CHANGED",
@@ -485,14 +501,23 @@
       clearTimeout(scrollDebounce);
       scrollDebounce = null;
     }
+    if (loupeMoveRaf && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(loupeMoveRaf);
+      loupeMoveRaf = 0;
+    }
+    pendingLoupeCoords = null;
+    snapshotRequestSeq++;
 
     if (loupeEl) {
       loupeEl.style.display = "none";
     }
     loupeEl = null;
-    snapshotCanvas = null;
-    snapshotCtx = null;
-    isSnapshotReady = false;
+    loupeCanvas = null;
+    loupeCtx = null;
+    loupeSwatch = null;
+    loupeHex = null;
+    loupeRgb = null;
+    releaseSnapshotCanvas();
     document.documentElement.classList.remove("agent-pilot-eyedropper-active");
 
     if (activeResolve) {
@@ -505,10 +530,14 @@
   async function pickColor(x, y) {
     // 1. Direct one-shot coordinate sampling (Automated AI Agent call)
     if (typeof x === "number" && typeof y === "number") {
-      await refreshSnapshot();
-      const sample = samplePixelAt(x, y);
-      emitPickedColor(sample);
-      return { hex: sample.hex, rgb: sample.rgb, rgba: sample.rgba, hsl: sample.hsl, oklch: sample.oklch };
+      try {
+        await refreshSnapshot();
+        const sample = samplePixelAt(x, y);
+        emitPickedColor(sample);
+        return { hex: sample.hex, rgb: sample.rgb, rgba: sample.rgba, hsl: sample.hsl, oklch: sample.oklch };
+      } finally {
+        releaseSnapshotCanvas();
+      }
     }
 
     // 2. Interactive user loupe mode

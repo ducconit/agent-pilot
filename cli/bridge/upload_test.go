@@ -328,3 +328,46 @@ func TestValidateEvalOutputPathBlocksDotDirsBinariesAndOutsideWorkspace(t *testi
 		}
 	}
 }
+
+func TestUploadAndEvalRejectNestedSymlinkAndDevZero(t *testing.T) {
+	tmpDir := t.TempDir()
+	linkToEtc := filepath.Join(tmpDir, "link_to_etc")
+	if err := os.Symlink("/etc", linkToEtc); err == nil {
+		nestedOut := filepath.Join(linkToEtc, "newdir", "out.json")
+		if _, err := ValidateEvalOutputPath(nestedOut); err == nil {
+			t.Errorf("expected nested symlink escape %q to be rejected", nestedOut)
+		}
+	}
+
+	if _, err := ValidateUploadFilePath("/dev/zero"); err == nil {
+		t.Error("expected /dev/zero upload path to be rejected")
+	}
+
+	devZeroArgs := map[string]interface{}{
+		"selector": "#file",
+		"files":    []string{"/dev/zero"},
+		"via":      "synthetic",
+	}
+	if err := EnrichUploadArgs(devZeroArgs); err == nil {
+		t.Error("expected /dev/zero synthetic upload to fail")
+	}
+
+	// Cumulative multi-file cap check
+	f1 := filepath.Join(tmpDir, "part1.bin")
+	f2 := filepath.Join(tmpDir, "part2.bin")
+	halfPlus := make([]byte, MaxSyntheticUploadBytes/2+1024)
+	if err := os.WriteFile(f1, halfPlus, 0600); err != nil {
+		t.Fatalf("write f1: %v", err)
+	}
+	if err := os.WriteFile(f2, halfPlus, 0600); err != nil {
+		t.Fatalf("write f2: %v", err)
+	}
+	multiArgs := map[string]interface{}{
+		"selector": "#files",
+		"files":    []string{f1, f2},
+		"via":      "synthetic",
+	}
+	if err := EnrichUploadArgs(multiArgs); err == nil {
+		t.Error("expected cumulative upload exceeding MaxSyntheticUploadBytes to be rejected")
+	}
+}

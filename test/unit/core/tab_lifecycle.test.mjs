@@ -140,7 +140,7 @@ const { safelyRemoveTab, getActiveTabId, getTargetTabId, assignTabToAgentGroup, 
   await import("../../../extensions/background/tab-manager.js");
 const { tabsHandlers } = await import("../../../extensions/background/agent-handlers/tabs.js");
 const { navigationHandlers } = await import("../../../extensions/background/batch-navigation.js");
-const { agentControlledTabs, tabLockStates, resolveAgentGroupSpec, AGENT_GROUP_TITLE } = await import("../../../extensions/background/constants.js");
+const { agentControlledTabs, attachedTabs, tabLockStates, resolveAgentGroupSpec, AGENT_GROUP_TITLE } = await import("../../../extensions/background/constants.js");
 
 function makeClient(tabOwners = new Map()) {
   const client = {
@@ -397,8 +397,8 @@ await test("10. same agentId with different agentName never hijacks another grou
   assert.equal(groupMap.get(tabMap.get(res.id).groupId).title, "🤖 QA-Sales");
 });
 
-await test("11. cross-session keep-alive reuses and re-adopts idle tab in same named group", async () => {
-  const { events } = setupChromeMock({
+await test("11. concurrent sessions in same named group never hijack each other's live tab", async () => {
+  const { events, tabMap, groupMap } = setupChromeMock({
     tabs: [
       { id: 1, url: "https://user.test", groupId: -1, windowId: 1, active: true },
       { id: 70, url: "https://ops-old.test", groupId: 15, windowId: 1, active: false }
@@ -417,12 +417,14 @@ await test("11. cross-session keep-alive reuses and re-adopts idle tab in same n
     agentName: "QA-Ops",
     waitUntil: false
   });
-  assert.equal(res.id, 70);
-  assert.equal(res.reused, true);
-  assert.equal(events.some((e) => e.op === "create"), false);
-  assert.equal(client.tabOwners.get(70), newAgentId);
-  assert.equal(client.agentLastTabIds.has(oldAgentId), false);
-  assert.equal(await client.getTargetTabId(70, newAgentId, { agentName: "QA-Ops" }), 70);
+  assert.notEqual(res.id, 70);
+  assert.equal(Boolean(res.reused), false);
+  assert.equal(events.filter((e) => e.op === "create").length, 1);
+  assert.equal(client.tabOwners.get(70), oldAgentId);
+  assert.equal(client.tabOwners.get(res.id), newAgentId);
+  assert.equal(groupMap.get(tabMap.get(res.id).groupId).title, "🤖 QA-Ops");
+  await assert.rejects(() => client.getTargetTabId(70, newAgentId, { agentName: "QA-Ops" }), /owned by another agent/);
+  assert.equal(await client.getTargetTabId(res.id, newAgentId, { agentName: "QA-Ops" }), res.id);
 });
 
 await test("12. user-closed tab transparently recreates a new tab in the same group (normal + mid-flight)", async () => {
@@ -573,4 +575,43 @@ await test("15. follow-up calls with lowercased scoped agentId or name preserve 
   assert.equal(events.filter((e) => e.op === "group").length, 0);
 });
 
-console.log(`\n🎉 ALL ${passed}/15 TAB LIFECYCLE TESTS PASSED!`);
+await test("16. tabs.create pre-attaches CDP debugger on about:blank before navigating to http(s) URL", async () => {
+  attachedTabs.clear();
+  const { events } = setupChromeMock({
+    tabs: [{ id: 1, url: "https://user.test", groupId: -1, windowId: 1, active: true }],
+    groups: []
+  });
+  const callOrder = [];
+  const origCreate = globalThis.chrome.tabs.create;
+  globalThis.chrome.tabs.create = (opts, cb) => {
+    callOrder.push(`create:${opts.url}`);
+    return origCreate(opts, cb);
+  };
+  const origUpdate = globalThis.chrome.tabs.update;
+  globalThis.chrome.tabs.update = (id, props, cb) => {
+    if (props?.url) callOrder.push(`update:${props.url}`);
+    return origUpdate(id, props, cb);
+  };
+  globalThis.chrome.debugger = {
+    getTargets: (cb) => cb([]),
+    attach: (target, _v, cb) => {
+      callOrder.push(`attach:${target.tabId}`);
+      cb();
+    },
+    sendCommand: (_t, _m, _p, cb) => cb({})
+  };
+
+  const client = makeClient();
+  const res = await invokeHandler(tabsHandlers["tabs.create"], client, {
+    url: "http://127.0.0.1:9999/buggy.html",
+    agentId: "agent-preattach",
+    waitUntil: false
+  });
+  assert.equal(callOrder[0], "create:about:blank");
+  const attachIdx = callOrder.findIndex((x) => x === `attach:${res.id}`);
+  const navIdx = callOrder.findIndex((x) => x === "update:http://127.0.0.1:9999/buggy.html");
+  assert.ok(attachIdx >= 0 && navIdx > attachIdx, `expected attach before navigate, got ${JSON.stringify(callOrder)}`);
+  assert.ok(events.some((e) => e.op === "create"));
+});
+
+console.log(`\n🎉 ALL ${passed}/16 TAB LIFECYCLE TESTS PASSED!`);

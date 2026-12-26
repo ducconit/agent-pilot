@@ -5,7 +5,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { ASSETS_DIR } from "../../../scripts/lib/config.mjs";
+import { TEST_ARTIFACTS_DIR } from "../../../scripts/lib/config.mjs";
 
 export async function run({ page, sidepanelPage, tabInfo, record }) {
   console.log("\n--- KIỂM THỬ BỘ CHỤP MÀN HÌNH (SCREENSHOT SUITE) ---");
@@ -119,7 +119,8 @@ export async function run({ page, sidepanelPage, tabInfo, record }) {
   if (shotOk) {
     const base64 = shotRes.dataUrl.replace(/^data:image\/png;base64,/, "");
     const buf = Buffer.from(base64, "base64");
-    const outPath = path.join(ASSETS_DIR, "verified_screenshot.png");
+    fs.mkdirSync(TEST_ARTIFACTS_DIR, { recursive: true });
+    const outPath = path.join(TEST_ARTIFACTS_DIR, "verified_screenshot.png");
     fs.writeFileSync(outPath, buf);
     record("14. Screenshot Suite (Capture, Region Crop, Element Snap, Delegated Clipboard & Auto-Copy)", true, `Kích thước: ${buf.length} bytes, Crop: true, Snap Auto-Off: ${elementSnapTest.autoTurnOff}, Clipboard: ${delegatedCopyTest.success}, Auto-Copy: ${autoCopyToggleTest.canToggle}`);
   } else {

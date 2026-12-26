@@ -266,8 +266,21 @@ export class ScreenshotPanel {
       const ctx = canvas.getContext("2d");
       ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
 
-      const croppedDataUrl = canvas.toDataURL("image/png");
-      this.displayScreenshot(croppedDataUrl, "Đã chụp và cắt vùng thành công!");
+      const finish = () => {
+        const croppedDataUrl = canvas.toDataURL("image/png");
+        this.displayScreenshot(croppedDataUrl, "Đã chụp và cắt vùng thành công!");
+      };
+      if (clip.overlayDataUrl) {
+        const overlayImg = new Image();
+        overlayImg.onload = () => {
+          ctx.drawImage(overlayImg, 0, 0, sw, sh);
+          finish();
+        };
+        overlayImg.onerror = finish;
+        overlayImg.src = clip.overlayDataUrl;
+      } else {
+        finish();
+      }
     };
     img.onerror = () => {
       showToast("Lỗi nạp ảnh để cắt vùng!");

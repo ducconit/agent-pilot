@@ -6,9 +6,11 @@ The `agent-pilot` standalone binary is a zero-dependency CLI written in Go for c
 
 ## 1. Global Flags & Conventions
 
-- **Default Port**: `58765` (WebSocket: `ws://127.0.0.1:58765`, HTTP: `http://127.0.0.1:58765`). Override with `--port` / `--bridge-port` or `AGENT_PILOT_PORT`.
+- **Primary Transport (Native Messaging IPC)**: Connects automatically over `~/.agent-pilot/bridge.sock` (or hashed `$XDG_RUNTIME_DIR/agent-pilot/ap-*.sock` when >96B) with zero open TCP port and zero daemon. Override via `AGENT_PILOT_SOCKET=<path>` or force WebSocket fallback via `AGENT_PILOT_TRANSPORT=ws`.
+- **Fallback WebSocket Port**: `58765` (WebSocket: `ws://127.0.0.1:58765`, HTTP: `http://127.0.0.1:58765`). Override with `--port` / `--bridge-port` or `AGENT_PILOT_PORT` (custom ports stay isolated on TCP).
+- **v1.7.0 Token-Saving & Media Flags**: `--settle`, `--quiet-ms`, `--settle-timeout`, `--diff`, `--snapshot-diff`, `--show-cursor`, `--cursor-target`. Note: `page.drag` scales timeout dynamically (`25s..120s`) and auto-selects `via: "cdp"` for coordinate-only drags.
 - **Instance Pinning (`--instance-id`)**: Pin dispatch to a specific connected Chrome process (or set `AGENT_PILOT_INSTANCE_ID`). An unknown explicit instance fails closed.
-- **Target Tab (`--tab <id>`) & Per-Agent Group Isolation (`🤖 <AgentName>` / `🤖 Agent Pilot`)**: Commands strictly target tabs belonging to the default `🤖 Agent Pilot` tab group or a self-named per-agent group (`🤖 <AgentName>`). Pass `--agent "<name>"` / `--agent-name "<name>"` (or `AGENT_PILOT_AGENT_NAME`) to isolate your agent's tabs into a deterministic color-coded group; pass `--agent-id "<id>"` (or `AGENT_PILOT_AGENT_ID`, auto-derived as `agent:<lower>` when `--agent` is set) for `tabOwners` ownership enforcement and owner-scoped `close --all`. Commands never hijack the user's personal active tab outside agent groups. Specify `--tab <id>` to explicitly target a specific tab, and always run `agent-pilot close` when finished testing to free RAM.
+- **Target Tab (`--tab <id>`) & Per-Agent Group Isolation (`🤖 <AgentName>` / `🤖 Agent Pilot`)**: Commands strictly target tabs belonging to the default `🤖 Agent Pilot` tab group or a self-named per-agent group (`🤖 <AgentName>`). Pass `--agent "<name>"` / `--agent-name "<name>"` (or `AGENT_PILOT_AGENT_NAME`) to isolate your agent's tabs into a deterministic color-coded group; pass `--agent-id "<id>"` (or `AGENT_PILOT_AGENT_ID`, auto-derived as `agent:<lower>` when `--agent` is set) for `tabOwners` ownership enforcement and owner-scoped `close --all`. Commands never hijack the user's personal active tab outside agent groups. Specify `--tab <id>` to explicitly target a specific tab; leave your group's primary tab open for reuse across runs, and close extra parallel tabs (`--new-tab`) or isolated contexts when done (or `agent-pilot close --all` when cleanup is requested).
 - **Output Format**: Commands output user-friendly icons (`✅`, `❌`, `🌐`) by default. Global `--format json` is supported across all CLI commands (for `screenshot`, `--format png|jpeg|webp` selects the image format while `--format json` switches stdout to compact JSON). `batch` and DevTools commands already emit JSON.
 
 ### 1.1 CDP Requirement Matrix (Mandatory vs Optional)
@@ -34,9 +36,17 @@ Notes:
 
 ---
 
-## 2. Background Service Management (`service`)
+## 2. Native Messaging Host (`native-host`) & Optional Background Service (`service`)
 
-Manage the persistent Agent Pilot bridge daemon on your operating system without needing sudo/root:
+Primary transport (zero TCP port, zero daemon):
+
+```bash
+agent-pilot native-host install
+agent-pilot native-host status
+agent-pilot native-host uninstall
+```
+
+Optional WebSocket `58765` fallback daemon:
 
 ```bash
 # Install and enable auto-start on boot

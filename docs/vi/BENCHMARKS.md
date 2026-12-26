@@ -2,132 +2,105 @@
 import { withBase } from 'vitepress'
 </script>
 
-# 📊 Đo Lường Hiệu Năng: MCP vs Standalone CLI (Benchmarks)
+# 📊 Đo Lường Hiệu Năng & Kiểm Chứng Thực Tế
 
-Tài liệu này ghi lại kết quả thực nghiệm so sánh giữa **MCP Server** (`stdio` JSON-RPC) và **Standalone CLI** (`agent-pilot`) trên cùng môi trường Chrome và kịch bản tự động hóa trình duyệt tương đương.
+Báo cáo thực nghiệm so sánh **MCP Classic**, **Pure-Go MCP Code Mode (mặc định)**, **CLI độc lập**, **v1.7.0 Sticky-Ref Diff + Auto-Settle** và các phiên chạy thật trên **Hybrid Native Messaging IPC (Portless, Zero-Daemon)**.
 
 ---
 
-## 🔬 Phương Pháp Đo Lường
+## 1. Hybrid Native Messaging IPC (Portless, Zero-Daemon) — Kiểm Chứng Thực Tế
 
-Cả hai giao thức đều được kiểm thử qua bridge `http://127.0.0.1:58766` trên cùng trang mẫu (`example.com`) với chuỗi 7 bước thao tác giống hệt nhau:
+Tất cả các vòng chạy dưới đây diễn ra trên **1 trình duyệt Chrome duy nhất** qua `~/.agent-pilot/bridge.sock` với **port `58765` hoàn toàn trống** và **không dùng `systemd`**, chạy bằng `agy` CLI (`--model gemini-helium-medium`).
 
-1. **`open`**: Mở một tab nền được kiểm soát và chờ trang tải xong.
-2. **`snapshot`**: Chụp danh sách các phần tử DOM tương tác (tối đa 20 phần tử).
-3. **`scroll`**: Cuộn khung nhìn xuống 300px.
-4. **`evaluate`**: Thực thi biểu thức lấy `title`, `url`, `links` và `textLength`.
-5. **`performance metrics`**: Thu thập chỉ số Core Web Vitals, kích thước bộ nhớ heap và sức khỏe DOM.
-6. **`screenshot`**: Chụp ảnh màn hình khung nhìn hiện tại qua CDP.
-7. **`close`**: Đóng tab và giải phóng bộ nhớ.
+### 1.1 Complex UI + HTML5 `<canvas>` Studio (6 Tác Vụ Thực Tế)
 
-Video và ảnh chụp màn hình thực tế trong quá trình benchmark:
-- <a :href="withBase('/artifacts/browser-comparison/mcp-example-com.mp4')" target="_blank" rel="noopener">🎬 Video thực thi qua MCP</a> · <a :href="withBase('/artifacts/browser-comparison/mcp-example-com.png')" target="_blank" rel="noopener">🖼️ Ảnh chụp MCP</a>
-- <a :href="withBase('/artifacts/browser-comparison/cli-example-com.mp4')" target="_blank" rel="noopener">🎬 Video thực thi qua CLI</a> · <a :href="withBase('/artifacts/browser-comparison/cli-example-com.png')" target="_blank" rel="noopener">🖼️ Ảnh chụp CLI</a>
+Tác vụ: Modal Wizard nhiều bước, Shadow DOM (`<pilot-widget>`), cuộn lồng nhau (`#scroll-item-28`), kéo thả Kanban, vẽ nét hồng trên `<canvas>`, và kéo node `<canvas>` (`(130, 210) → (510, 200)`).
+
+| Vòng chạy | Hoàn thành | Thời gian | Tổng Token | Lỗi Tool | Port `58765` |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Round 1** (phát hiện timeout `page.drag` 15s) | **6 / 6 DONE** | 92.8 s | 39,315 | 0 | `""` (trống) |
+| **Round 2** (sau khi scale timeout `page.drag` `25s..120s`) | **6 / 6 DONE** | **76.0 s (-18.1%)** | **36,950 (-6.0%)** | 0 | `""` (trống) |
+
+### 1.2 Giải Đấu Rắn `<canvas>` 3 Agent Song Song (1 Trình Duyệt, 3 Tab Group)
+
+Ba agent (`Snake-Alpha`, `Snake-Beta`, `Snake-Gamma`) thi đấu **đồng thời** trong **1 cửa sổ Chrome duy nhất** trên 3 Tab Group có màu riêng qua **1 socket `bridge.sock` dùng chung** (không cấp port riêng). Tốc độ tăng sau mỗi lần ăn mồi (`200ms → 55ms`).
+
+| Vòng (Seed) | `Snake-Alpha` | `Snake-Beta` | `Snake-Gamma` | Lỗi | Port `58765` |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Round 1 (`1337`)** | 30 (Lv.31) | **34 (Lv.35, 55ms)** | 21 (Lv.22) | 0 / 3 | `""` |
+| **Round 2 (`4242`)** | **29 (Lv.30)** | 27 (Lv.28) | 20 (Lv.21) | 0 / 3 | `""` |
+| **Round 3 (`9001`)** | **21 (Lv.22)** | 20 (Lv.21) | 20 (Lv.21) | 0 / 3 | `""` |
+| **Tổng điểm** | **80 điểm** | **81 điểm 🏆** | **61 điểm** | **0 / 9** | `""` |
+
+### 1.3 Hình Chụp & Video Thực Tế (Ghi Qua Native IPC)
 
 <div class="ap-feature-grid">
   <div class="ap-feature-card">
-    <div class="ap-feature-badge">VIDEO THỰC THI QUA MCP</div>
-    <video controls preload="metadata" :poster="withBase('/artifacts/browser-comparison/mcp-example-com.png')" style="width: 100%; border-radius: 6px; margin-top: 0.5rem;">
-      <source :src="withBase('/artifacts/browser-comparison/mcp-example-com.mp4')" type="video/mp4" />
+    <div class="ap-feature-badge">VIDEO MP4 // KHÔNG FFMPEG (55 KB, 7.97s)</div>
+    <div class="ap-feature-title">Quay Video Game Rắn &lt;canvas&gt;</div>
+    <video controls preload="metadata" :poster="withBase('/artifacts/showcase/snake-multi-agent.webp')" style="width: 100%; border-radius: 6px; margin-top: 0.5rem;">
+      <source :src="withBase('/artifacts/showcase/snake-multi-agent.mp4')" type="video/mp4" />
     </video>
   </div>
   <div class="ap-feature-card">
-    <div class="ap-feature-badge">VIDEO THỰC THI QUA CLI</div>
-    <video controls preload="metadata" :poster="withBase('/artifacts/browser-comparison/cli-example-com.png')" style="width: 100%; border-radius: 6px; margin-top: 0.5rem;">
-      <source :src="withBase('/artifacts/browser-comparison/cli-example-com.mp4')" type="video/mp4" />
-    </video>
+    <div class="ap-feature-badge">COMPLEX UI + CANVAS // PASS 6/6</div>
+    <div class="ap-feature-title">Kết Quả Round 1 (Vẽ Nét Hồng + Kéo Token)</div>
+    <img :src="withBase('/artifacts/showcase/complex-ui-canvas.webp')" alt="Complex UI và Canvas Studio 6/6" style="width: 100%; border-radius: 6px; margin-top: 0.5rem;" />
+  </div>
+  <div class="ap-feature-card">
+    <div class="ap-feature-badge">SET-OF-MARKS QA // TOÀN TRANG</div>
+    <div class="ap-feature-title">Nhãn @ref + Highlight + Callout + Banner</div>
+    <img :src="withBase('/artifacts/showcase/annotated-som-qa.webp')" alt="Chụp ảnh chú thích Set-of-Marks" style="width: 100%; border-radius: 6px; margin-top: 0.5rem;" />
+  </div>
+  <div class="ap-feature-card">
+    <div class="ap-feature-badge">TAB GROUP ĐA AGENT SONG SONG</div>
+    <div class="ap-feature-title">Đấu Trường Rắn &lt;canvas&gt;</div>
+    <img :src="withBase('/artifacts/showcase/snake-multi-agent.webp')" alt="Đấu trường Rắn đa Agent" style="width: 100%; border-radius: 6px; margin-top: 0.5rem;" />
   </div>
 </div>
 
-> **Ghi chú về "Token Proxy"**: Chỉ số ước lượng token đầu ra được tính theo công thức `ceil(raw_bytes / 4)`, phản ánh dung lượng dữ liệu mà ngữ cảnh mô hình AI phải đọc (chưa bao gồm system prompt ẩn và suy luận nội bộ).
-
 ---
 
-## 📈 Tổng Hợp Kết Quả
+## 2. Pure-Go MCP Code Mode (Mặc Định) vs. Classic Mode
 
-| Kênh Giao Tiếp | Lệnh Thành Công | Thử Lại / Lỗi | Tổng Lệnh | Dung Lượng Thô | Ước Lượng Token | Độ Trễ Thực Thi | Thời Lượng Quay Màn Hình |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **MCP stdio** (`port 58766`) | 7 | 0 | 7 | 8,361 bytes | ≈ 2,091 tokens | 1.419 s | 68.1 s |
-| **CLI** (`port 58766`) | 7 | 1 / 1 | 8 | 3,992 bytes | ≈ 998 tokens | 1.329 s | 61.1 s |
-
-- **Tiết kiệm ngữ cảnh (Context Savings)**: Kết quả đầu ra của CLI tiêu tốn **ít hơn ~52.3% dung lượng dữ liệu** so với MCP.
-- **Tốc độ (Speed)**: CLI thực thi **nhanh hơn ~6.3%** về tổng độ trễ phản hồi.
-
----
-
-## 🔍 Chi Tiết Độ Trễ & Dung Lượng Từng Bước
-
-| Bước Thao Tác | Độ Trễ / Dung Lượng MCP | Độ Trễ / Dung Lượng CLI | Ghi Chú |
-| :--- | :---: | :---: | :--- |
-| `open` | 1,148 ms / 1,186 B | 1,157 ms / 531 B | Cả hai đều chờ trạng thái trang sẵn sàng |
-| `snapshot` | 5 ms / 782 B | 10 ms / 417 B | Phản hồi MCP kèm thêm metadata `_meta` |
-| `scroll` | 154 ms / 667 B | 4 ms / 44 B | Cuộn mượt qua Synthetic DOM |
-| `scroll retry` | — | 7 ms / 67 B | CLI thử lại với cờ hợp lệ |
-| `evaluate` | 4 ms / 842 B | 8 ms / 231 B | Lấy tiêu đề, URL, liên kết, độ dài văn bản |
-| `performance metrics` | 5 ms / 3,404 B | 9 ms / 2,519 B | Core Web Vitals + sức khỏe DOM |
-| `screenshot` | 95 ms / 842 B | 123 ms / 133 B | CLI lưu thẳng ra tệp và chỉ trả về đường dẫn |
-| `close` | 8 ms / 638 B | 11 ms / 50 B | Phản hồi MCP bao gồm metadata |
-
----
-
-## 🚀 Benchmark MCP Code Mode Thuần Go (Mặc Định)
-
-### 1. Dung Lượng Schema & RAM Đa Agent (Stdio Cô Lập)
-
-Đo trên binary `agent-pilot` thực tế (`github.com/grafana/sobek`, không cần Node.js):
-
-| Chỉ số | MCP Classic (`--mode classic`) | MCP Code Mode (Mặc định) | Chênh lệch |
+| Chỉ số | MCP Classic (`--mode classic`) | MCP Code Mode (Mặc định) | Thay đổi |
 | :--- | :---: | :---: | :---: |
 | Số tool trong `tools/list` | 68 | 2 (`pilot_search`, `pilot_execute`) | -66 tool |
-| Payload `tools/list` (minified) | 67,620 B (≈ 16,905 tok) | 2,077 B (≈ 519 tok) | **-96.9%** |
-| Index `pilot_search({})` | — | 1,444 B (≈ 361 tok) | — |
+| Payload `tools/list` rút gọn | 67,620 B (≈ 16,905 tok) | 2,077 B (≈ 519 tok) | **-96.9%** |
 | Cold VM + `pilot_execute` round-trip | — | ≈ 1 ms | — |
-| Idle RSS (5 agent song song) | 79.9 MiB (TB 16.0 MiB/agent) | 79.8 MiB (TB 16.0 MiB/agent) | ≈ 0 MiB |
-| Active RSS (5 agent, vòng lặp 10k) | — | 94.9 MiB (TB 19.0 MiB/agent, 3 ms wall) | +3.0 MiB/agent |
+| Idle RSS (5 agent song song) | 79.9 MiB (tb 16.0 MiB) | 79.8 MiB (tb 16.0 MiB) | ≈ 0 MiB |
+| Active RSS (5 agent, 10k vòng lặp JS) | — | 94.9 MiB (tb 19.0 MiB, 3 ms) | +3.0 MiB/agent |
 
-### 2. Thực Chiến QA Nhiều Route: CLI vs MCP Code Mode
+### Tác Vụ QA Thực Tế Nhiều Route: CLI vs. Code Mode
 
-Đo trong cùng một phiên kiểm thử thực tế (CLI chạy trên localhost; Code Mode chạy trên môi trường HTTPS từ xa nên thời gian phản ánh độ trễ mạng, không phải overhead sandbox):
-
-| Chỉ số | CLI (`agent-pilot` qua shell) | Code Mode (Phiên kết hợp) | Code Mode (Phiên QA nặng) |
+| Chỉ số | CLI (`agent-pilot` shell) | Code Mode (Hỗn hợp) | Code Mode (QA nặng) |
 | :--- | :---: | :---: | :---: |
-| Số lượt LLM (turns) | 32 | 22 | 35 (7 search + 28 execute) |
-| Số tool call | 32 shell calls | 29 MCP calls (1 search + 28 execute) | 35 MCP calls |
-| Tổng hành động trình duyệt | 96 | 273 | **1,062** (đỉnh: 81 lệnh / script) |
-| Hành động / 1 turn | 3.00 | 12.41 | **30.34** (**gấp 10× CLI**) |
-| Tổng I/O / 1 hành động (args + resp) | 929 B (≈ 232 tok) | 466 B (≈ 116 tok) | **251 B (≈ 63 tok, -73% so với CLI)** |
-| RSS tiến trình MCP chạy bền | — | 25.1 MiB (56 phút) | — |
+| Số lượt LLM | 32 | 22 | 35 (7 search + 28 execute) |
+| Số thao tác trình duyệt/bridge | 96 | 273 | **1,062** (đỉnh: 81 / script) |
+| Thao tác trên mỗi lượt LLM | 3.00 | 12.41 | **30.34 (gấp 10× CLI)** |
+| Tổng I/O trên mỗi thao tác | 929 B (≈ 232 tok) | 466 B (≈ 116 tok) | **251 B (≈ 63 tok, -73% vs CLI)** |
 
 ---
 
-## ⚡ Benchmark A/B v1.7.0: Code Mode Thuần vs. Code Mode + DOM Diff + Auto-Settle
+## 3. A/B v1.7.0: Code Mode Thuần vs. Code Mode + DOM Diff + Auto-Settle
 
-Đo trực tiếp trên **Google Chrome thật headful** (không Puppeteer, không `--enable-automation`, `navigator.webdriver === false`, `active: false` không cướp focus) với 2 Chrome Tab Group chạy song song (`🤖 Arm-PureCodeMode` xanh dương vs. `🤖 Arm-CodeModeDiff` xanh lá) trên ứng dụng SPA động:
-
-### 1. So Sánh 5 Kịch Bản Multi-Turn SPA
-
-| Kịch bản | Pure Code Mode | Code Mode + Diff + Settle | Giảm Bytes / Tokens | Giảm Thời Gian |
+| Kịch bản | Code Mode thuần | Code Mode + Diff + Settle | Giảm byte | Giảm thời gian |
 | :--- | :---: | :---: | :---: | :---: |
-| **Case 1:** Banner + sticky `@ref` + modal async (80 ms) + form + no-op (6 turns) | 19,156 B (≈ 4,789 tok) / 3,369 ms | **9,686 B** (≈ 2,422 tok) / **2,640 ms** | **-49.4%** | **-21.6%** |
-| **Case 2:** Bộ lọc tìm kiếm trực tiếp (`24 → 1 → 0 rỗng → xóa`, 4 turns) | 10,573 B (≈ 2,644 tok) / 2,960 ms | **9,565 B** (≈ 2,392 tok) / **2,581 ms** | **-9.5%** | **-12.8%** |
-| **Case 3:** Chuyển view tab cùng URL (`Tasks ↔ Settings`, 6 turns) | 12,640 B (≈ 3,160 tok) / 2,665 ms | **10,077 B** (≈ 2,520 tok) / **2,193 ms** | **-20.3%** | **-17.7%** |
-| **Case 4:** Chỉnh sửa tăng dần (5 thao tác nhỏ liên tiếp, 6 turns) | 21,181 B (≈ 5,296 tok) / 2,815 ms | **5,959 B** (≈ 1,490 tok) / **2,353 ms** | **-71.9%** | **-16.4%** |
-| **Case 5:** Cuộn + Load More (+6 dòng) + kiểm chứng (4 turns) | 15,088 B (≈ 3,772 tok) / 1,020 ms | **5,120 B** (≈ 1,280 tok) / **733 ms** | **-66.1%** | **-28.1%** |
-
-- **Flow 1-turn đã biết trước (1 lần `pilot_execute`, TB 2 vòng):** `11 → 9` lời gọi nội bộ, `3,540 ms → 2,483 ms` (**nhanh hơn 29.9%**), sticky `@ref` vẫn bấm trúng nút gốc sau khi chèn banner đầu DOM (`data-hits=1`) mà không cần re-snapshot.
-- **Bảo vệ modal backdrop & trạng thái rỗng:** Khi modal che màn hình hoặc bộ lọc trả về 0 dòng (`denom > 5` và `removed > current`), chế độ diff tự fallback về full snapshot gọn thay vì liệt kê hàng chục dòng `- removed` (ví dụ `filter_empty`: `556 B` so với `1,698 B`).
-- **4 subagent chạy song song 100% headful (`TabGrp-Alpha` blue/CLI, `TabGrp-Beta` green/Code Mode, `TabGrp-Gamma` purple/Code Mode, `TabGrp-Delta` red/Code Mode):** cả 4 đều pass với `webdriver: false`, `hasHeadlessUA: false`, `active: false` (0 lần cướp focus) và `errors: []`.
+| **Case 1:** Banner + sticky `@ref` + modal + form (6 turn) | 19,156 B / 3,369 ms | **9,686 B** / **2,640 ms** | **-49.4%** | **-21.6%** |
+| **Case 2:** Bộ lọc tìm kiếm (`24 → 1 → 0 → xóa`, 4 turn) | 10,573 B / 2,960 ms | **9,565 B** / **2,581 ms** | **-9.5%** | **-12.8%** |
+| **Case 3:** Chuyển view SPA cùng URL (6 turn) | 12,640 B / 2,665 ms | **10,077 B** / **2,193 ms** | **-20.3%** | **-17.7%** |
+| **Case 4:** Chỉnh sửa nhỏ (5 toggle, 6 turn) | 21,181 B / 2,815 ms | **5,959 B** / **2,353 ms** | **-71.9%** | **-16.4%** |
+| **Case 5:** Cuộn + Load More + kiểm chứng (4 turn) | 15,088 B / 1,020 ms | **5,120 B** / **733 ms** | **-66.1%** | **-28.1%** |
 
 ---
 
-## 💡 Khuyến Nghị Khi Cấu Hình Cho AI Agent
+## 4. Classic MCP vs. CLI Độc Lập (`example.com`, 7 Bước Cơ Bản)
 
-1. **Dùng MCP Code Mode (`agent-pilot mcp`) + `settle: true` + `diff: true` / `snapshotDiff: true` (v1.7.0)**:
-   - Mặc định tối ưu nhất cho SPA động nhiều turn, quét nhiều route, lọc log/DOM ngay trong JS, giúp giảm **tới 71.9% dung lượng/token** và **nhanh hơn 12.8–29.9%**.
-   - Giữ giá trị `return` gọn (< 2 KB), để lại tab chính của group để tái sử dụng và chỉ đóng tab phụ `newTab: true` hoặc `contextId` cô lập trong `finally`.
-2. **Dùng Standalone CLI (`agent-pilot`) khi cần kết hợp chặt với shell**:
-   - Lý tưởng cho CI, script seed DB/file, pipe qua `jq`, tải file nhị phân có cookie (`agent-pilot download`) và kiểm tra nhanh 1–2 lệnh rời.
-3. **Dùng MCP Classic (`agent-pilot mcp --mode classic`) chỉ khi cần khám phá từng bước & duyệt quyền theo từng tool**:
-   - Tốt nhất khi hệ thống yêu cầu xác nhận riêng từng hành động trình duyệt.
-4. **Quy tắc chạy đồng thời nhiều Agent (Concurrency Rule)**:
-   - Khi chạy nhiều agent đồng thời, đặt tên nhóm tab riêng (`--agent-name` / MCP `clientInfo.name`), truyền `--tab <id>` và `--port <58765>` rõ ràng để tránh xung đột tab giữa các agent.
+Video: <a :href="withBase('/artifacts/browser-comparison/mcp-example-com.mp4')" target="_blank" rel="noopener">MP4 MCP</a> · <a :href="withBase('/artifacts/browser-comparison/cli-example-com.mp4')" target="_blank" rel="noopener">MP4 CLI</a>
+
+| Kênh | Số lệnh | Dung lượng thô | Token Proxy (`ceil(B/4)`) | Tổng độ trễ |
+| :--- | :---: | :---: | :---: | :---: |
+| **MCP stdio** (`58766`) | 7 (0 lỗi) | 8,361 B | ≈ 2,091 tok | 1.419 s |
+| **CLI** (`58766`) | 8 (1 retry) | 3,992 B | ≈ 998 tok | 1.329 s |
+
+CLI tiết kiệm **~52.3% payload** và nhanh hơn **~6.3%** so với Classic MCP ở luồng 7 bước rời rạc.

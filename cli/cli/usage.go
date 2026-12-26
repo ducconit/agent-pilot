@@ -21,8 +21,9 @@ SỬ DỤNG:
 
 CÁC LỆNH HỖ TRỢ:
   mcp [--mode code|classic]     Khởi chạy MCP Server (stdio JSON-RPC) cho AI Agent (Mặc định: code)
-  server [--port 58765]         Khởi chạy Bridge Server nền lắng nghe kết nối từ Extension
-  service <action>              Quản lý service chạy ngầm (install, uninstall, start, stop, restart, status)
+  native-host <action>          Quản lý Chrome Native Messaging IPC không cần port (install, uninstall, status, run)
+  server [--port 58765]         Khởi chạy Bridge Server nền lắng nghe kết nối từ Extension (WS fallback)
+  service <action>              Quản lý service chạy ngầm tùy chọn (install, uninstall, start, stop, restart, status)
   skill install [tùy chọn]      Cài skill agent-pilot vào thư mục skills (~/.agents/skills)
   export-mcp [dir] [--mode ...] Xuất JSON schemas của các công cụ MCP vào thư mục (Mặc định: code)
   version [--json|--short]      Hiển thị thông tin phiên bản Agent Pilot CLI

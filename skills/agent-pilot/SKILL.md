@@ -1,97 +1,224 @@
 ---
 name: agent-pilot
-description: Control browser tabs and web applications through Agent Pilot using either its standalone CLI or MCP tools. Use for browser automation, web testing, screenshots, DOM inspection, DevTools diagnostics, and extension lifecycle tasks.
+description: Control Chrome browser tabs and web applications through Agent Pilot (MCP Code Mode `pilot_search`/`pilot_execute` or standalone `agent-pilot` CLI). Use for browser automation, checking console/network errors, form testing, responsive checks, screenshots, DOM inspection, DevTools/Lighthouse/accessibility audits, and extension lifecycle tasks.
 ---
 
 # Agent Pilot
 
-Browser automation bridge backed by a Chrome MV3 extension. Same bridge serves both interfaces:
-- [CLI workflow](references/cli.md) — **preferred default** (smaller output, deterministic, CI/shell-friendly).
-- [MCP workflow](references/mcp.md) — conversational agents & IDEs without shell access.
-- More: [tool-routing.md](references/tool-routing.md), [cli-usage.md](references/cli-usage.md), [setup.md](references/setup.md), [architecture-and-server.md](references/architecture-and-server.md), [batch-flow-example.json](examples/batch-flow-example.json), [codemode-examples.js](examples/codemode-examples.js).
+Same local bridge serves both interfaces:
+- **MCP Code Mode (`pilot_execute`, `pilot_search`) — prefer when MCP tools are present:** runs multi-step JS inside a Pure-Go Sobek sandbox in **1 turn** with zero shell overhead and compact filtered output.
+- **Standalone CLI (`agent-pilot`) — prefer in shell/CI or when MCP is unavailable/disconnected:** run single commands with `--format json` or multi-step flows in **1 call** via `agent-pilot batch - --format json`.
 
-Prefer `agent-pilot` on `PATH`; release bundles also ship `scripts/agent-pilot` (`agent-pilot.exe` on Windows).
+References (read only when an everyday pattern below isn't enough): [mcp.md](references/mcp.md), [cli.md](references/cli.md), [cli-usage.md](references/cli-usage.md), [tool-routing.md](references/tool-routing.md), [setup.md](references/setup.md), [architecture-and-server.md](references/architecture-and-server.md), [codemode-examples.js](examples/codemode-examples.js), [batch-flow-example.json](examples/batch-flow-example.json).
 
-## Core safety rules
+## Zero-Preflight & Fast-Fallback Rules
 
-1. **Tab group isolation:** Only tabs in default `🤖 Agent Pilot` or self-named `🤖 <AgentName>` groups are controllable. Pass `--agent "<name>"` / `AGENT_PILOT_AGENT_NAME` on CLI (or `agentName` on MCP; auto-detected from `initialize` `clientInfo.name`). Empty `tabs` means no controlled tab exists yet—call `open` first.
-2. **Explicit `tabId`, background by default & per-group tab reuse:** Each agent/subagent owns its dedicated `🤖 <AgentName>` Chrome Tab Group and reuses tabs strictly inside its own group. Capture `tabId` from `open`/`browser_open_tab` and pass it to subsequent calls. Positive ID = extension tab; negative ID = isolated DevTools context. Never mix them. **Do NOT pass `active: true`** unless the user asks or you are measuring Web Vitals (`FCP`/`LCP`) — background tabs execute DOM/CDP silently without stealing focus. `openTab` / `browser_open_tab` auto-reuses your group's idle tab (pass `newTab: true` / `--new-tab` only for parallel tabs).
-3. **Keep-alive by default (cleanup only extras):** Leave your group's primary tab open when done so the next turn/session reuses it without recreating groups — if the user closes that tab/group, `open`/`openTab` automatically recreates it in the same group. Close only extra parallel tabs (`newTab: true`) or isolated headless contexts (`closeContext`), or when the user asks to clean up (`close --tab <id>`, `close <id1> <id2>`, `close --all`, or batch `close`). Closing ungroups the tab first so Chrome dissolves the tab group cleanly.
-4. **Extension reload:** Use `extensions reload`; never disable/enable as a reload workaround.
-5. **Input engine:** Synthetic DOM is default; use `--via cdp` only for trusted input, cross-origin iframes, canvas/WebGL, background screenshots, tracing, metrics, or heap.
+1. **Act on Turn 1:** Do NOT run `curl /health`, `tabs`, `native-host status`, or `cdp status` before opening a page. Call `pilot_execute` or `agent-pilot batch -` / `open` directly — inspect `agent-pilot native-host status` (or `/health` if using WS fallback) only if a call fails.
+2. **Instant MCP → CLI fallback:** If `pilot_execute` fails with bridge/extension disconnected (e.g., global MCP points to a different port while `AGENT_PILOT_PORT` is live), **immediately** run **1** `agent-pilot` CLI command (`batch -` or chained `&&`) without retrying MCP or reading extra docs. Note: isolated DevTools tools (`createContext`, `lighthouseAudit`, `accessibilitySnapshot`) work over MCP even when no Chrome extension is attached.
+3. **Skip `read_file` on large reports:** `lighthouseAudit` already returns category scores + failing audits inline (`limit: 10`), and `batch` automatically saves screenshots to the OS temp dir and replaces base64 `dataUrl` with `path` + `bytes` — **do NOT pass `omitDataUrls: true` when you want a screenshot file saved**.
 
-## 1-Page CLI Cheat Sheet
+## Quick Playbooks (Short Prompts → 1–2 Calls)
 
-Set env once per shell to avoid repeating flags:
+### 1. Check page errors + screenshot (*"open X, check errors, screenshot"*)
 
-```bash
-export AGENT_PILOT_PORT=58765
-export AGENT_PILOT_INSTANCE_ID=browser_...   # from GET /health -> clients[0].instanceId
-export AGENT_PILOT_AGENT_NAME=MyAgent        # color-coded tab group "🤖 MyAgent"
+`openTab` / `open` pre-attaches CDP on `about:blank` before navigating, so initial-load console & network errors (404/500) are captured on the first load with no reload needed.
+
+MCP Code Mode (`pilot_execute`):
+```js
+const tab = pilot.openTab({ url: "http://127.0.0.1:3000" }); // background, auto-reuses group tab
+pilot.waitFor({ tabId: tab.id, networkIdle: true, idleMs: 400 });
+const diag = pilot.getDevtoolsData({
+  tabId: tab.id,
+  type: "errors",
+  detail: "summary",
+  errorsOnly: true,
+  excludeStatic: true,
+  includePreserved: false,
+  limit: 15
+});
+const shot = pilot.screenshot({ tabId: tab.id, mode: "visible", format: "webp", quality: 75 });
+return {
+  tabId: tab.id,
+  ok: diag.summary?.ok,
+  consoleErrors: (diag.console || []).map((c) => c.text),
+  failedRequests: (diag.network || []).map((r) => `${r.method} ${r.status} ${r.url}`),
+  screenshot: shot.path
+};
 ```
 
-Global `--format json` works on every CLI command (for `screenshot`, `--format webp|png|jpeg` sets image format).
-
+CLI (1 command, auto-saves `.webp` to OS temp dir and returns `path` + `bytes`, no base64 bloat):
 ```bash
-# 1. Verify bridge once per workflow
-curl -sS http://127.0.0.1:${AGENT_PILOT_PORT:-58765}/health
-
-# 2. Tabs & navigation
-agent-pilot open http://127.0.0.1:3000 --format json            # add --active for Core Web Vitals (LCP/FCP)
-agent-pilot open http://127.0.0.1:3000/page --tab 123           # reuse tab
-agent-pilot navigate reload --ignore-cache --tab 123
-agent-pilot tabs --format json
-agent-pilot close --tab 123                                     # or: close --all
-
-# 3. Known multi-step flows (1 round-trip, no temp file)
 agent-pilot batch - --format json <<'EOF'
 {"actions":[
   {"type":"open","url":"http://127.0.0.1:3000"},
-  {"type":"wait_for","networkIdle":true,"idleMs":500},
-  {"type":"click","selector":"#submit","includeSnapshot":true},
-  {"type":"screenshot","path":"/tmp/out.webp","format":"webp","quality":75},
-  {"type":"close"}
+  {"type":"wait_for","networkIdle":true,"idleMs":400},
+  {"type":"devtools","devtoolsType":"errors","detail":"summary","errorsOnly":true,"excludeStatic":true,"includePreserved":false,"limit":15},
+  {"type":"screenshot","mode":"visible","format":"webp","quality":75}
 ]}
 EOF
-
-# 4. Observe & wait (avoid blind sleeps — prefer settle + diff!)
-agent-pilot snapshot --tab 123                                  # full baseline; add --screenshot (-s) for SoM image
-agent-pilot snapshot --diff --settle --tab 123                  # compact +added/-removed/~changed delta (sticky @refs)
-agent-pilot wait --settle --quiet-ms 150 --tab 123              # event-driven DOM quiet window (or --network-idle)
-agent-pilot click "@1" --settle --snapshot-diff --tab 123       # click + settle + delta in 1 round-trip
-agent-pilot type "#email" "a@b.com" --clear --enter --tab 123
-agent-pilot key Ctrl+a Backspace 1 2 3 Enter --selector "#otp" --tab 123
-
-# 5. Evaluate JS & authenticated file download (Excel/CSV/PDF)
-agent-pilot evaluate "(el) => el.innerText" --arg "@1" -o /tmp/eval.json --tab 123
-agent-pilot evaluate -f ./extract.js -o /tmp/out.json --tab 123
-agent-pilot download "#export-link" -o /tmp/report.xlsx --tab 123   # or direct URL; max 20 MiB
-
-# 6. Token-efficient diagnostics (use `check` first!)
-agent-pilot check --tab 123                                     # console errors + failed API requests (1 call)
-agent-pilot console errors --tab 123
-agent-pilot network list --current-nav --errors-only --exclude-static --summary --tab 123
-agent-pilot metrics --bring-to-front --gc --tab 123
-
-# 7. Screenshots (omit -o for temp checks -> OS temp dir; pass -o only for long-term files!)
-agent-pilot screenshot --mode visible --format webp --quality 75 --tab 123
-agent-pilot screenshot --mode full --format webp --quality 75 -o ./evidence/full.webp --tab 123
-agent-pilot screenshot -i --som-color amber --tab 123           # Set-of-Marks @1,@2...
 ```
 
-> **Tip:** Prefer `--format webp --quality 75` and view images at `MediaResolution: medium` first; escalate to `high` only when inspecting tiny text or pixel-level CSS issues. **Storage rule:** Omit `-o`/`path`/`filePath` for temporary test screenshots, videos, and DevTools reports so they auto-save to the OS temp directory (reclaimed on reboot, zero disk clutter); pass an explicit project/destination path only for artifacts kept long-term.
+### 2. Form / click interaction flow (*"go to X, fill email/password, submit, report result"*)
 
-## Screenshot annotations (`OffscreenCanvas`, zero DOM mutation)
+Avoid blind sleeps — use `settle: true` + `snapshotDiff: true` (keeps `@ref` handles sticky):
 
-Viewport lock border is always hidden in screenshots and screencasts; virtual cursor is hidden by default (`--show-cursor` / `showCursor: true` opts in, and `--cursor-target <target>` / `cursorTarget` aims the pointer for click guides).
+MCP Code Mode (`pilot_execute`):
+```js
+const tab = pilot.openTab({ url: "http://127.0.0.1:3000/login" });
+pilot.waitFor({ tabId: tab.id, settle: true, quietMs: 150 });
+const snap = pilot.snapshot({ tabId: tab.id, format: "text", maxElements: 60 });
+// When selectors are known, fill + submit + verify in 1 call:
+// const after = pilot.fillForm({
+//   tabId: tab.id,
+//   fields: [{ selector: "#email", value: "qa@test.com" }, { selector: "#password", value: "secret" }],
+//   submitSelector: "button[type=submit]",
+//   settle: true,
+//   snapshotDiff: true
+// });
+return { tabId: tab.id, snap };
+```
+
+CLI (2 turns max when selectors unknown; 1 `batch -` when known):
+```bash
+agent-pilot open http://127.0.0.1:3000/login --include-snapshot --settle --format json
+# Then 1 batch call with discovered @refs/selectors:
+agent-pilot batch - --format json <<'EOF'
+{"actions":[
+  {"type":"fill_form","fields":[{"selector":"#email","value":"qa@test.com"},{"selector":"#password","value":"secret"}],"submitSelector":"button[type=submit]"},
+  {"type":"wait_for","settle":true,"quietMs":150},
+  {"type":"snapshot","diff":true}
+]}
+EOF
+```
+
+### 3. Responsive desktop & mobile overflow check (*"check responsive X"*)
+
+Compare `scrollWidth` against **`clientWidth`** (NOT `window.innerWidth`, which Chrome zooms out under `mobile: true` emulation!).
+
+MCP Code Mode (`pilot_execute`):
+```js
+const viewports = [
+  { name: "desktop", width: 1440, height: 900, mobile: false },
+  { name: "mobile", width: 390, height: 844, mobile: true }
+];
+const tab = pilot.openTab({ url: "http://127.0.0.1:3000" });
+pilot.waitFor({ tabId: tab.id, networkIdle: true, idleMs: 300 });
+const results = [];
+for (const vp of viewports) {
+  pilot.resizePage({ tabId: tab.id, width: vp.width, height: vp.height, mobile: vp.mobile });
+  pilot.waitFor({ tabId: tab.id, settle: true, quietMs: 150 });
+  const metrics = pilot.evaluate({
+    tabId: tab.id,
+    expression: "() => ({ scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth, overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth })"
+  });
+  const shot = pilot.screenshot({ tabId: tab.id, mode: "visible", format: "webp", quality: 75 });
+  results.push({ viewport: vp.name, width: vp.width, ...metrics, screenshot: shot.path });
+}
+return { tabId: tab.id, results };
+```
+
+CLI (1 command, desktop + mobile + overflow metrics + both screenshots):
+```bash
+agent-pilot batch - --format json <<'EOF'
+{"actions":[
+  {"type":"open","url":"http://127.0.0.1:3000"},
+  {"type":"wait_for","networkIdle":true,"idleMs":300},
+  {"type":"cdp","cdpMethod":"Emulation.setDeviceMetricsOverride","cdpParams":{"width":1440,"height":900,"deviceScaleFactor":1,"mobile":false}},
+  {"type":"evaluate","expression":"() => ({ vp: 'desktop', scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth, overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth })"},
+  {"type":"screenshot","mode":"visible","format":"webp","quality":75},
+  {"type":"cdp","cdpMethod":"Emulation.setDeviceMetricsOverride","cdpParams":{"width":390,"height":844,"deviceScaleFactor":1,"mobile":true}},
+  {"type":"evaluate","expression":"() => ({ vp: 'mobile', scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth, overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth })"},
+  {"type":"screenshot","mode":"visible","format":"webp","quality":75}
+]}
+EOF
+```
+
+### 4. Performance metrics, Accessibility & Lighthouse (*"measure perf / audit a11y X"*)
+
+- **Quick runtime metrics** (extension tab, add `bringToFront: true` / `--bring-to-front` if FCP/LCP needed): `pilot.performanceMetrics({ tabId, bringToFront: true })` or `agent-pilot metrics --bring-to-front --tab $TAB_ID`.
+- **Full Accessibility tree / Lighthouse / real `.heapsnapshot`** (requires **isolated negative tab** — always close context in `finally`; works via MCP even if no extension is connected):
+
+MCP Code Mode (`pilot_execute`):
+```js
+const ctx = pilot.createContext({ name: "audit", headless: true });
+try {
+  const tab = pilot.openTab({ contextId: ctx.contextId, url: "http://127.0.0.1:3000" });
+  const lh = pilot.lighthouseAudit({ contextId: ctx.contextId, tabId: tab.id, categories: ["performance", "accessibility"], limit: 10 });
+  const vitals = Object.fromEntries(
+    ["first-contentful-paint", "largest-contentful-paint", "cumulative-layout-shift", "total-blocking-time"].map((id) => {
+      try { const a = pilot.lighthouseAnalyzeAudit({ reportId: lh.reportId, auditId: id }); return [id, a.displayValue || a.numericValue]; }
+      catch (_) { return [id, null]; }
+    })
+  );
+  const perf = pilot.performanceMetrics({ contextId: ctx.contextId, tabId: tab.id });
+  const ax = pilot.accessibilitySnapshot({ contextId: ctx.contextId, tabId: tab.id, maxElements: 120 });
+  const axRoles = {};
+  for (const n of (ax.nodes || [])) axRoles[n.role] = (axRoles[n.role] || 0) + 1;
+  return { scores: lh.scores, vitals, failingAudits: lh.failingAudits, memory: perf.memory, axNodes: (ax.nodes || []).length, axRoles };
+} finally {
+  try { pilot.closeContext({ contextId: ctx.contextId }); } catch (_) {}
+}
+```
+
+CLI:
+```bash
+agent-pilot devtools context-create --params '{"name":"audit","headless":true}'   # -> CONTEXT_ID
+agent-pilot open http://127.0.0.1:3000 --context $CONTEXT_ID --format json       # -> NEG_TAB_ID
+agent-pilot devtools audit --tab $NEG_TAB_ID --params '{"categories":["performance","accessibility"],"limit":10}'
+agent-pilot devtools ax --tab $NEG_TAB_ID --params '{"maxElements":120}'
+agent-pilot devtools context-close --params "{\"contextId\":\"$CONTEXT_ID\"}"
+```
+
+### 5. Annotated screenshots & click guides (`OffscreenCanvas`, zero DOM mutation)
+
 Banner: `--step "1/5"`, `--title` / `-c`, `--description` / `--desc`, `--caption-pos bottom|top`.
-Overlays (`<target>` = `@ref`, CSS selector, or `x,y[,w,h]`): `--highlight`, `--box "<t>|color|dashed:label"`, `--circle`, `--arrow "<from->to|t>|color:label"`, `--callout "<t>:text|color|top|bottom|left|right"`, `--badge "<n>:<t>:label|color"`, `--icon "<check|error|warn|info|click>:<t>"`, `--redact "<t>"`, `--spotlight`, `--show-cursor`, `--cursor-target "<t>"`, `-i`/`--annotate-interactive` + `--som-color amber|cyan|green|red|purple`.
+Overlays (`<t>` = `@ref`, CSS selector, or `x,y[,w,h]`): `--highlight`, `--box "<t>|color|dashed:label"`, `--circle`, `--arrow "<from->to|t>|color:label"`, `--callout "<t>:text|color|top|bottom|left|right"`, `--badge "<n>:<t>:label|color"`, `--icon "<check|error|warn|info|click>:<t>"`, `--redact "<t>"`, `--spotlight`, `--show-cursor`, `--cursor-target "<t>"`, `-i` / `--annotate-interactive` + `--som-color amber|cyan|green|red|purple`.
 
-## Capability notes
+## Everyday `pilot.*` SDK Methods (No `pilot_search` Needed)
 
-- **Heap:** Ordinary extension tabs return `HEAPPROFILER_UNAVAILABLE` when a `.heapsnapshot` `filePath` is requested. Omitting `--file` on `heap baseline`/`diff` falls back to `snapshotMode: "runtime-counters-fallback"`. Probe with `heap capability --tab <id>`; use an isolated negative tab for real V8 `.heapsnapshot` + `devtools heap-analyze`.
-- **`data:` URLs:** Extension page capture fails with `DATA_URL_UNSUPPORTED`. Use HTTP/localhost or an isolated DevTools context.
-- **Advanced DevTools (CLI & MCP):** `devtools 3p-list|3p-execute`, `webmcp-list|webmcp-execute`, `pwa-probe|pwa-state|pwa-install|pwa-launch|pwa-uninstall`, `video-start|video-stop`, `css`, `ax`, `audit`, `trace-insight`, `workers`, plus `webauthn`, and `recorder start|stop|state|replay|measure|export|import|edit|clear`.
-- **MCP:** **Pure-Go Code Mode (`agent-pilot mcp`) is the default** — exposes 2 sandboxed tools (`pilot_search`, `pilot_execute`) instead of 68 schemas (pass `--mode classic` or `AGENT_PILOT_MCP_MODE=classic` only if you need Classic 68-tool mode). In Classic mode, use `browser_run_actions` for sequences, `includeSnapshot: true` on actions, and `includePreserved: false` / `navigationId` / `msgid` on `browser_get_devtools_data`. Authoritative schemas live under `mcp/agent-pilot/`. For **parallel subagents/workers** sharing one login, prefer visible **Chrome Extension Tab Groups** (pass a distinct `agentName` + optional `agentColor` on `pilot_execute` or `pilot.openTab`, NO `createContext`) so the user can watch every agent live in its own colored group and share cookies/reusable tabs without conflict. Use `pilot.createContext({ name })` ONLY when parallel workers need separate cookies/logins on the same domain (RBAC/multi-account; default `headless: false` keeps the window visible, pass `headless: true` only for hidden/CI runs) and always close contexts in `finally`. `pilot.*` calls are synchronous (`try/catch`, not `.catch()`/`.then()`), and return payloads should stay compact. Do not send stateful calls (`screenshot`, `close`) concurrently on the same tab.
-- **Promote to Playwright:** Use Agent Pilot (Code Mode or CLI) to explore and verify a flow once; for repeated regression checks, export a `.spec.ts` starter via `recorderStart`/`recorderExport` (field `.playwright`, main-frame scope) or promote the verified script into Playwright (`npx playwright test`) with `expect(...)` assertions and `process.env.*` / `storageState` (replacing `<SENSITIVE_VALUE>`) so subsequent runs cost ~0 LLM tokens.
-- **Stale MCP connector:** Compare connector metadata with `GET /health` (`port`, `version`, `clients[].extensionBuildId`); refresh/export schemas before debugging the extension.
+All `pilot.*` calls are **synchronous** (`try/catch`, never `.then()`/`.catch()`). Sandbox has no `fs`, `net`, `fetch`, or `process`.
+
+| Method | Key params |
+| --- | --- |
+| `openTab` | `{ url, tabId?, newTab?, contextId?, active?, includeSnapshot?, settle?, agentName?, agentColor? }` → `{ id, reused? }` |
+| `navigate` | `{ tabId, url?, action?: "url"\|"back"\|"forward"\|"reload", ignoreCache?, includeSnapshot?, settle? }` |
+| `waitFor` | `{ tabId, selector?, text?, state?, settle?, quietMs?, networkIdle?, idleMs?, timeoutMs?, waitMs? }` |
+| `snapshot` | `{ tabId, maxElements?, format?: "text"\|"json", diff?, resetBaseline?, settle?, includeScreenshot? }` |
+| `click` / `hover` | `{ tabId, selector?, x?, y?, dblClick?, via?: "synthetic"\|"cdp"\|"auto", settle?, snapshotDiff?, includeSnapshot? }` |
+| `type` | `{ tabId, selector?, text, clear?, pressEnter?, settle?, snapshotDiff?, includeSnapshot? }` |
+| `fillForm` | `{ tabId, fields: [{ selector, value, clear? }], submitSelector?, pressEnter?, settle?, snapshotDiff? }` |
+| `pressKey` / `scroll` | `{ tabId, key, keys?, selector?, delayMs? }` / `{ tabId, deltaX?, deltaY? }` |
+| `evaluate` | `{ tabId, expression, args?, sourcePath?, filePath? }` |
+| `screenshot` | `{ tabId, mode?: "visible"\|"full"\|"region"\|"element", selector?, format?: "webp"\|"png"\|"jpeg", quality?, path? }` → `{ path, bytes }` |
+| `getDevtoolsData` | `{ tabId, type?: "all"\|"errors"\|"console"\|"network"\|"performance", detail?: "summary"\|"standard"\|"full", errorsOnly?, excludeStatic?, includePreserved?, msgid?, limit? }` → `{ console, network, performance, summary: { ok, consoleErrors, failedNetworkRequests } }` |
+| `listNetworkRequests` | `{ tabId, filterUrl?, method?, resourceType?, includePreserved?, errorsOnly?, excludeStatic?, detail?: "summary"\|"full", limit? }` |
+| `resizePage` / `emulate` | `{ tabId, width, height, deviceScaleFactor?, mobile? }` / `{ tabId, colorScheme?, networkConditions?, cpuThrottlingRate? }` |
+| `performanceMetrics` | `{ tabId, includeWebVitals?, includeResources?, includeDomHealth?, collectGarbage?, bringToFront? }` → `{ metrics, memory }` |
+| `createContext` / `closeContext` | `{ name?, headless? }` → `{ contextId }` / `{ contextId }` |
+| `accessibilitySnapshot` / `lighthouseAudit` | `{ tabId, maxElements? }` → `{ nodes, truncated }` / `{ tabId, mode?, device?, categories?, limit?, timeoutMs? }` → `{ scores, failingAudits, reportId, jsonPath }` |
+| `lighthouseAnalyzeAudit` | `{ reportId, auditId?, category?, failuresOnly?, pageIdx?, pageSize? }` |
+| `closeTab` | `{ tabId }` |
+
+For advanced DevTools (`heap`, `trace`, `css`, `screencast`, `webauthn`, `pwa`, `webmcp`, `3p`, `workers`, `recorder`, `feedback`, `extensions`), call `pilot_search({ query: "<topic>" })` once.
+
+## Compact CLI Reference
+
+Global `--format json` works on every command (`screenshot --format webp|png|jpeg` selects image format). Override bridge port with `--port` / `AGENT_PILOT_PORT`.
+
+| Task | Command |
+| --- | --- |
+| Open / tabs / reload / close | `open <url> [--tab <id>] [--new-tab] [--format json]`, `tabs`, `navigate reload --ignore-cache --tab <id>`, `close --tab <id>` |
+| Batch (1 call) | `batch - --format json <<'EOF' ... EOF` (`actions`: objects using `type`) |
+| Observe & interact | `snapshot [--diff --settle \| -s] --tab <id>`, `wait [--settle \| --network-idle \| <sel> \| --text <t>] --tab <id>`, `click <sel\|@ref> [--settle --snapshot-diff --via cdp] --tab <id>`, `type <sel> <text> [--clear --enter] --tab <id>`, `fill <fields.json> --tab <id>`, `key Ctrl+a Enter --selector <sel> --tab <id>` |
+| JS eval & download | `evaluate "<fn>" [--arg @1] [-o out.json] --tab <id>`, `download <url\|sel> -o <path> --tab <id>` (max 20 MiB) |
+| Errors & perf | `check --tab <id>`, `console errors --tab <id>`, `network list --current-nav --errors-only --exclude-static --summary --tab <id>`, `metrics [--bring-to-front --gc] --tab <id>` |
+| Capture & resize | `screenshot [--mode visible\|full\|element] [--format webp --quality 75] [-o path] --tab <id>`, `resize <w> <h> --tab <id>`, `emulate --theme dark --tab <id>` |
+| Isolated DevTools | `devtools context-create\|contexts\|context-close\|ax\|css\|audit\|audit-details\|trace-insight\|heap-analyze\|video-start\|video-stop\|workers\|3p-list\|webmcp-list\|pwa-probe` |
+
+## Safety & Efficiency Rules
+
+1. **Background & tab-group reuse:** Tabs open in `🤖 <AgentName>` (pass `--agent "<name>"` / `AGENT_PILOT_AGENT_NAME` or `agentName`). **Do NOT pass `active: true`** unless asked or measuring Web Vitals (`FCP`/`LCP`). Leave your group's primary tab open for reuse; close only extra `newTab: true` tabs or isolated `contextId`s (always in `finally`).
+2. **Never mix tab IDs:** Positive `tabId` = extension tab; negative `tabId` = isolated DevTools context. Real `.heapsnapshot` files require an isolated negative tab (`heap capability --tab <id>` first); `data:` URLs are unsupported in extension capture.
+3. **Compact artifacts:** Omit `path`/`-o` for temporary screenshots/reports (auto-saved to OS temp dir); pass explicit paths only for long-term files. Never return base64; prefer `webp` (`quality: 75`) and inspect images at `MediaResolution: medium` first.
+4. **Input & extension lifecycle:** Synthetic DOM input is default; use `--via cdp` / `via: "cdp"` only for trusted input, cross-origin iframes, or canvas/WebGL (compute viewport drag coordinates from `getBoundingClientRect()`). Native Messaging IPC (`agent-pilot native-host status`) runs portless with automatic WebSocket fallback. Reload unpacked extensions via `extensions reload` (never disable/enable).
+5. **No concurrent stateful calls** (`screenshot`, `close`, `recorder`, `trace`) on the same tab. Promote repeated regression flows to Playwright via `recorderExport().playwright` → `npx playwright test`.

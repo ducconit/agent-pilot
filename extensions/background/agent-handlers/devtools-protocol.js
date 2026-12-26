@@ -1,7 +1,7 @@
 /** Raw CDP relay for the embedded Puppeteer/Lighthouse host; no debugging port. */
 import { ensureCdpAttached, sendCdpCommand } from "../cdp-connection.js";
 import { collectCssStyles } from "../cdp-css.js";
-import { NO_TARGET_TAB_ERROR, tabLockStates } from "../constants.js";
+import { NO_TARGET_TAB_ERROR, registerDebuggerCleanupHook, tabLockStates } from "../constants.js";
 
 function clearRecordingOverlay(tabId) {
   const numericTabId = Number(tabId);
@@ -23,6 +23,13 @@ function clearRecordingOverlay(tabId) {
 const relays = new Map();
 const styleHeaders = new Map();
 let listening = false;
+
+export function clearDevtoolsProtocolTab(tabId) {
+  clearRecordingOverlay(tabId);
+  relays.delete(tabId);
+  styleHeaders.delete(tabId);
+}
+registerDebuggerCleanupHook(clearDevtoolsProtocolTab);
 
 function listen() {
   if (listening) return;

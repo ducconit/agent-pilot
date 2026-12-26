@@ -9,7 +9,6 @@
 import {
   logDebug,
   TIMEOUTS,
-  LIMITS,
   DEFAULTS
 } from "./constants.js";
 import {
@@ -27,6 +26,7 @@ import {
 import { captureTabScreenshot } from "./screenshot-service.js";
 import { assertContentReceiverAvailable } from "./page-receiver.js";
 import { getPositiveNumber } from "./batch-validation.js";
+import { buildSettleMessage, buildSnapshotMessage } from "./snapshot-helpers.js";
 import { collectDevtoolsData, waitForNetworkIdle } from "./agent-handlers/devtools.js";
 import { evaluateInTab } from "./agent-handlers/page-input.js";
 
@@ -215,32 +215,14 @@ async function snapshotAction(ctx, act) {
   const targetTabId = await resolveStepTabId(ctx, act);
   if (!targetTabId) throw new Error("No active tab for snapshot");
   await assertContentReceiverAvailable(targetTabId, "batch.snapshot");
-  const wantsSettle = Boolean(act.settle) || (typeof act.settle === "number" && act.settle > 0);
-  if (wantsSettle) {
-    const settleMsg = { action: "wait_for_settle" };
-    const quietMs = act.quietMs ?? act.settleMs ?? ((typeof act.settle === "number" && act.settle > 0) ? act.settle : undefined);
-    if (quietMs !== undefined && quietMs !== null) settleMsg.quietMs = quietMs;
-    if (act.settleTimeoutMs !== undefined && act.settleTimeoutMs !== null) settleMsg.timeoutMs = act.settleTimeoutMs;
+  const settleMsg = buildSettleMessage(act);
+  if (settleMsg) {
     ctx.stepResult.settleResult = await sendTabMessageWithRetry(targetTabId, settleMsg);
   }
-  const wantsDiff = Boolean(act.diff || act.snapshotDiff || act.diffSnapshot);
-  const snapMsg = {
-    action: "get_snapshot",
-    format: act.format || "text",
-    diff: wantsDiff,
-    resetBaseline: Boolean(act.resetBaseline)
-  };
-  if (act.maxElements !== undefined && act.maxElements !== null && act.maxElements !== "") {
-    snapMsg.maxElements = act.maxElements;
-  } else if (!wantsDiff) {
-    snapMsg.maxElements = LIMITS.SNAPSHOT_MAX_ELEMENTS_DEFAULT;
-  }
-  if (act.diffThreshold !== undefined && act.diffThreshold !== null) {
-    snapMsg.diffThreshold = act.diffThreshold;
-  }
-  const agentId = act.agentId || ctx.params?.agentId;
-  if (agentId) snapMsg.agentId = agentId;
-  if (act.baselineScope) snapMsg.baselineScope = act.baselineScope;
+  const snapMsg = buildSnapshotMessage(act, {
+    formatKey: "format",
+    fallbackAgentId: ctx.params?.agentId || null
+  });
   const res = await sendTabMessageWithRetry(targetTabId, snapMsg);
   ctx.stepResult.success = true;
   ctx.stepResult.snapshot = res?.result !== undefined ? res.result : res;

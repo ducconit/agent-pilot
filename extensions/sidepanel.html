@@ -32,12 +32,12 @@
   <section class="agent-bridge-bar" id="agent-bridge-bar">
     <div class="bridge-status-indicator">
       <span class="status-dot disconnected" id="agent-bridge-dot"></span>
-      <span class="bridge-status-text" id="agent-bridge-text">AI Agent: Chờ kết nối (Port 58765)</span>
+      <span class="bridge-status-text" id="agent-bridge-text">AI Agent: Chờ kết nối (Native IPC / WS)</span>
     </div>
     <div class="bridge-controls">
-      <input type="number" id="input-bridge-port" class="port-input" value="58765" aria-label="Cổng WebSocket kết nối AI Agent" title="Cổng WebSocket kết nối AI Agent">
+      <input type="number" id="input-bridge-port" class="port-input" value="58765" aria-label="Cổng WebSocket fallback cho AI Agent" title="Cổng WebSocket fallback (mặc định Native IPC không cần port)">
       <input type="password" id="input-bridge-api-key" class="port-input api-key-input" placeholder="API key (tuỳ chọn)" autocomplete="off" aria-label="API key tuỳ chọn cho bridge" title="API key tuỳ chọn cho bridge">
-      <button class="btn btn-xs btn-outline" id="btn-reconnect-bridge" title="Kết nối lại WebSocket">⚡ Nối</button>
+      <button class="btn btn-xs btn-outline" id="btn-reconnect-bridge" title="Kết nối lại AI Agent bridge">⚡ Nối</button>
     </div>
   </section>
 
@@ -63,8 +63,8 @@
         <div class="card-body">
           <div class="agent-info-grid">
             <div class="info-row">
-              <span class="info-label">Cổng WebSocket:</span>
-              <span class="info-val font-mono" id="agent-info-port">ws://127.0.0.1:58765</span>
+              <span class="info-label">Kênh kết nối:</span>
+              <span class="info-val font-mono" id="agent-info-port">Native IPC / WS 58765</span>
             </div>
             <div class="info-row">
               <span class="info-label">Giao thức:</span>
@@ -115,7 +115,7 @@
             Hiển thị trực tiếp mọi thao tác do AI Agent thực thi (chuột, click, gõ phím, cuộn trang, DevTools, chụp ảnh).
           </p>
           <div class="log-stream-container" id="agent-activity-log" style="max-height:260px;">
-            <div class="empty-hint" id="agent-empty-hint">Chưa có lệnh nào. Khi AI Agent gửi lệnh qua cổng 58765, hoạt động sẽ hiển thị tại đây.</div>
+            <div class="empty-hint" id="agent-empty-hint">Chưa có lệnh nào. Khi AI Agent gửi lệnh qua Native IPC hoặc WebSocket fallback, hoạt động sẽ hiển thị tại đây.</div>
           </div>
         </div>
       </div>
@@ -284,7 +284,7 @@
           </div>
           <div class="btn-grid mt-2">
             <button class="btn btn-outline btn-sm" id="btn-save-feedback-inbox" disabled title="Lưu vào ~/.agent-pilot/inbox/feedback/ (Kênh B)">💾 Lưu vào Inbox</button>
-            <button class="btn btn-success btn-sm" id="btn-push-feedback-agent" disabled title="Gửi trực tiếp cho Agent qua cổng 58765 (Kênh A)">🚀 Gửi Cho Agent</button>
+            <button class="btn btn-success btn-sm" id="btn-push-feedback-agent" disabled title="Gửi trực tiếp cho Agent qua Native IPC hoặc WebSocket (Kênh A)">🚀 Gửi Cho Agent</button>
           </div>
         </div>
       </div>

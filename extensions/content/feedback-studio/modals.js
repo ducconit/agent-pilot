@@ -81,7 +81,7 @@
     if (capture.component) {
       metaHtml += `<div class="ap-badge-comp">⚡ ${escapeHtml(capture.component.framework || "Component")}: <strong>${escapeHtml(capture.component.componentName)}</strong></div>`;
       if (capture.component.fileName) {
-        metaHtml += `<div class="ap-meta-file">📁 ${escapeHtml(capture.component.fileName)}${capture.component.lineNumber ? `:${capture.component.lineNumber}` : ""}</div>`;
+        metaHtml += `<div class="ap-meta-file">📁 ${escapeHtml(capture.component.fileName)}${capture.component.lineNumber ? `:${escapeHtml(String(capture.component.lineNumber))}` : ""}</div>`;
       }
     } else if (capture.dom) {
       metaHtml += `<div class="ap-meta-selector">🎯 <code>${escapeHtml(capture.dom.selector || capture.dom.tagName)}</code></div>`;
@@ -140,7 +140,7 @@
     if (item.component) {
       metaHtml += `<div class="ap-badge-comp">⚡ ${escapeHtml(item.component.framework || "Component")}: <strong>${escapeHtml(item.component.componentName)}</strong></div>`;
       if (item.component.fileName) {
-        metaHtml += `<div class="ap-meta-file">📁 ${escapeHtml(item.component.fileName)}${item.component.lineNumber ? `:${item.component.lineNumber}` : ""}</div>`;
+        metaHtml += `<div class="ap-meta-file">📁 ${escapeHtml(item.component.fileName)}${item.component.lineNumber ? `:${escapeHtml(String(item.component.lineNumber))}` : ""}</div>`;
       }
     } else if (item.dom) {
       metaHtml += `<div class="ap-meta-selector">🎯 <code>${escapeHtml(item.dom.selector || item.dom.tagName)}</code></div>`;
@@ -426,11 +426,12 @@
   listModal.style.display = "none";
 
   function byId(id) {
+    const safeId = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(id) : String(id).replace(/[^a-zA-Z0-9_-]/g, "\\$&");
     return (
       document.getElementById(id) ||
-      commentPopover.querySelector(`#${id}`) ||
-      annotatorModal.querySelector(`#${id}`) ||
-      listModal.querySelector(`#${id}`)
+      commentPopover.querySelector(`#${safeId}`) ||
+      annotatorModal.querySelector(`#${safeId}`) ||
+      listModal.querySelector(`#${safeId}`)
     );
   }
 
@@ -555,7 +556,8 @@
     container.querySelectorAll(".btn-save-edit").forEach((btn) => {
       btn.onclick = () => {
         const id = btn.dataset.id;
-        const newText = container.querySelector(`#comment-edit-${id} textarea`)?.value;
+        const safeId = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(`comment-edit-${id}`) : `comment-edit-${String(id).replace(/[^a-zA-Z0-9_-]/g, "\\$&")}`;
+        const newText = container.querySelector(`#${safeId} textarea`)?.value;
         if (window.__AP_INTERNAL__.feedbackStudio.actions?.updateComment) {
           window.__AP_INTERNAL__.feedbackStudio.actions.updateComment(id, newText);
         }

@@ -161,10 +161,12 @@ function runInLanes(method, params, fn) {
 
 function cleanupAbortedCommand(method, params) {
   if (method === "performance.trace") {
-    const key = params.tabId !== undefined && params.tabId !== null && Number(params.tabId) > 0 && params.instanceId
-      ? `${params.instanceId}:${params.tabId}`
-      : (params.tabId !== undefined && params.tabId !== null ? String(params.tabId) : undefined);
-    abortActiveTraceForKey(key);
+    if (params.tabId !== undefined && params.tabId !== null && params.tabId !== "") {
+      const key = Number(params.tabId) > 0 && params.instanceId
+        ? `${params.instanceId}:${params.tabId}`
+        : String(params.tabId);
+      abortActiveTraceForKey(key);
+    }
   }
   if (Number(params.tabId) > 0) {
     browsers.resetRelay(params.instanceId, Number(params.tabId)).catch(() => {});

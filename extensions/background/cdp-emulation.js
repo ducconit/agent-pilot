@@ -1,5 +1,6 @@
 /** Shared emulation implementation for the extension and bundled DevTools host. */
 import { sendCdpCommand } from "./cdp-connection.js";
+import { registerDebuggerCleanupHook } from "./constants.js";
 
 export async function applyEmulation(send, options = {}) {
   const commands = [], applied = {};
@@ -90,3 +91,4 @@ export async function setEmulation(tabId, options = {}) {
   return result;
 }
 export function clearEmulationState(tabId) { states.delete(tabId); }
+registerDebuggerCleanupHook(clearEmulationState);

@@ -54,9 +54,13 @@ import { FeedbackPanel } from "./sidepanel/feedback-panel.js";
 
   tabBtns.forEach((btn) => {
     btn.addEventListener("click", () => {
-      tabBtns.forEach((b) => b.classList.remove("active"));
+      tabBtns.forEach((b) => {
+        b.classList.remove("active");
+        b.setAttribute("aria-selected", "false");
+      });
       panels.forEach((p) => p.classList.remove("active"));
       btn.classList.add("active");
+      btn.setAttribute("aria-selected", "true");
       const targetId = btn.getAttribute("data-tab");
       const targetPanel = document.getElementById(targetId);
       if (targetPanel) targetPanel.classList.add("active");
@@ -75,6 +79,10 @@ import { FeedbackPanel } from "./sidepanel/feedback-panel.js";
       }
       if (seq !== activeTabRequestSeq) return;
       if (res && res.tab) {
+        const isWebTab = typeof res.tab.url === "string" && /^(https?|file):/i.test(res.tab.url);
+        if (isWebTab && activeTabId && activeTabId !== res.tab.id && feedbackPanel) {
+          feedbackPanel.feedbackTabId = null;
+        }
         activeTabId = res.tab.id;
         agentMonitor.updateTargetTabDisplay(res.tab);
         feedbackPanel.refreshState({ silent: true });

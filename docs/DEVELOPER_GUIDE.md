@@ -1,145 +1,140 @@
 # 🛠️ Developer Guide: Operational Flows & Contributing
 
-Welcome to the engineering and contribution guide for **Agent Pilot**. This document outlines how the system operates internally, how components interact, our Git branching workflow, and how to contribute to the project.
+Engineering and contribution guide for **Agent Pilot** (`v2.0.0`).
 
-::: tip General Documentation & Bug Reports
-- Looking for installation steps or sample AI prompts? Visit [Installation & Features](/USAGE_GUIDE) and [Sample Prompts](/PROMPT_RECIPES).
-- Want to report a bug or request a feature? Visit [Report Bugs & Feature Requests](/COMMUNITY_SUPPORT).
+::: tip General Documentation & Support
+- User installation & features: [Usage Guide](/USAGE_GUIDE) and [Prompt Recipes](/PROMPT_RECIPES).
+- Bug reports & feature discussions: [Community Support](/COMMUNITY_SUPPORT).
 :::
 
 ---
 
-## 🔄 1. End-to-End Operational Flow
-
-Agent Pilot connects AI coding assistants to the Google Chrome browser through a coordinated multi-layer pipeline. Every command issued by an AI agent passes through four core phases:
+## 1. 🔄 End-to-End Operational Flow
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Agent as 🤖 AI Coding Agent<br/>(Skills+CLI or MCP)
-    participant Bridge as 🌉 Local Bridge Daemon<br/>(WebSocket / HTTP)
-    participant Worker as ⚙️ Extension Service Worker<br/>(Manifest V3)
-    participant Page as 🌐 Target Browser Tab<br/>(DOM / CDP Engine)
+    participant Agent as "AI Agent\n(Skills+CLI or MCP Code Mode)"
+    participant Host as "Go Native Host / Bridge\n(~/.agent-pilot/bridge.sock)"
+    participant SW as "Extension Service Worker\n(Manifest V3)"
+    participant Page as "Target Browser Tab\n(DOM / CDP Engine)"
 
-    Agent->>Bridge: 1. Dispatch intent (CLI / Code Mode pilot_execute / Classic MCP)
-    Bridge->>Bridge: 2. Validate session, scope agent Tab Group & authenticate
-    Bridge->>Worker: 3. Forward command over persistent WebSocket
-    Worker->>Page: 4. Execute via Synthetic DOM or Trusted CDP + MutationObserver settle
-    Page-->>Worker: 5. Return sticky-ref snapshot/delta, visual state, or telemetry
-    Worker->>Worker: 6. Sanitize & redact sensitive tokens/secrets
-    Worker-->>Bridge: 7. Stream sanitized response payload
-    Bridge-->>Agent: 8. Deliver compact result to AI context
+    Agent->>Host: "1. Dispatch command (pilot_execute / batch / CLI)"
+    Host->>Host: "2. Verify socket peer UID, route agentId & auth"
+    Host->>SW: "3. Send 4B LE Native Messaging frame (or WS fallback)"
+    SW->>Page: "4. Run synthetic DOM or trusted CDP + MutationObserver settle"
+    Page-->>SW: "5. Return sticky-ref snapshot/delta, media, or telemetry"
+    SW->>SW: "6. Redact secrets (JS layer, 13 regex + 23 keys)"
+    SW-->>Host: "7. Stream chunked response (<= 48 MiB)"
+    Host->>Host: "8. Redact secrets (Go layer SanitizeData)"
+    Host-->>Agent: "9. Return compact payload to AI context"
 ```
-
-### The Four Operational Stages
-
-| Stage | Name | What Happens Internally |
-| :--- | :--- | :--- |
-| **Stage 1** | **Intent Dispatch** | The AI agent translates a natural language prompt into a structured browser action via the standalone CLI or Model Context Protocol (MCP). |
-| **Stage 2** | **Bridge Routing** | The local background daemon receives the action, manages concurrency locks across parallel agents, and routes the instruction to the active Chrome profile. |
-| **Stage 3** | **Dual-Engine Execution** | The Chrome Extension determines the optimal execution strategy: fast in-page DOM simulation (with virtual neon cursor trajectories) for standard web elements, or Chrome DevTools Protocol (CDP) escalation for iframes, Canvas, WebGL, and network/heap profiling. |
-| **Stage 4** | **Sanitization & Feedback** | Before returning data to the AI model, the built-in Secret Sanitizer (13 dedicated regex patterns & 23 sensitive property keys) masks API keys, passwords, JWTs, Basic Auth credentials, and private keys in both DOM snapshots and console logs. |
 
 ---
 
-## 🧩 2. System Component Responsibilities
-
-The project is strictly divided into decoupled functional modules to ensure maintainability and security isolation:
+## 2. 🧩 System Component Responsibilities
 
 ```mermaid
 flowchart TB
-    subgraph AI["AI Ecosystem Layer"]
-        A1["Agent Skills & Standalone CLI"]
-        A2["Pure-Go MCP Code Mode (default) & Classic MCP"]
+    subgraph AI["AI & CLI Layer"]
+        A1["CLI Commands (cli/cli/)"]
+        A2["Pure-Go MCP Code Mode & Classic (cli/mcp/)"]
+        A3["Embedded Skill Tree (skills/agent-pilot/)"]
     end
 
-    subgraph Daemon["Local Host Daemon"]
-        D1["IPC WebSocket & REST Bridge"]
-        D2["Embedded DevTools, AX Diff & MP4 Video Runtime"]
-        D3["OS Service Manager"]
+    subgraph Host["Go Host & Transport Layer"]
+        H1["Native Messaging Host (cli/nativehost/)"]
+        H2["Unix IPC Socket & WS Bridge (cli/bridge/)"]
+        H3["Embedded DevTools Runtime (devtools/)"]
+        H4["Feedback Store & Optional OS Daemon (cli/feedback/, cli/service/)"]
     end
 
-    subgraph Extension["Chrome Extension (Manifest V3)"]
-        E1["Background Coordinator & Per-Agent Tab Groups"]
-        E2["CDP Session & Borderless Capture Overlay"]
-        E3["Neon Cursor, Auto-Settle & Sticky-Ref Snapshot Diff"]
-        E4["Side Panel Feedback Studio"]
+    subgraph Ext["Chrome Extension MV3 (extensions/)"]
+        E1["SW Coordinator & Allowlist (background.js)"]
+        E2["Transport & Tab Manager\n(bridge-transport.js, tab-manager.js)"]
+        E3["CDP Barrel & Handlers\n(cdp-*.js, agent-handlers/*.js)"]
+        E4["Batch, Recorder & Replay\n(batch-*.js, flow-recorder.js, flow-replay.js)"]
+        E5["Content Scripts & Side Panel\n(cursor-*.js, dom-inspector.js, sidepanel/)"]
     end
 
-    AI --> Daemon
-    Daemon --> Extension
+    AI --> Host
+    Host <--> Ext
 ```
-
-- **AI Ecosystem Layer**: Translates high-level AI agent tool calls and CLI arguments into standardized internal bridge messages.
-- **Local Host Daemon**: Maintains persistent local connectivity, coordinates background service lifecycle across Linux, macOS, and Windows, and hosts heavy diagnostic runtimes (such as Lighthouse and V8 heap diffing) outside the browser process.
-- **Chrome Extension (Manifest V3)**: Isolates AI-driven tabs into dedicated tab groups (`🤖 Agent Pilot`) so human developers are never interrupted, renders visual cursor animations, and provides the interactive Side Panel HUD for manual QA inspection.
 
 ---
 
-## 🌿 3. Git Flow & Branching Strategy
+## 3. 📂 Repository Layout
 
-Agent Pilot follows a trunk-based **Git Flow** workflow. The `main` branch is protected and always represents a stable, deployable state.
-
-```mermaid
-gitGraph
-   commit id: "Release v1.2.0"
-   branch feat/cursor-animation
-   checkout feat/cursor-animation
-   commit id: "Design trajectory curve"
-   commit id: "Add unit verification"
-   checkout main
-   merge feat/cursor-animation id: "Merge PR #101"
-   branch fix/tab-group-isolation
-   checkout fix/tab-group-isolation
-   commit id: "Resolve focus stealing"
-   checkout main
-   merge fix/tab-group-isolation id: "Merge PR #102"
-   commit id: "Release v1.3.0" tag: "v1.3.0"
-```
-
-### Branch Categories
-| Branch Prefix | Purpose | Example Scope |
-| :--- | :--- | :--- |
-| **`feat/`** | Developing new user-facing features or agent capabilities | New DevTools audit metric or UI panel |
-| **`fix/`** | Resolving reported defects, race conditions, or layout bugs | Fixing background tab screenshot timing |
-| **`docs/`** | Updating user guides, prompt recipes, or bilingual translations | Translating new prompt templates |
-| **`refactor/`** | Improving internal modularity without changing external behavior | Restructuring service worker state |
-| **`chore/`** | Updating CI/CD pipelines, build scripts, or release packaging | Adjusting GitHub Pages workflow |
+| Path | Responsibility |
+| :--- | :--- |
+| `cli/cmd/agent-pilot/` | Main Go binary entry point |
+| `cli/cli/` | Cobra CLI commands (`open`, `click`, `drag`, `screenshot`, `native-host`, `devtools`, `mcp`, `batch`, etc.) |
+| `cli/nativehost/` | Chrome Native Messaging framing (`4B LE` + `AP_NATIVE_CHUNK`), Master/Relay host loop, OS manifest/registry installer |
+| `cli/bridge/` | Unix IPC socket server (`ipc.go`, `ipc_lock_*.go`), HTTP/WS fallback (`server.go`, `api.go`, `connections.go`), dispatch, upload/screenshot confinement, `sanitize.go` |
+| `cli/mcp/` | Classic 68-tool registry (`tools.go`), Pure-Go `grafana/sobek` Code Mode (`codemode_*.go`), MCP schema exporter |
+| `cli/config/` | Tunable constants, `CanonicalBridgeSocketPath()`, env overrides |
+| `cli/devtools/`, `cli/feedback/`, `cli/service/`, `cli/skill/` | Embedded runtime extractor, feedback long-poll inbox, optional daemon manager, skill installer |
+| `extensions/` | Chrome MV3 extension: `background.js`, modular `background/*.js`, `content/*.js`, `sidepanel.*` |
+| `devtools/` | Embedded Node.js DevTools runtime (`puppeteer-core`, `lighthouse`, `video.mjs`, `heap-analysis.mjs`, `traces.mjs`, `artifacts.mjs`) |
+| `skills/agent-pilot/` | Source-of-truth skill embedded via `embed.go` |
+| `scripts/` | Build, lint, MCP export, OS bundle packer (`scripts/bundles/`), release templates |
+| `test/` | Browserless unit suites (19 suites) and E2E groups (`bridge`, `feedback`, `devtools`, `protocols`, `platform`) |
+| `docs/` | VitePress EN & VI documentation site + showcase media (`docs/public/artifacts/showcase/`) |
 
 ---
 
-## 🤝 4. How to Contribute (Contribution Workflow)
+## 4. ✅ Verified Engineering Commands
 
-We welcome contributions of all sizes—from improving documentation and adding prompt recipes to optimizing browser automation flows.
+| Command | Purpose |
+| :--- | :--- |
+| `npm run lint` | JS/MJS syntax validation, manifest check, `gofmt`, `go vet ./...` |
+| `go test -race -shuffle=on -count=1 ./...` | Full Go race-detector & shuffled test suite |
+| `npm run test:unit` | **19 fast browserless unit suites** |
+| `npm run build:cli` | Static CLI binary (`CGO_ENABLED=0`) with embedded DevTools runtime & `skills/agent-pilot/` |
+| `npm run export:mcp` | Export authoritative Classic MCP schemas (`mcp/agent-pilot/*.json`) |
+| `npm run sync:mcp` | Export schemas, sync local plugin/binary/extension |
+| `npm run test:packaged-devtools` | Verify packaged binary's embedded DevTools, Code Mode & MP4 recording |
+| `npm run test:group:platform` | Validate Windows installer UTF-8 BOM + CRLF & platform scripts |
+| `npm run docs:build` | Build VitePress EN + VI documentation site |
+| `npm run pack:bundle` | Build Linux/macOS/Windows release archives under `dist/bundles/` |
+
+---
+
+## 5. 🌿 Branching & Release Workflow
+
+Agent Pilot uses trunk-based branching on `main` with Conventional Commits (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`):
 
 ```mermaid
 flowchart LR
-    S1["<b>1. Fork & Branch</b><br/>Fork repo & create topic branch"] --> S2["<b>2. Implement</b><br/>Follow modular boundaries"]
-    S2 --> S3["<b>3. Verify Quality</b><br/>Pass automated test suites"]
-    S3 --> S4["<b>4. Pull Request</b><br/>Submit PR for review"]
-    S4 --> S5["<b>5. Merge & Release</b><br/>CI validation & merge to main"]
+    M1["main (v1.6.x)"] --> F1["feat/native-ipc"]
+    F1 --> R1["PR Review + CI Gate"]
+    R1 --> M2["main (v1.7.0)"]
+    M2 --> F2["feat/native-ipc-and-hardening"]
+    F2 --> R2["PR Review + Race Tests"]
+    R2 --> M3["main (v2.0.0)"]
 ```
 
-### Step-by-Step Contribution Process
-1. **Align on Scope**: For major architectural changes or new capabilities, open a discussion or issue first to align on design goals and prevent duplicate effort.
-2. **Fork & Create a Topic Branch**: Fork the repository on GitHub and create a descriptive branch from `main` matching the branch categories above.
-3. **Follow Architectural Boundaries**:
-   - Keep extension background coordination separate from in-page content scripts.
-   - Ensure any new data returned to AI agents passes through the Secret Sanitizer layer.
-   - Maintain bilingual parity (English & Vietnamese) when updating documentation.
-4. **Verify Quality Gates**:
-   - **Zero Regressions**: All existing browser automation, CDP, and bridge tests must pass.
-   - **Secret Protection**: All 13 dedicated regex patterns and sensitive key redaction rules must remain intact.
-   - **Clean Formatting**: Follow Conventional Commit naming (`feat:`, `fix:`, `docs:`, `refactor:`) for clear release history.
-5. **Submit a Pull Request**: Open a Pull Request against `main` with a clear summary of the problem solved, the approach taken, and verification results.
+| Prefix | Scope |
+| :--- | :--- |
+| `feat/` | New user or agent capabilities |
+| `fix/` | Bug fixes, race conditions, security hardening |
+| `docs/` | Bilingual EN/VI documentation & showcase updates |
+| `refactor/` | Modularization without contract breakage |
+| `chore/` | CI, build scripts, packaging |
+
+---
+
+## 6. 🤝 Contribution Workflow
+
+1. Inspect existing callers, types, and tests before modifying shared code.
+2. Keep Go (`cli/bridge/sanitize.go`) and JS (`extensions/background/secret-sanitizer.js`) redaction rules aligned.
+3. Update `cli/mcp/tools.go` as the MCP SSOT and run `npm run export:mcp` when changing tool schemas.
+4. Maintain 100% EN/VI parity in `docs/` using strictly relative markdown paths (no URI schemes or machine-specific paths).
+5. Rebuild `cli/agent-pilot` (`npm run build:cli`) after editing `skills/agent-pilot/`.
+6. Ensure `lint`, Go `-race`, `19/19` unit suites, and relevant E2E/docs gates pass before opening a PR.
 
 ---
 
 ## 📚 Deep-Dive Technical References
 
-For developers exploring specific subsystems in detail:
-- 🏛️ [System Architecture Overview](/ARCHITECTURE)
-- ⚡ [CDP Engine & Trusted Input Mechanics](/CDP_GUIDE)
-- 🔬 [DevTools & Heap Diagnostics Architecture](/DEVTOOLS)
-- 📊 [Empirical Performance Benchmarks](/BENCHMARKS)
-- 📋 [Internal API & Message Reference](/API_REFERENCE)
+- [System Architecture](/ARCHITECTURE) · [CDP Protocol Guide](/CDP_GUIDE) · [DevTools & Diagnostics](/DEVTOOLS) · [API Reference](/API_REFERENCE) · [Benchmarks](/BENCHMARKS)

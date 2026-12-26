@@ -163,58 +163,43 @@ if (-not $AlreadyInSessionPath) {
     $env:Path = "$env:Path;$InstallDir"
 }
 
-# Dang ky va khoi dong dich vu chay ngam
-Write-Host "→ Dang dang ky va kich hoat dich vu chay ngam..." -ForegroundColor Cyan
-$serviceInstalled = $false
-
-# 1. Thu dang ky qua CLI service install (Task Scheduler)
+# Dang ky Chrome Native Messaging Host (IPC khong can port hay Task Scheduler)
+Write-Host "→ Dang dang ky Native Messaging Host (IPC khong can port)..." -ForegroundColor Cyan
+$nativeHostInstalled = $false
 try {
-    $null = & $BinaryDst service install 2>&1
+    $null = & $BinaryDst native-host install --binary $BinaryDst 2>&1
     if ($LASTEXITCODE -eq 0) {
-        $serviceInstalled = $true
+        $nativeHostInstalled = $true
+        Write-Host "✅ Da dang ky Chrome Native Messaging Host (com.ducconit.agent_pilot)." -ForegroundColor Green
     }
 } catch {
     $null = $_
 }
 
-# 2. Neu Task Scheduler chua khoi dong duoc (do chinh sach khong cho hoac quyen han che),
-# dung fallback thu muc Startup cua nguoi dung
-if (-not $serviceInstalled) {
+if (-not $nativeHostInstalled) {
+    Write-Warning "Khong the dang ky Native Messaging Host tu dong; fallback sang Task Scheduler (port 58765)."
+    $serviceInstalled = $false
     try {
-        $StartupFolder = [Environment]::GetFolderPath([Environment+SpecialFolder]::Startup)
-        if (-not [string]::IsNullOrWhiteSpace($StartupFolder) -and (Test-Path $StartupFolder)) {
-            $VbsLauncherPath = Join-Path $StartupFolder "AgentPilotBridge.vbs"
-            $VbsScript = "CreateObject(`"Wscript.Shell`").Run `"`"`"$BinaryDst`"`" server`", 0, False"
-            [System.IO.File]::WriteAllText($VbsLauncherPath, $VbsScript, [System.Text.Encoding]::ASCII)
-            Write-Host "✅ Da dang ky tu khoi dong qua thu muc Startup: $VbsLauncherPath" -ForegroundColor Green
+        $null = & $BinaryDst service install 2>&1
+        if ($LASTEXITCODE -eq 0) {
             $serviceInstalled = $true
         }
     } catch {
-        Write-Warning "Khong the dang ky tu khoi dong vao thu muc Startup: $_"
+        $null = $_
     }
-}
-
-# 3. Kiem tra va khoi dong tien trinh bridge server ngay neu chua chay
-$bridgeRunning = $false
-try {
-    $testReq = Invoke-WebRequest -Uri "http://127.0.0.1:58765/api/ping" -UseBasicParsing -TimeoutSec 2 -ErrorAction SilentlyContinue
-    if ($testReq -and $testReq.StatusCode -eq 200) {
-        $bridgeRunning = $true
+    if (-not $serviceInstalled) {
+        try {
+            $StartupFolder = [Environment]::GetFolderPath([Environment+SpecialFolder]::Startup)
+            if (-not [string]::IsNullOrWhiteSpace($StartupFolder) -and (Test-Path $StartupFolder)) {
+                $VbsLauncherPath = Join-Path $StartupFolder "AgentPilotBridge.vbs"
+                $VbsScript = "CreateObject(`"Wscript.Shell`").Run `"`"`"$BinaryDst`"`" server`", 0, False"
+                [System.IO.File]::WriteAllText($VbsLauncherPath, $VbsScript, [System.Text.Encoding]::ASCII)
+                Write-Host "✅ Da dang ky tu khoi dong qua thu muc Startup: $VbsLauncherPath" -ForegroundColor Green
+            }
+        } catch {
+            Write-Warning "Khong the dang ky tu khoi dong vao thu muc Startup: $_"
+        }
     }
-} catch {
-    $null = $_
-}
-
-if (-not $bridgeRunning) {
-    try {
-        Start-Process -FilePath $BinaryDst -ArgumentList "server" -WindowStyle Hidden
-        Start-Sleep -Seconds 1
-        Write-Host "✅ Da khoi chay Agent Pilot Bridge chay ngam tren cong 58765." -ForegroundColor Green
-    } catch {
-        Write-Warning "Khong the khoi chay bridge server tu dong. Ban co the chay thu cong: agent-pilot server"
-    }
-} else {
-    Write-Host "✅ Agent Pilot Bridge dang hoat dong tren cong 58765." -ForegroundColor Green
 }
 
 # Cai dat Agent Skill cho AI Agent

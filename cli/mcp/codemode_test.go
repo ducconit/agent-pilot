@@ -191,10 +191,10 @@ func TestCodeModeToolsListFootprint(t *testing.T) {
 
 func TestPilotSearch(t *testing.T) {
 	tests := []struct {
-		name     string
-		args     map[string]interface{}
-		wantSub  []string
-		wantErr  bool
+		name    string
+		args    map[string]interface{}
+		wantSub []string
+		wantErr bool
 	}{
 		{
 			name:    "empty returns category index",
@@ -983,4 +983,37 @@ func TestCodeModeDiagnosticsAndContextTracking(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestCodeModeTimeoutInterruptsHostCallAndClampsSleepOverflow(t *testing.T) {
+	start := time.Now()
+	raw, isErr := runCodeModeScriptWithContext(context.Background(), map[string]interface{}{
+		"code":      `return pilot.waitFor({ text: "never" });`,
+		"timeoutMs": 150,
+	}, func(ctx context.Context, name string, args map[string]interface{}) (string, bool) {
+		<-ctx.Done()
+		return ctx.Err().Error(), true
+	})
+	elapsed := time.Since(start)
+	if !isErr || !strings.Contains(raw, "timed out") {
+		t.Fatalf("expected timeout error from slow host call, got isErr=%v raw=%s", isErr, raw)
+	}
+	if elapsed > 2*time.Second {
+		t.Fatalf("expected timeoutMs to cancel host call promptly, took %v", elapsed)
+	}
+
+	// Huge sleep value must not overflow int64 Duration to negative and return immediately.
+	startSleep := time.Now()
+	rawSleep, isSleepErr := runCodeModeScript(context.Background(), map[string]interface{}{
+		"code":      `pilot.sleep(1e15); return "should-not-complete";`,
+		"timeoutMs": 120,
+	}, func(name string, args map[string]interface{}) (string, bool) {
+		return "{}", false
+	})
+	if !isSleepErr || !strings.Contains(rawSleep, "timed out") {
+		t.Fatalf("expected huge pilot.sleep to time out cleanly, got isErr=%v raw=%s", isSleepErr, rawSleep)
+	}
+	if time.Since(startSleep) < 80*time.Millisecond {
+		t.Fatalf("pilot.sleep overflowed negative and returned early in %v", time.Since(startSleep))
+	}
 }

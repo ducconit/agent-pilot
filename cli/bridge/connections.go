@@ -9,7 +9,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"net/url"
@@ -27,14 +26,73 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+// ClientTransport abstracts sending text JSON frames to a connected extension
+// over either WebSocket or Chrome Native Messaging stdio.
+type ClientTransport interface {
+	WriteText(raw []byte, timeout time.Duration) error
+	Close() error
+}
+
 type ClientConnection struct {
-	ID          string
-	WS          *websocket.Conn
-	RemoteAddr  string
-	ConnectedAt time.Time
-	LastActive  time.Time
-	Details     map[string]interface{}
-	WriteMu     sync.Mutex
+	ID                 string
+	WS                 *websocket.Conn
+	Transport          ClientTransport
+	TransportKind      string
+	RemoteAddr         string
+	ConnectedAt        time.Time
+	lastActiveUnixNano atomic.Int64
+	Details            map[string]interface{}
+	WriteMu            sync.Mutex
+}
+
+func (c *ClientConnection) writeRaw(raw []byte, timeout time.Duration) error {
+	c.WriteMu.Lock()
+	defer c.WriteMu.Unlock()
+	if c.Transport != nil {
+		return c.Transport.WriteText(raw, timeout)
+	}
+	if c.WS == nil {
+		return fmt.Errorf("client %s has no active transport", c.ID)
+	}
+	_ = c.WS.SetWriteDeadline(time.Now().Add(timeout))
+	return c.WS.WriteMessage(websocket.TextMessage, raw)
+}
+
+func (c *ClientConnection) writeJSON(payload interface{}, timeout time.Duration) error {
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	return c.writeRaw(raw, timeout)
+}
+
+func (c *ClientConnection) closeConn() error {
+	if c.Transport != nil {
+		return c.Transport.Close()
+	}
+	if c.WS != nil {
+		return c.WS.Close()
+	}
+	return nil
+}
+
+func (c *ClientConnection) transportKind() string {
+	if c.TransportKind != "" {
+		return c.TransportKind
+	}
+	return "ws"
+}
+
+func (c *ClientConnection) touchLastActive() {
+	c.lastActiveUnixNano.Store(time.Now().UnixNano())
+}
+
+func (c *ClientConnection) lastActiveTime() time.Time {
+	ns := c.lastActiveUnixNano.Load()
+	if ns <= 0 {
+		return c.ConnectedAt
+	}
+	return time.Unix(0, ns)
 }
 
 type PendingRequest struct {
@@ -133,6 +191,9 @@ func IsOriginAllowed(origin string) bool {
 	if err != nil {
 		return false
 	}
+	if (u.Scheme != "http" && u.Scheme != "https") || u.User != nil {
+		return false
+	}
 	h := u.Hostname()
 	return h == "127.0.0.1" || h == "localhost"
 }
@@ -178,6 +239,9 @@ func SendCommandToExtensionWithContext(ctx context.Context, method string, param
 	instanceID, _ := params["instanceId"].(string)
 	client := getClientByID(instanceID)
 	if client == nil {
+		if sockPath := ActiveBridgeSocket(); sockPath != "" {
+			return nil, fmt.Errorf("no Chrome Extension connected to Agent Pilot IPC bridge (%s)", sockPath)
+		}
 		return nil, fmt.Errorf("no Chrome Extension connected to Agent Pilot bridge on port %d", ActiveBridgePort())
 	}
 
@@ -196,10 +260,19 @@ func SendCommandToExtensionWithContext(ctx context.Context, method string, param
 	}
 	pendingReqLock.Unlock()
 
-	client.WriteMu.Lock()
-	_ = client.WS.SetWriteDeadline(time.Now().Add(config.WSWriteControlTimeout))
-	err := client.WS.WriteJSON(msg)
-	client.WriteMu.Unlock()
+	raw, marshalErr := json.Marshal(msg)
+	if marshalErr != nil {
+		pendingReqLock.Lock()
+		delete(pendingRequests, reqID)
+		pendingReqLock.Unlock()
+		return nil, fmt.Errorf("failed to marshal command for extension: %w", marshalErr)
+	}
+	// Scale write deadline for large upload payloads while keeping control frames snappy.
+	writeTimeout := config.WSWriteControlTimeout + time.Duration(len(raw)/(1024*1024))*time.Second
+	if writeTimeout > 30*time.Second {
+		writeTimeout = 30 * time.Second
+	}
+	err := client.writeRaw(raw, writeTimeout)
 	if err != nil {
 		pendingReqLock.Lock()
 		delete(pendingRequests, reqID)
@@ -276,24 +349,26 @@ func listConnectedClients() []map[string]interface{} {
 	return clientList
 }
 
+var feedbackAsyncSem = make(chan struct{}, 16)
+
+const wsPreAuthReadLimitBytes = 64 * 1024
+
 func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		log.Printf("[BridgeServer] Upgrade error: %v", err)
 		return
 	}
-	conn.SetReadLimit(config.WSReadLimitBytes)
-	_ = conn.SetReadDeadline(time.Now().Add(config.WSReadTimeout))
-	conn.SetPongHandler(func(string) error {
-		return conn.SetReadDeadline(time.Now().Add(config.WSReadTimeout))
-	})
 
-	// When API-key auth is enabled, the extension proves possession in its
-	// first HANDSHAKE frame. The key never appears in the WebSocket URL.
-	var firstRaw []byte
+	// When API-key auth is enabled, enforce a tight pre-auth read limit and
+	// deadline BEFORE installing the PongHandler (so unauthenticated clients
+	// cannot hold sockets open via Pong frames or force 50 MiB reads).
+	var firstMsg map[string]interface{}
 	if AuthEnabled() {
-		_, firstRaw, err = conn.ReadMessage()
-		if err != nil {
+		conn.SetReadLimit(wsPreAuthReadLimitBytes)
+		_ = conn.SetReadDeadline(time.Now().Add(config.WSAuthTimeout))
+		_, firstRaw, readErr := conn.ReadMessage()
+		if readErr != nil {
 			_ = conn.Close()
 			return
 		}
@@ -303,21 +378,29 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 			_ = conn.Close()
 			return
 		}
+		firstMsg = handshake
 	}
+
+	conn.SetReadLimit(config.WSReadLimitBytes)
+	_ = conn.SetReadDeadline(time.Now().Add(config.WSReadTimeout))
+	conn.SetPongHandler(func(string) error {
+		return conn.SetReadDeadline(time.Now().Add(config.WSReadTimeout))
+	})
 
 	clientSeq := atomic.AddInt64(&clientCounter, 1)
 	clientID := fmt.Sprintf("browser_%d_%d", time.Now().UnixNano(), clientSeq)
 	client := &ClientConnection{
-		ID:          clientID,
-		WS:          conn,
-		RemoteAddr:  r.RemoteAddr,
-		ConnectedAt: time.Now(),
-		LastActive:  time.Now(),
+		ID:            clientID,
+		WS:            conn,
+		TransportKind: "ws",
+		RemoteAddr:    r.RemoteAddr,
+		ConnectedAt:   time.Now(),
 		Details: map[string]interface{}{
 			"browser": "Chromium",
 			"os":      runtime.GOOS,
 		},
 	}
+	client.touchLastActive()
 
 	clientsLock.Lock()
 	clients[clientID] = client
@@ -327,11 +410,14 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	activeCount := len(clients)
 	clientsLock.Unlock()
 
-	log.Printf("[BridgeServer] 🔌 Extension connected [%s] from %s. Active clients: %d", clientID, r.RemoteAddr, activeCount)
+	log.Printf("[BridgeServer] 🔌 Extension connected [%s] from %s (ws). Active clients: %d", clientID, r.RemoteAddr, activeCount)
 
 	// Keepalive pinger: a dedicated goroutine writes a ping every interval so a
-	// half-open socket is detected and torn down by the read deadline.
+	// half-open socket is detected and torn down by the read deadline. Closing
+	// on r.Context().Done() also tears down hijacked WebSocket relays instantly
+	// when a parent IPC server shuts down, enabling immediate Master promotion.
 	pingDone := make(chan struct{})
+	reqCtx := r.Context()
 	go func() {
 		ticker := time.NewTicker(config.WSPingInterval)
 		defer ticker.Stop()
@@ -344,6 +430,9 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 				if err != nil {
 					return
 				}
+			case <-reqCtx.Done():
+				_ = conn.Close()
+				return
 			case <-pingDone:
 				return
 			}
@@ -352,47 +441,113 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	defer func() {
 		close(pingDone)
-		clientsLock.Lock()
-		delete(clients, clientID)
-		if activeClientID == clientID {
-			activeClientID = ""
-			for k := range clients {
-				activeClientID = k
-				break
-			}
-		}
-		clientsLock.Unlock()
-		failPendingRequestsForClient(clientID)
-		_ = conn.Close()
+		unregisterClient(clientID)
+		_ = client.closeConn()
 		log.Printf("[BridgeServer] 🔌 Extension disconnected [%s]", clientID)
 	}()
 
 	for {
-		var raw []byte
-		if firstRaw != nil {
-			raw, firstRaw = firstRaw, nil
+		var msg map[string]interface{}
+		if firstMsg != nil {
+			msg, firstMsg = firstMsg, nil
 		} else {
-			_, raw, err = conn.ReadMessage()
-			if err != nil {
+			_, raw, readErr := conn.ReadMessage()
+			if readErr != nil {
 				break
+			}
+			if err := json.Unmarshal(raw, &msg); err != nil {
+				continue
 			}
 		}
 		_ = conn.SetReadDeadline(time.Now().Add(config.WSReadTimeout))
+		handleExtensionMessage(client, clientID, msg)
+	}
+}
 
-		var msg map[string]interface{}
-		if err := json.Unmarshal(raw, &msg); err != nil {
-			continue
+// RegisterClientSession registers a non-WebSocket extension session (such as
+// Chrome Native Messaging) in the shared bridge registry and returns a cleanup
+// callback that removes it and fails any in-flight requests bound to it.
+func RegisterClientSession(transport ClientTransport, transportKind, remoteAddr string, details map[string]interface{}) (*ClientConnection, func()) {
+	clientSeq := atomic.AddInt64(&clientCounter, 1)
+	clientID := fmt.Sprintf("browser_%d_%d", time.Now().UnixNano(), clientSeq)
+	if transportKind == "" {
+		transportKind = "native"
+	}
+	clientDetails := map[string]interface{}{
+		"browser": "Chromium",
+		"os":      runtime.GOOS,
+	}
+	for k, v := range details {
+		clientDetails[k] = v
+	}
+	client := &ClientConnection{
+		ID:            clientID,
+		Transport:     transport,
+		TransportKind: transportKind,
+		RemoteAddr:    remoteAddr,
+		ConnectedAt:   time.Now(),
+		Details:       clientDetails,
+	}
+	client.touchLastActive()
+
+	clientsLock.Lock()
+	clients[clientID] = client
+	if activeClientID == "" {
+		activeClientID = clientID
+	}
+	activeCount := len(clients)
+	clientsLock.Unlock()
+
+	log.Printf("[BridgeServer] 🔌 Extension connected [%s] from %s (%s). Active clients: %d", clientID, remoteAddr, transportKind, activeCount)
+
+	var once sync.Once
+	cleanup := func() {
+		once.Do(func() {
+			unregisterClient(clientID)
+			_ = client.closeConn()
+			log.Printf("[BridgeServer] 🔌 Extension disconnected [%s] (%s)", clientID, transportKind)
+		})
+	}
+	return client, cleanup
+}
+
+func unregisterClient(clientID string) {
+	clientsLock.Lock()
+	delete(clients, clientID)
+	if activeClientID == clientID {
+		activeClientID = ""
+		for k := range clients {
+			activeClientID = k
+			break
 		}
+	}
+	clientsLock.Unlock()
+	failPendingRequestsForClient(clientID)
+}
 
-		clientsLock.Lock()
-		client.LastActive = time.Now()
-		clientsLock.Unlock()
+// HandleClientFrame parses a raw JSON frame received from a registered
+// extension transport and dispatches it through handleExtensionMessage.
+func HandleClientFrame(client *ClientConnection, raw []byte) {
+	if client == nil || len(raw) == 0 {
+		return
+	}
+	var msg map[string]interface{}
+	if err := json.Unmarshal(raw, &msg); err != nil {
+		return
+	}
+	handleExtensionMessage(client, client.ID, msg)
+}
 
-		// Two kinds of inbound frames arrive here and are handled differently:
-		//   1. A reply carrying an "id" we are waiting on -> resolve that one
-		//      pending command (unicast to its buffered channel).
-		//   2. An unsolicited "type" event (handshake, window focus, feedback
-		//      push) -> update shared state and/or persist feedback.
+func handleExtensionMessage(client *ClientConnection, clientID string, msg map[string]interface{}) {
+	client.touchLastActive()
+
+	// Two kinds of inbound frames arrive here and are handled differently:
+	//   1. A reply carrying an "id" (and NO "type") -> resolve that one
+	//      pending command (unicast to its buffered channel).
+	//   2. An unsolicited "type" event (handshake, window focus, feedback
+	//      push) -> update shared state and/or persist feedback.
+	msgType, hasType := msg["type"].(string)
+	if !hasType {
 		if idVal, ok := msg["id"]; ok {
 			var id int64
 			switch v := idVal.(type) {
@@ -413,59 +568,75 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+		return
+	}
 
-		// Handle extension events and feedback messages
-		if t, ok := msg["type"].(string); ok {
-			switch t {
-			case "DEVTOOLS_PROTOCOL_EVENT", "DEVTOOLS_PROTOCOL_CLOSED":
-				msg["instanceId"] = clientID
-				devtoolsHost.Event(msg)
-			case "HANDSHAKE":
-				if details, ok := msg["details"].(map[string]interface{}); ok {
-					clientsLock.Lock()
-					client.Details = details
-					clientsLock.Unlock()
+	// Handle extension events and feedback messages
+	switch msgType {
+	case "DEVTOOLS_PROTOCOL_EVENT", "DEVTOOLS_PROTOCOL_CLOSED":
+		msg["instanceId"] = clientID
+		devtoolsHost.Event(msg)
+	case "HANDSHAKE":
+		if details, ok := msg["details"].(map[string]interface{}); ok {
+			clientsLock.Lock()
+			if client.Details == nil {
+				client.Details = make(map[string]interface{}, len(details))
+			}
+			for k, v := range details {
+				client.Details[k] = v
+			}
+			clientsLock.Unlock()
+		}
+	case "WINDOW_FOCUS":
+		clientsLock.Lock()
+		activeClientID = clientID
+		if tabTitle, ok := msg["activeTabTitle"].(string); ok {
+			if client.Details == nil {
+				client.Details = make(map[string]interface{})
+			}
+			client.Details["activeTabTitle"] = tabTitle
+		}
+		clientsLock.Unlock()
+	case "FEEDBACK_PUSH_AGENT", "FEEDBACK_SUBMISSION", "FEEDBACK_SAVE":
+		payload, ok := msg["payload"].(map[string]interface{})
+		idVal, hasID := msg["id"]
+		if !ok {
+			if hasID {
+				_ = client.writeJSON(map[string]interface{}{
+					"id":    idVal,
+					"error": "invalid feedback payload: expected JSON object",
+				}, config.WSWriteControlTimeout)
+			}
+			return
+		}
+		select {
+		case feedbackAsyncSem <- struct{}{}:
+			go func(c *ClientConnection, id string, p map[string]interface{}, reqID interface{}, sendReply bool) {
+				defer func() { <-feedbackAsyncSem }()
+				saved, saveErr := feedback.SaveFeedbackSession(p)
+				if saveErr != nil {
+					log.Printf("[BridgeServer] Failed to save feedback session: %v", saveErr)
 				}
-			case "WINDOW_FOCUS":
-				clientsLock.Lock()
-				activeClientID = clientID
-				if tabTitle, ok := msg["activeTabTitle"].(string); ok {
-					if client.Details == nil {
-						client.Details = make(map[string]interface{})
-					}
-					client.Details["activeTabTitle"] = tabTitle
+				if !sendReply {
+					return
 				}
-				clientsLock.Unlock()
-			case "FEEDBACK_PUSH_AGENT", "FEEDBACK_SUBMISSION", "FEEDBACK_SAVE":
-				if payload, ok := msg["payload"].(map[string]interface{}); ok {
-					saved, saveErr := feedback.SaveFeedbackSession(payload)
-					if saveErr != nil {
-						log.Printf("[BridgeServer] Failed to save feedback session: %v", saveErr)
-					}
-					if idVal, hasID := msg["id"]; hasID {
-						result := map[string]interface{}{"success": true, "sessionId": saved["sessionId"]}
-						if saveErr != nil {
-							result = map[string]interface{}{"success": false, "error": saveErr.Error()}
-						}
-						client.WriteMu.Lock()
-						_ = client.WS.SetWriteDeadline(time.Now().Add(config.WSWriteControlTimeout))
-						if err := client.WS.WriteJSON(map[string]interface{}{
-							"id":     idVal,
-							"result": result,
-						}); err != nil {
-							log.Printf("[BridgeServer] Failed to write feedback response to client %s: %v", clientID, err)
-						}
-						client.WriteMu.Unlock()
-					}
-				} else if idVal, hasID := msg["id"]; hasID {
-					client.WriteMu.Lock()
-					_ = client.WS.SetWriteDeadline(time.Now().Add(config.WSWriteControlTimeout))
-					_ = client.WS.WriteJSON(map[string]interface{}{
-						"id":    idVal,
-						"error": "invalid feedback payload: expected JSON object",
-					})
-					client.WriteMu.Unlock()
+				result := map[string]interface{}{"success": true, "sessionId": saved["sessionId"]}
+				if saveErr != nil {
+					result = map[string]interface{}{"success": false, "error": saveErr.Error()}
 				}
+				if err := c.writeJSON(map[string]interface{}{
+					"id":     reqID,
+					"result": result,
+				}, config.WSWriteControlTimeout); err != nil {
+					log.Printf("[BridgeServer] Failed to write feedback response to client %s: %v", id, err)
+				}
+			}(client, clientID, payload, idVal, hasID)
+		default:
+			if hasID {
+				_ = client.writeJSON(map[string]interface{}{
+					"id":    idVal,
+					"error": "server busy saving feedback sessions; retry shortly",
+				}, config.WSWriteControlTimeout)
 			}
 		}
 	}
@@ -492,9 +663,10 @@ func describeClientConnection(c *ClientConnection, activeID string) map[string]i
 		"instanceId":  c.ID,
 		"browser":     browserName,
 		"os":          osName,
+		"transport":   c.transportKind(),
 		"isActive":    c.ID == activeID,
 		"connectedAt": c.ConnectedAt.UnixMilli(),
-		"lastActive":  c.LastActive.UnixMilli(),
+		"lastActive":  c.lastActiveTime().UnixMilli(),
 	}
 	if tabTitle != "" {
 		entry["activeTabTitle"] = tabTitle
@@ -523,13 +695,17 @@ func BridgeMetadata(instanceID string, requestedPort int) map[string]interface{}
 	client := selectClientLocked(instanceID)
 	if client != nil {
 		metadata["instanceId"] = client.ID
+		metadata["transport"] = client.transportKind()
+		if sockPath := ActiveBridgeSocket(); sockPath != "" {
+			metadata["bridgeSocket"] = sockPath
+		}
 		mergeProvenance(metadata, client.Details)
 	}
 	clientsLock.RUnlock()
 
 	// MCP commonly runs as a separate process from the long-lived bridge. In
-	// that forwarder arrangement this process has no local WebSocket client to
-	// inspect, so use the selected bridge's health endpoint for provenance.
+	// that forwarder arrangement this process has no local client to inspect,
+	// so query the Unix IPC socket first (when preferred) and fall back to HTTP.
 	if _, hasExtensionVersion := metadata["extensionVersion"]; !hasExtensionVersion {
 		if healthMetadata := cachedRemoteBridgeMetadata(requestedPort, instanceID); healthMetadata != nil {
 			for key, value := range healthMetadata {
@@ -571,7 +747,11 @@ func mergeProvenance(metadata map[string]interface{}, details map[string]interfa
 }
 
 func cachedRemoteBridgeMetadata(port int, instanceID string) map[string]interface{} {
-	cacheKey := fmt.Sprintf("%d:%s", port, instanceID)
+	sockPath := ""
+	if config.ShouldPreferIPC(port) {
+		sockPath = config.DefaultBridgeSocketPath()
+	}
+	cacheKey := fmt.Sprintf("%s:%d:%s", sockPath, port, instanceID)
 	now := time.Now()
 	remoteMetadataCache.Lock()
 	if entry, ok := remoteMetadataCache.entries[cacheKey]; ok && now.Sub(entry.fetchedAt) < remoteMetadataCacheTTL {
@@ -586,8 +766,16 @@ func cachedRemoteBridgeMetadata(port int, instanceID string) map[string]interfac
 		return nil
 	}
 	remoteMetadataCache.Lock()
+	now = time.Now()
+	if len(remoteMetadataCache.entries) > 64 {
+		for k, entry := range remoteMetadataCache.entries {
+			if now.Sub(entry.fetchedAt) >= remoteMetadataCacheTTL {
+				delete(remoteMetadataCache.entries, k)
+			}
+		}
+	}
 	remoteMetadataCache.entries[cacheKey] = metadataCacheEntry{
-		fetchedAt: time.Now(),
+		fetchedAt: now,
 		metadata:  cloneMetadata(metadata),
 	}
 	remoteMetadataCache.Unlock()
@@ -610,43 +798,27 @@ var healthProbeHTTPClient = &http.Client{
 	Transport: defaultHTTPTransport,
 }
 
-func remoteBridgeMetadata(port int, instanceID string) map[string]interface{} {
-	req, err := http.NewRequest(http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/health", port), nil)
-	if err != nil {
-		return nil
-	}
-	if key := config.BridgeAPIKey(); key != "" {
-		req.Header.Set(config.APIKeyHeader, key)
-	}
-	response, err := healthProbeHTTPClient.Do(req)
-	if err != nil {
-		return nil
-	}
-	defer func() {
-		_, _ = io.Copy(io.Discard, response.Body)
-		_ = response.Body.Close()
-	}()
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return nil
-	}
-
-	var health struct {
-		Version string                   `json:"version"`
-		Port    int                      `json:"port"`
-		Clients []map[string]interface{} `json:"clients"`
-	}
-	if err := json.NewDecoder(response.Body).Decode(&health); err != nil {
-		return nil
-	}
+func decodeHealthMetadata(health map[string]interface{}, instanceID string) map[string]interface{} {
 	metadata := map[string]interface{}{}
-	if health.Port > 0 {
-		metadata["bridgePort"] = health.Port
+	if p, ok := getIntOrFloat(health, "port"); ok && p > 0 {
+		metadata["bridgePort"] = p
 	}
-	if health.Version != "" {
-		metadata["bridgeVersion"] = health.Version
+	if ver, ok := health["version"].(string); ok && ver != "" {
+		metadata["bridgeVersion"] = ver
 	}
+	if tr, ok := health["transport"].(string); ok && tr != "" {
+		metadata["transport"] = tr
+	}
+	if sp, ok := health["socketPath"].(string); ok && sp != "" {
+		metadata["bridgeSocket"] = sp
+	}
+	rawClients, _ := health["clients"].([]interface{})
 	var selected map[string]interface{}
-	for _, candidate := range health.Clients {
+	for _, item := range rawClients {
+		candidate, ok := item.(map[string]interface{})
+		if !ok {
+			continue
+		}
 		if instanceID != "" {
 			candidateID, _ := candidate["instanceId"].(string)
 			if candidateID != instanceID {
@@ -669,6 +841,32 @@ func remoteBridgeMetadata(port int, instanceID string) map[string]interface{} {
 	if instance, ok := selected["instanceId"]; ok {
 		metadata["instanceId"] = instance
 	}
+	if tr, ok := selected["transport"].(string); ok && tr != "" {
+		metadata["clientTransport"] = tr
+	}
 	mergeProvenance(metadata, selected)
 	return metadata
+}
+
+func remoteBridgeMetadata(port int, instanceID string) map[string]interface{} {
+	if config.ShouldPreferIPC(port) {
+		if sockPath := config.DefaultBridgeSocketPath(); sockPath != "" && IPCBridgeReachable(sockPath) {
+			if health, err := FetchUnixBridgeHealth(sockPath); err == nil && health != nil {
+				meta := decodeHealthMetadata(health, instanceID)
+				if _, ok := meta["transport"]; !ok {
+					meta["transport"] = "native-ipc"
+				}
+				if _, ok := meta["bridgeSocket"]; !ok {
+					meta["bridgeSocket"] = sockPath
+				}
+				return meta
+			}
+		}
+	}
+
+	health, err := fetchBridgeHealth(healthProbeHTTPClient, fmt.Sprintf("http://127.0.0.1:%d/health", port))
+	if err != nil || health == nil {
+		return nil
+	}
+	return decodeHealthMetadata(health, instanceID)
 }

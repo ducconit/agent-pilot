@@ -108,16 +108,27 @@ export const SECRET_PATTERNS = [
   {
     name: "URL Secret Parameter",
     regex: /([?&](?:api_?key|apikey|access_?token|auth_?token|token|password|passwd|secret|refresh_?token)=)([^&\s]{6,})/gi,
-    replacer: (match, paramKey, secretVal) => {
+    replacer: (match, paramKey, secretVal, offset, fullString) => {
+      const after = typeof fullString === "string" ? fullString.slice(offset + match.length) : "";
+      if (/^\*{4,}$/.test(secretVal) && after.startsWith(" [MASKED_SECRET:")) return match;
+      if (ALREADY_MASKED_REGEX.test(secretVal.trim())) return match;
       return `${paramKey}******************** [MASKED_SECRET: URL Parameter]`;
     }
   },
-  // 13. JSON / Key-Value Sensitive Properties ("password": "...", "client_secret": "...")
+  // 13. JSON / Key-Value Sensitive Properties ("password": "...", 'client_secret': '...')
   {
     name: "Sensitive Key-Value",
-    regex: /(["']?(?:(?:[a-zA-Z0-9_]+_)?(?:password|passwd|passcode|secret|token|credentials)|pin|otp|(?:aws_)?secret(?:_access)?_?key|client_?secret|app_?secret|master_?key|signing_?key|api_?key|x-api-key|access_?token|auth_?token|refresh_?token|id_?token|private_?key|authorization|proxy-authorization|cookie|set-cookie)["']?\s*[:=]\s*(["']))((?:\\[\s\S]|[^"'\r\n\\]){1,}?)(\2)/gi,
-    replacer: (match, prefix, q1, secretVal, q2) => {
-      // Never re-mask an already masked value, or the inner marker type is lost
+    regex: /(["']?(?:(?:[a-zA-Z0-9_]+_)?(?:password|passwd|passcode|secret|token|credentials)|pin|otp|(?:aws_)?secret(?:_access)?_?key|client_?secret|app_?secret|master_?key|signing_?key|api_?key|x-api-key|access_?token|auth_?token|refresh_?token|id_?token|private_?key|authorization|proxy-authorization|cookie|set-cookie)["']?\s*[:=]\s*")((?:\\[\s\S]|[^"\r\n\\]){1,}?)(")/gi,
+    replacer: (match, prefix, secretVal, q2) => {
+      if (ALREADY_MASKED_REGEX.test(secretVal.trim())) return match;
+      const p = secretVal.slice(0, 2);
+      return `${prefix}${p}******************** [MASKED_SECRET: Sensitive Field]${q2}`;
+    }
+  },
+  {
+    name: "Sensitive Key-Value",
+    regex: /(["']?(?:(?:[a-zA-Z0-9_]+_)?(?:password|passwd|passcode|secret|token|credentials)|pin|otp|(?:aws_)?secret(?:_access)?_?key|client_?secret|app_?secret|master_?key|signing_?key|api_?key|x-api-key|access_?token|auth_?token|refresh_?token|id_?token|private_?key|authorization|proxy-authorization|cookie|set-cookie)["']?\s*[:=]\s*')((?:\\[\s\S]|[^'\r\n\\]){1,}?)(')/gi,
+    replacer: (match, prefix, secretVal, q2) => {
       if (ALREADY_MASKED_REGEX.test(secretVal.trim())) return match;
       const p = secretVal.slice(0, 2);
       return `${prefix}${p}******************** [MASKED_SECRET: Sensitive Field]${q2}`;
@@ -125,7 +136,7 @@ export const SECRET_PATTERNS = [
   }
 ];
 
-const ALREADY_MASKED_REGEX = /^[a-zA-Z0-9_-]{0,10}\*{20} \[MASKED_SECRET: [^\]]+\]$/;
+const ALREADY_MASKED_REGEX = /^[a-zA-Z0-9_-]{0,16}\*{20} \[MASKED_SECRET: [^\]]+\]$/;
 const SENSITIVE_KEY_REGEX = /^(?:(?:[a-zA-Z0-9_]+_)?(?:password|passwd|passcode|secret|token|credentials)|pin|otp|(?:aws_)?secret(?:_access)?_?key|client_?secret|app_?secret|master_?key|signing_?key|api_?key|x-api-key|access_?token|auth_?token|refresh_?token|id_?token|private_?key|authorization|proxy-authorization|cookie|set-cookie)$/i;
 
 /**
@@ -209,12 +220,13 @@ export function sanitizeDataWithMeta(data, isEnabled = true) {
     }
 
     if (ancestors.has(val)) return "[Circular]";
-    if (memo.has(val)) return memo.get(val);
+    const isSensitiveCtx = Boolean(keyContext && SENSITIVE_KEY_REGEX.test(keyContext));
+    if (!isSensitiveCtx && memo.has(val)) return memo.get(val);
 
     if (Array.isArray(val)) {
       ancestors.add(val);
       const copy = [];
-      memo.set(val, copy);
+      if (!isSensitiveCtx) memo.set(val, copy);
       for (const item of val) {
         copy.push(walk(item, keyContext, ancestors, depth + 1));
       }
@@ -234,7 +246,7 @@ export function sanitizeDataWithMeta(data, isEnabled = true) {
       }
 
       const copy = {};
-      memo.set(val, copy);
+      if (!isSensitiveCtx) memo.set(val, copy);
       for (const [k, v] of entries) {
         copy[k] = walk(v, k, ancestors, depth + 1);
       }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Agent Pilot — Ubuntu / Linux One-Step Installer
 # Cài đặt thống nhất vào ~/.agent-pilot/{bin,extensions}, thêm ~/.agent-pilot/bin vào PATH,
-# kích hoạt systemd --user service và cài Agent Skill.
+# đăng ký Chrome Native Messaging Host (IPC không cần port hay systemd) và cài Agent Skill.
 
 set -euo pipefail
 
@@ -67,11 +67,11 @@ if [[ -d "${HOME}/.config/fish" || -f "${HOME}/.config/fish/config.fish" ]]; the
   fi
 fi
 
-# Cài đặt systemd --user service
-echo "→ Đang đăng ký dịch vụ chạy ngầm (systemd --user)..."
-if ! "${BINARY_DST}" service install; then
-  echo "⚠️ Không thể kích hoạt systemd --user tự động (có thể đang chạy trong container/SSH không có dbus)."
-  echo "   Bạn có thể khởi chạy thủ công bằng lệnh: ${BINARY_DST} server"
+# Đăng ký Chrome Native Messaging Host (kết nối IPC không cần mở TCP port hay systemd)
+echo "→ Đang đăng ký Native Messaging Host (IPC không cần port)..."
+if ! "${BINARY_DST}" native-host install --binary "${BINARY_DST}"; then
+  echo "⚠️ Không thể đăng ký Native Messaging Host tự động. Fallback sang WebSocket port 58765."
+  echo "   Nếu cần chạy daemon nền: ${BINARY_DST} service install"
 fi
 
 # Cài đặt Agent Skill

@@ -202,3 +202,26 @@ func TestDeriveCommandTimeout(t *testing.T) {
 		}
 	}
 }
+
+func TestDerivePageDragTimeout(t *testing.T) {
+	tests := []struct {
+		name   string
+		params map[string]interface{}
+		want   int
+	}{
+		{"default steps gets 25s floor", nil, 25000},
+		{"explicit 20 steps scales up", map[string]interface{}{"steps": 20}, 26000},
+		{"high steps with holdMs", map[string]interface{}{"steps": 40, "holdMs": 3000}, 45000},
+		{"hold alias supported", map[string]interface{}{"steps": 25, "hold": 2000}, 32000},
+		{"clamps excessive steps and holdMs to 116s", map[string]interface{}{"steps": 500, "holdMs": 99999}, 116000},
+		{"small steps stays at 25s floor", map[string]interface{}{"steps": 1}, 25000},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := DeriveCommandTimeout("page.drag", tt.params, 0); got != tt.want {
+				t.Fatalf("DeriveCommandTimeout(page.drag, %v) = %d, want %d", tt.params, got, tt.want)
+			}
+		})
+	}
+}

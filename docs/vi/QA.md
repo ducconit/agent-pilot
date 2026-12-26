@@ -1,154 +1,148 @@
 # ❓ Hỏi & Đáp Thường Gặp (Q&A)
 
-Tài liệu này giải đáp các câu hỏi thường gặp nhất về **Agent Pilot**, bao gồm kiến trúc hệ thống, tích hợp AI Assistant và các kịch bản kiểm thử chất lượng giao diện (Web QA/QC Testing).
+Tài liệu giải đáp các câu hỏi phổ biến nhất về **Agent Pilot**: kiến trúc, Hybrid Native Messaging IPC, tích hợp AI coding agent và quy trình kiểm thử QA/QC thực tế.
 
-::: info Lưu ý về định hướng phát triển
-Bộ tính năng hiện tại của Agent Pilot đã hoàn chỉnh cho toàn bộ quy trình tự động hóa trình duyệt, kiểm thử giao diện trực quan và debug web chuyên sâu. Trọng tâm tương lai của dự án là duy trì sự ổn định và tương thích, chưa có kế hoạch mở rộng thêm tính năng mới.
+::: info Định hướng ổn định (Stability First)
+Agent Pilot đã hoàn thiện trọn bộ tính năng điều khiển trình duyệt, kiểm thử trực quan QA/QC và debug chuyên sâu. Định hướng tiếp theo tập trung vào độ ổn định, bảo mật và tương thích trình duyệt/OS.
 :::
 
 ---
 
-## 1. Câu Hỏi Chung & Kiến Trúc Hệ Thống
+## 1. Câu Hỏi Chung & Kiến Trúc
 
-### Q1: Agent Pilot khác gì so với Chrome MCP mặc định?
+### Q1: Agent Pilot khác gì Chrome MCP thông thường?
 
-Các Chrome MCP server thông thường hay mở ra một cửa sổ trình duyệt hoàn toàn mới, liên tục cướp focus chuột/màn hình khi bạn đang làm việc, trả về cây DOM HTML thô ngốn hàng ngàn tokens, và khi cần chụp ảnh báo cáo lỗi thì AI phải tự viết thêm script Python (`Pillow`/`OpenCV`) tạm bợ để vẽ khung viền.
+Chrome MCP thông thường hay mở cửa sổ riêng, cướp chuột/focus, trả cây DOM thô tốn token và buộc AI viết script Python tạm bợ (`Pillow`/`OpenCV`) để vẽ chú thích lên ảnh.
 
-**Agent Pilot** giải quyết triệt để các hạn chế trên:
-1. **Không cướp màn hình làm việc**: Chạy trực tiếp trên trình duyệt Chrome bạn đang mở, gom các tab điều khiển vào một nhóm tab riêng (`🤖 Agent Pilot`) chạy ngầm, giữ nguyên cookie và phiên đăng nhập.
-2. **Tiết kiệm >50% token**: Rút gọn cấu trúc DOM thành các nhãn tương tác siêu nhẹ (`@1`, `@2`...), hỗ trợ cờ đợi inline (`--wait-for`, `--include-snapshot`) và chạy hàng loạt hành động trong 1 lệnh (Batch Execution).
-3. **Tích hợp sẵn công cụ Visual QA**: Tự động chụp ảnh highlight viền đỏ và đóng dấu banner tiêu đề lỗi trực tiếp từ Chrome mà không cần AI phải sinh code Python.
-4. **Bộ công cụ DevTools chuyên sâu**: Đo lường Core Web Vitals, kiểm tra rò rỉ bộ nhớ (V8 Heap Diff), quay video `.mp4` quá trình thao tác kèm chuột ảo neon và xuất trực tiếp kịch bản ra mã nguồn Playwright TypeScript.
-
----
-
-### Q2: Agent Pilot có mất phí hay cần API key riêng không?
-
-**Hoàn toàn không.** Agent Pilot là phần mềm mã nguồn mở 100% miễn phí phát hành theo giấy phép Apache License 2.0. Toàn bộ binary Go CLI và tiện ích Chrome chạy offline trực tiếp trên máy tính của bạn, không thu thập dữ liệu và không yêu cầu đăng ký tài khoản hay API key đám mây nào.
+**Agent Pilot** khắc phục bằng:
+1. **Không cướp focus & Tab Group riêng theo agent**: Chạy ngay trên profile Chrome hiện có trong các Tab Group tách biệt (`🤖 <AgentName>`), giữ nguyên phiên đăng nhập.
+2. **Hybrid Native Messaging IPC không mở port**: Giao tiếp qua `~/.agent-pilot/bridge.sock` (`0600`), không mở cổng TCP và không cần daemon `systemd`/`launchd` (tự fallback WebSocket `58765`).
+3. **Siêu tiết kiệm token**: Pure-Go MCP Code Mode mặc định (`-96.9%` schema), sticky-ref snapshot diff (giảm tới `-71.9%` nhiều turn) và auto-settle bằng `MutationObserver`.
+4. **QA & Debug gốc**: Chụp ảnh Set-of-Marks (`-i`) kèm chú thích, quay MP4 gốc của Chrome (không cần FFmpeg), Lighthouse, V8 Heap diff và xuất Playwright.
 
 ---
 
-### Q3: Công cụ hỗ trợ những trình duyệt web nào?
+### Q2: Hybrid Native Messaging IPC vs. WebSocket `58765` fallback — nên dùng kênh nào?
 
-Agent Pilot được xây dựng tối ưu cho Google Chrome (Manifest V3) và tương thích hoàn toàn với các trình duyệt nhân Chromium hỗ trợ Chrome Side Panel API và Manifest V3:
-- **Google Chrome** (từ phiên bản 116 trở lên)
+- **Native Messaging IPC (Chính, mặc định):** Không mở port TCP, không cần `systemd`/`launchd`/Task Scheduler, tự bầu chọn Master/Relay bằng OS lockfile (`flock`/`LockFileEx`) khi mở nhiều profile Chrome, và kiểm tra UID/symlink trước khi dial socket. Được đăng ký tự động bởi `npx -y github:ducconit/agent-pilot install` hoặc `agent-pilot native-host install`.
+- **WebSocket `127.0.0.1:58765` (Tự fallback):** Chỉ kích hoạt khi Native Messaging chưa đăng ký, bị tắt (`AGENT_PILOT_TRANSPORT=ws`), hoặc khi dùng port riêng (`AGENT_PILOT_PORT=58766` cho test E2E cách ly).
+
+---
+
+### Q3: MCP Code Mode vs. Classic Mode khác nhau thế nào?
+
+- **Code Mode (Mặc định, `agent-pilot mcp`):** Nhúng sandbox JS thuần Go `grafana/sobek`, chỉ expose **2 tool** (`pilot_search`, `pilot_execute`). Giảm **96.9%** dung lượng schema `tools/list` (`67,620 B` → `2,077 B`), cho phép vòng lặp/lọc/dọn tab `try/finally` trong 1 lượt gọi, không cần Node.js.
+- **Classic Mode (Tùy chọn, `agent-pilot mcp --mode classic` hoặc `AGENT_PILOT_MCP_MODE=classic`):** Expose đầy đủ **68 tool `browser_*`**. Chỉ dùng khi client cần duyệt quyền từng tool rời rạc.
+
+---
+
+### Q4: Agent Pilot giảm lượng token ngữ cảnh bằng cách nào?
+
+4 cơ chế cộng hưởng cùng lúc:
+1. **MCP Code Mode (`-96.9%` schema):** Chỉ 2 tool thay vì 68.
+2. **Sticky-Ref Snapshot Diff (`--diff` / `snapshotDiff: true`):** Chỉ trả phần tử `+thêm`, `-xóa`, `~đổi` và giữ nguyên `@1, @2` qua các lần biến đổi DOM (**giảm tới `-71.9%`** nhiều turn).
+3. **Auto-Settle theo sự kiện (`--settle` / `settle: true`):** Đợi cửa sổ tĩnh `MutationObserver` thay vì sleep cứng.
+4. **Batch Execution & CLI:** Gộp nhiều bước vào 1 lần gọi (`agent-pilot batch - --format json` hoặc `pilot_execute`), tự lưu ảnh ra đĩa thay vì nhồi base64 vào context.
+
+---
+
+### Q5: Agent Pilot có mất phí hay cần API key riêng không?
+
+**Không.** Agent Pilot miễn phí 100%, mã nguồn mở theo giấy phép Apache License 2.0, chạy hoàn toàn cục bộ trên máy bạn không gửi telemetry.
+
+---
+
+### Q6: Những trình duyệt nào được hỗ trợ?
+
+Google Chrome (Manifest V3) là mục tiêu chính, cùng các trình duyệt nhân Chromium hỗ trợ Manifest V3, Native Messaging và Side Panel:
+- **Google Chrome** (khuyến nghị v116+)
 - **Brave Browser**
 - **Microsoft Edge**
+- **Chromium / Chrome for Testing**
+
+*(Lưu ý: Google Chrome bản chính thức từ v137+ vô hiệu hóa cờ `--load-extension` khi khởi chạy tự động; hãy nạp thủ công qua `chrome://extensions` khi dùng thực tế, hoặc dùng Playwright Chrome for Testing trong CI.)*
 
 ---
 
-### Q4: Vì sao Agent Pilot tiết kiệm được hơn 50% token ngữ cảnh?
+### Q7: Có kiểm thử được trang cần đăng nhập hoặc 2FA không?
 
-Khả năng tối ưu token vượt trội đến từ 3 thiết kế cốt lõi:
-1. **Interactive Element References (`@1`, `@2`...)**: Thay vì gửi toàn bộ cây DOM HTML thô dài hàng ngàn dòng, công cụ chỉ trích xuất các phần tử tương tác được và gán nhãn ngắn gọn.
-2. **Cờ đợi nội tuyến (Inline Wait Flags)**: Cho phép kết hợp 3 bước (Click → Đợi giao diện → Lấy lại Snapshot) vào **đúng 1 lệnh duy nhất** (`agent-pilot click "@1" --wait-for "#modal" --include-snapshot`), giảm tối đa các vòng trao đổi (roundtrips) qua lại với LLM.
-3. **Định dạng CLI JSON gọn nhẹ**: Giao tiếp qua lệnh CLI với cờ `--format json` loại bỏ toàn bộ overhead của schema JSON-RPC cồng kềnh trong giao thức MCP.
+**Có.** Vì chạy ngay trên profile Chrome hiện có nên kế thừa cookie, session và trạng thái đăng nhập. Luôn ưu tiên profile cách ly hoặc môi trường non-production khi thử nghiệm tự động hóa.
 
 ---
 
-### Q5: Có thể kiểm thử các trang yêu cầu đăng nhập hoặc mã OTP/2FA không?
+## 2. Đa Agent & Tương Tác
 
-**Có, hoàn toàn bình thường.** Vì Agent Pilot kết nối trực tiếp vào phiên Chrome đang mở của bạn, mọi cookie, session và trạng thái đăng nhập tài khoản cá nhân đều được giữ nguyên. AI có thể kiểm thử trực tiếp các trang quản trị nội bộ mà không cần bạn phải cung cấp mật khẩu hay mã OTP trong prompt.
+### Q8: Khi nào nên dùng `--via cdp` thay vì sự kiện DOM synthetic?
 
----
-
-## 2. Tích Hợp AI Agent & Cấu Hình
-
-### Q6: Khi nào nên cài qua Release Bundle, khi nào dùng `npx skills add`?
-
-- **Bộ cài Release Bundle theo OS (Khuyên dùng)**: Lựa chọn tốt nhất cho máy tính làm việc hàng ngày. Gói phát hành chỉ chứa duy nhất binary cho hệ điều hành của bạn (dung lượng nhẹ), có sẵn script cài đặt 1 bước (`./install.sh` hoặc `.\install.ps1`) tự động cấu hình PATH và đăng ký dịch vụ chạy ngầm (`systemd` / `launchd` / Windows service).
-- **Lệnh `npx skills add`**: Lựa chọn khi cần cài nhanh vào các AI coding agent (Claude Code, Cursor, Windsurf, Antigravity, OpenCode, Codex). Lệnh này tải gói kỹ năng đa nền tảng chứa sẵn binary của **cả 3 hệ điều hành** trong `skills/agent-pilot/scripts/`.
+Dùng `--via cdp` (hoặc `--via auto`) khi:
+1. Tương tác bên trong `<iframe>` khác nguồn (cross-origin).
+2. Vẽ hoặc kéo thả trên HTML5 `<canvas>`, WebGL, bảng Kanban (lệnh `page.drag` chỉ truyền tọa độ sẽ tự chọn CDP và tự tăng timeout `25s..120s`).
+3. Cần sự kiện chuột/bàn phím tin cậy cấp phần cứng (`isTrusted: true`).
 
 ---
 
-### Q7: Khi nào nên sử dụng cờ `--via cdp` thay vì sự kiện DOM thông thường?
+### Q9: Nhiều AI agent có chạy song song trên CÙNG 1 trình duyệt được không?
 
-Mặc định, Agent Pilot dùng sự kiện giả lập DOM siêu tốc (kèm hiệu ứng chuột ảo neon). Bạn nên bật `--via cdp` khi:
-1. Tương tác với các thẻ `<iframe>` khác tên miền (cross-origin iframe).
-2. Nhấp chuột hoặc kéo thả bên trong thẻ `<canvas>` HTML5, giao diện đồ họa WebGL hoặc game Unity/Phaser.
-3. Cần mô phỏng sự kiện phần cứng cấp thấp (Trusted Input).
-
-*(Mẹo: Dùng cờ `--via auto` để ưu tiên thử CDP trước, nếu debugger bị chặn sẽ tự động chuyển sang DOM giả lập mà không bị dừng đột ngột).*
+**Có.** Truyền `agentName` (MCP) hoặc `--agent-name` / `--agent-id` (CLI) riêng cho từng agent. Hệ thống tách riêng Chrome Tab Group có màu (`🤖 <AgentName>`), lưu chủ sở hữu chặt chẽ trong `chrome.storage.session` (`tabOwners` ngăn chiếm tab chéo phiên), và tuần tự hóa **từng tab** qua `runWithTabLock` trong khi các tab khác nhau chạy song song.
 
 ---
 
-### Q8: Hệ thống xử lý đa tác nhân (Multi-Agent Concurrency) như thế nào?
+## 3. Quy Trình QA & Kiểm Thử Web
 
-Agent Pilot quản lý tab bằng mã số nguyên `tabId`. Khi một Agent mở tab mới bằng `agent-pilot open` hoặc `browser_open_tab`, công cụ sẽ trả về một `tabId` riêng biệt (ví dụ `1546114498`). Bằng cách truyền `tabId` này vào các thao tác tiếp theo, nhiều agent độc lập có thể làm việc song song trên các tab khác nhau mà không sợ xung đột hay tranh chấp lẫn nhau.
+### Q10: Làm sao xuất kịch bản đã ghi ra mã Playwright TypeScript?
 
----
-
-## 3. Quy Trình Kiểm Thử QA / QC (Quality Assurance)
-
-### Q9: Làm sao để chụp ảnh màn hình báo cáo lỗi kèm highlight khung đỏ và banner tiêu đề?
-
-Bạn có thể tạo ảnh chụp báo cáo lỗi hoàn chỉnh chỉ với 1 dòng lệnh:
-
-```bash
-# Khoanh khung đỏ phần tử @1 và đóng dấu tiêu đề báo cáo lỗi
-agent-pilot screenshot -o bug-checkout.png --highlight "@1" --title "Lỗi #402: Nút thanh toán bị che khuất" --tab 12345
-```
-
-Hoặc thông qua công cụ MCP:
-```json
-{
-  "tool": "browser_screenshot",
-  "arguments": {
-    "tabId": 12345,
-    "highlightSelector": "#btn-checkout",
-    "title": "Lỗi #402: Nút thanh toán bị che khuất",
-    "mode": "visible"
-  }
-}
-```
-
----
-
-### Q10: Làm thế nào để xuất luồng thao tác ra code kiểm thử Playwright TypeScript?
-
-Sau khi bạn hoặc AI thực hiện xong một kịch bản kiểm thử trên trình duyệt, hãy xuất toàn bộ luồng đó:
-
-- **Qua MCP Tool**:
-  ```json
-  { "tool": "browser_recorder_export", "arguments": {} }
-  ```
-  Công cụ sẽ trả về toàn bộ code Playwright TypeScript hoàn chỉnh, có sẵn cơ chế auto-waiting assertions.
-- **Qua CLI**:
+- **Qua CLI (`agent-pilot recorder export`):** Xuất định dạng **Chrome DevTools Recorder JSON**:
   ```bash
-  agent-pilot recorder export > flow.spec.ts
+  agent-pilot recorder export > flow.json
+  ```
+- **Qua MCP (`browser_recorder_export` / `pilot.recorderExport().playwright`):** Trả trực tiếp mã **Playwright TypeScript** sẵn sàng chạy:
+  ```js
+  const exp = pilot.recorderExport();
+  return exp.playwright;
   ```
 
 ---
 
-### Q11: Cách phát hiện rò rỉ bộ nhớ (Memory Leak) với V8 Heap Snapshot?
+### Q11: Làm sao phát hiện Memory Leak bằng V8 Heap Snapshot?
 
-Agent Pilot cho phép chụp và so sánh dung lượng bộ nhớ Heap trước và sau chuỗi thao tác:
+Trên tab thông thường dùng `agent-pilot heap snapshot`; trên **context cách ly (tab ID âm)** truyền `--file <path>` (hoặc `filePath` trong MCP):
 
 ```bash
-# 1. Chụp ảnh bộ nhớ ban đầu (Baseline)
-agent-pilot heap snapshot baseline.heapsnapshot --tab 12345
+# 1. Chụp baseline trên tab cách ly (-1)
+agent-pilot devtools heap-analyze --tab -1 --params '{"filePath":"/tmp/baseline.heapsnapshot","setBaseline":true}'
 
-# 2. Thực hiện thao tác lặp (ví dụ: mở đóng popup 10 lần)
-agent-pilot batch test-popup-cycle.json
+# 2. Lặp lại thao tác nghi ngờ rò rỉ bộ nhớ rồi chụp đối chiếu
+agent-pilot devtools heap-analyze --tab -1 --params '{"filePath":"/tmp/after.heapsnapshot","compareBaseline":true}'
+```
 
-# 3. Chụp ảnh bộ nhớ sau thao tác để phân tích sự chênh lệch đối tượng chưa được GC
-agent-pilot heap snapshot post-cycle.heapsnapshot --tab 12345
+Với tab thường, dùng `agent-pilot heap snapshot --file /tmp/baseline.heapsnapshot --tab 12345`.
+
+---
+
+### Q12: Làm sao quay video MP4 (con trỏ ảo có bật mặc định không)?
+
+Quay video dùng trực tiếp **encoder gốc `Page.startScreenRecording` của Chrome** (không cần FFmpeg). Viền khóa luôn được ẩn, và **`showCursor` mặc định là `false`** (chỉ bật khi truyền `"showCursor": true`):
+
+```bash
+# Bắt đầu quay (không viền, opt-in hiện con trỏ ảo)
+agent-pilot devtools video-start --tab 12345 --params '{"fps":15,"showCursor":true}'
+
+# Thực hiện thao tác kiểm thử
+agent-pilot click "@1" --settle --tab 12345
+agent-pilot type "@2" "test message" --enter --tab 12345
+
+# Dừng quay và lưu file MP4
+agent-pilot devtools video-stop --tab 12345
 ```
 
 ---
 
-### Q12: Làm thế nào để quay video .mp4 quá trình AI thao tác kiểm thử?
-
-Để quay lại video minh họa quá trình thao tác kèm chuột ảo neon và sóng click chuột:
+### Q13: Làm sao chụp ảnh chú thích Set-of-Marks (`-i`) cho báo cáo lỗi?
 
 ```bash
-# Bắt đầu quay video tab
-agent-pilot devtools video-start --tab 12345
-
-# Thực hiện chuỗi thao tác kiểm thử
-agent-pilot click "@1" --tab 12345
-agent-pilot type "@2" "dữ liệu kiểm thử" --enter --tab 12345
-
-# Dừng quay và lưu tệp video .mp4
-agent-pilot devtools video-stop --tab 12345
+agent-pilot screenshot -o bug-report.webp --mode full --format webp \
+  -i --som-color cyan \
+  --highlight "#checkout-btn" \
+  --callout "#checkout-btn:Che mất footer|amber" \
+  --step "1/3" --title "Issue #402: Lỗi nút Checkout" --tab 12345
 ```

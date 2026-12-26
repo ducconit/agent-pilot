@@ -11,9 +11,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -90,13 +91,20 @@ func SaveFeedbackSession(payload map[string]interface{}) (map[string]interface{}
 		ts = fmt.Sprintf("%d", time.Now().UnixMilli())
 		sessionDir = filepath.Join(storageDir, ts)
 	}
-	if _, statErr := os.Stat(sessionDir); statErr == nil {
-		ts = fmt.Sprintf("%s_%d", ts, time.Now().UnixNano()%100000)
-		sessionDir = filepath.Join(storageDir, ts)
-	}
-
-	if err := os.MkdirAll(sessionDir, config.FeedbackDirPerm); err != nil {
+	if err := os.MkdirAll(storageDir, config.FeedbackDirPerm); err != nil {
 		return nil, err
+	}
+	baseTS := ts
+	for attempt := 0; attempt < 20; attempt++ {
+		sessionDir = filepath.Join(storageDir, ts)
+		mkErr := os.Mkdir(sessionDir, config.FeedbackDirPerm)
+		if mkErr == nil {
+			break
+		}
+		if !os.IsExist(mkErr) {
+			return nil, mkErr
+		}
+		ts = fmt.Sprintf("%s_%d", baseTS, time.Now().UnixNano()%1000000+int64(attempt))
 	}
 
 	var rawItems []interface{}
@@ -204,16 +212,20 @@ func SaveFeedbackSession(payload map[string]interface{}) (map[string]interface{}
 	// Format prompt.md (guarantee zero raw base64 bloat in prompt.md)
 	promptMD, _ := payload["prompt"].(string)
 	if promptMD != "" && strings.Contains(promptMD, "data:image/") {
-		for i, raw := range rawItems {
-			if itemMap, ok := raw.(map[string]interface{}); ok {
-				if dataURL, ok := itemMap["screenshotDataUrl"].(string); ok && strings.HasPrefix(dataURL, "data:image/") {
-					replacement := fmt.Sprintf("item_%d.png", i+1)
-					if i < len(savedItems) && savedItems[i].ImageFile != "" {
-						replacement = savedItems[i].ImageFile
-					}
-					promptMD = strings.ReplaceAll(promptMD, dataURL, replacement)
-				}
+		savedIdx := 0
+		for _, raw := range rawItems {
+			itemMap, ok := raw.(map[string]interface{})
+			if !ok {
+				continue
 			}
+			if dataURL, ok := itemMap["screenshotDataUrl"].(string); ok && strings.HasPrefix(dataURL, "data:image/") {
+				replacement := fmt.Sprintf("item_%d.png", savedIdx+1)
+				if savedIdx < len(savedItems) && savedItems[savedIdx].ImageFile != "" {
+					replacement = savedItems[savedIdx].ImageFile
+				}
+				promptMD = strings.ReplaceAll(promptMD, dataURL, replacement)
+			}
+			savedIdx++
 		}
 	}
 	if promptMD == "" {
@@ -362,11 +374,6 @@ func detectImageExtension(b []byte) (string, bool) {
 	return "", false
 }
 
-func isValidImageBytes(b []byte) bool {
-	_, ok := detectImageExtension(b)
-	return ok
-}
-
 func GetPendingFeedback(limit int, sessionID string, clear bool) (map[string]interface{}, error) {
 	storageDir := GetFeedbackStorageDir()
 	entries, err := os.ReadDir(storageDir)
@@ -380,39 +387,58 @@ func GetPendingFeedback(limit int, sessionID string, clear bool) (map[string]int
 		}, nil
 	}
 
-	var dirNames []string
+	type parsedDir struct {
+		name  string
+		num   int64
+		isNum bool
+	}
+	dirs := make([]parsedDir, 0, len(entries))
 	for _, e := range entries {
-		if e.IsDir() {
-			dirNames = append(dirNames, e.Name())
+		if !e.IsDir() {
+			continue
 		}
+		num, parseErr := strconv.ParseInt(e.Name(), 10, 64)
+		dirs = append(dirs, parsedDir{name: e.Name(), num: num, isNum: parseErr == nil})
 	}
 
-	sort.Slice(dirNames, func(i, j int) bool {
-		numI, errI := strconv.ParseInt(dirNames[i], 10, 64)
-		numJ, errJ := strconv.ParseInt(dirNames[j], 10, 64)
-		if errI == nil && errJ == nil {
-			return numI > numJ
+	slices.SortFunc(dirs, func(a, b parsedDir) int {
+		if a.isNum && b.isNum {
+			if a.num > b.num {
+				return -1
+			}
+			if a.num < b.num {
+				return 1
+			}
+			return 0
 		}
-		return dirNames[i] > dirNames[j]
+		return strings.Compare(b.name, a.name)
 	})
 
 	if limit <= 0 {
 		limit = config.DefaultFeedbackListLimit
 	}
 
-	var targetIDs []string
-	for _, id := range dirNames {
-		if sessionID != "" && id != sessionID {
+	targetIDs := make([]string, 0, min(limit, len(dirs)))
+	for _, d := range dirs {
+		if sessionID != "" && d.name != sessionID {
 			continue
 		}
-		targetIDs = append(targetIDs, id)
+		targetIDs = append(targetIDs, d.name)
 		if len(targetIDs) >= limit {
 			break
 		}
 	}
 
-	sessions := make([]map[string]interface{}, 0)
+	sessions := make([]map[string]interface{}, 0, len(targetIDs))
 	archiveDir := filepath.Join(filepath.Dir(storageDir), config.FeedbackArchiveDirName)
+	archiveReady := false
+	if clear && len(targetIDs) > 0 {
+		if mkErr := os.MkdirAll(archiveDir, config.FeedbackDirPerm); mkErr != nil {
+			log.Printf("[Feedback] Failed to create archive dir %s: %v", archiveDir, mkErr)
+		} else {
+			archiveReady = true
+		}
+	}
 
 	for _, id := range targetIDs {
 		sDir := filepath.Join(storageDir, id)
@@ -422,7 +448,7 @@ func GetPendingFeedback(limit int, sessionID string, clear bool) (map[string]int
 		var meta map[string]interface{}
 		if metaErr == nil {
 			if unmarshalErr := json.Unmarshal(metaBytes, &meta); unmarshalErr != nil {
-				fmt.Fprintf(os.Stderr, "[Feedback] Corrupt session.json in %s: %v\n", sDir, unmarshalErr)
+				log.Printf("[Feedback] Corrupt session.json in %s: %v", sDir, unmarshalErr)
 			}
 		}
 		if meta == nil {
@@ -439,11 +465,9 @@ func GetPendingFeedback(limit int, sessionID string, clear bool) (map[string]int
 
 		sessions = append(sessions, meta)
 
-		if clear {
-			if err := os.MkdirAll(archiveDir, config.FeedbackDirPerm); err == nil {
-				if err := os.Rename(sDir, filepath.Join(archiveDir, id)); err != nil {
-					fmt.Fprintf(os.Stderr, "[Feedback] Failed to archive %s: %v\n", sDir, err)
-				}
+		if archiveReady {
+			if err := os.Rename(sDir, filepath.Join(archiveDir, id)); err != nil {
+				log.Printf("[Feedback] Failed to archive %s: %v", sDir, err)
 			}
 		}
 	}

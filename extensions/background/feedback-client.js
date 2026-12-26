@@ -15,6 +15,23 @@ import { sanitizeData } from "./secret-sanitizer.js";
  */
 export async function saveFeedbackInbox(client, payload) {
   const sanitizedPayload = sanitizeData(payload, getSecretFilterEnabled());
+  if (client.connected && client.transport === "native" && typeof client.sendNativeFeedback === "function") {
+    try {
+      const nativeRes = await client.sendNativeFeedback("FEEDBACK_SAVE", sanitizedPayload, 15000);
+      if (nativeRes && nativeRes.success) {
+        return { success: true, ...nativeRes, storage: "filesystem", channel: "native_ipc" };
+      }
+      if (nativeRes && nativeRes.success === false) {
+        throw new Error(nativeRes.error || "Native IPC feedback save failed");
+      }
+    } catch (nativeErr) {
+      logDebug("saveFeedbackInbox native IPC error", nativeErr);
+      // Do not fall through to a dead localhost HTTP port when connected over Native IPC.
+      if (client.transport === "native") {
+        throw nativeErr;
+      }
+    }
+  }
   try {
     const headers = { "Content-Type": "application/json" };
     if (client.apiKey) headers["X-Agent-Pilot-Key"] = client.apiKey;
@@ -72,6 +89,23 @@ export async function saveFeedbackInbox(client, payload) {
  */
 export async function pushFeedbackLive(client, payload) {
   const sanitizedPayload = sanitizeData(payload, getSecretFilterEnabled());
+  if (client.connected && client.transport === "native" && typeof client.sendNativeFeedback === "function") {
+    try {
+      const nativeRes = await client.sendNativeFeedback("FEEDBACK_SUBMISSION", sanitizedPayload, 15000);
+      if (nativeRes && nativeRes.success) {
+        return { success: true, ...nativeRes, channel: "native_ipc" };
+      }
+      if (nativeRes && nativeRes.success === false) {
+        throw new Error(nativeRes.error || "Native IPC feedback push failed");
+      }
+    } catch (nativeErr) {
+      logDebug("pushFeedbackLive native IPC error", nativeErr);
+      // Avoid falling through to dead HTTP 58765 and causing duplicate disk sessions.
+      if (client.transport === "native") {
+        throw nativeErr;
+      }
+    }
+  }
   try {
     const headers = { "Content-Type": "application/json" };
     if (client.apiKey) headers["X-Agent-Pilot-Key"] = client.apiKey;

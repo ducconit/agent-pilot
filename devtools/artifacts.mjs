@@ -1,3 +1,4 @@
+import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -6,26 +7,113 @@ import { randomUUID } from "node:crypto";
 export const artifactRoot = process.env.AGENT_PILOT_ARTIFACT_DIR || path.join(os.tmpdir(), "agent-pilot", "artifacts");
 
 const forbiddenSystemPrefixes = [
-  "/etc", "/proc", "/sys", "/dev", "/boot", "/root",
-  "/bin", "/sbin", "/usr", "/lib"
+  "/etc", "/private/etc", "/proc", "/sys", "/dev", "/boot", "/root",
+  "/bin", "/sbin", "/usr", "/lib", "/system", "/library"
 ];
+
+function resolveDeepestExistingPath(targetPath) {
+  let cur = path.resolve(targetPath);
+  const tail = [];
+  for (;;) {
+    try {
+      const real = fsSync.realpathSync(cur);
+      return tail.length ? path.join(real, ...tail.reverse()) : real;
+    } catch (_) {
+      const parent = path.dirname(cur);
+      if (parent === cur) return null;
+      tail.push(path.basename(cur));
+      cur = parent;
+    }
+  }
+}
+
+export function isInsideAllowedRoot(candidatePath) {
+  const roots = [process.cwd(), os.tmpdir(), artifactRoot, "/tmp", "/var/tmp", "/var/folders", "/private/tmp", "/private/var/folders"]
+    .filter(Boolean)
+    .flatMap((r) => {
+      const res = path.resolve(r);
+      try {
+        return [res, fsSync.realpathSync(res)];
+      } catch (_) {
+        return [res];
+      }
+    });
+  for (const root of roots) {
+    const rel = path.relative(root, candidatePath);
+    if (rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel))) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export function validateSafeOutputPath(targetPath) {
   const resolved = path.resolve(targetPath);
-  for (const forbidden of forbiddenSystemPrefixes) {
-    if (resolved === forbidden || resolved.startsWith(forbidden + path.sep) || resolved.startsWith(forbidden + "/")) {
+  const candidates = [resolved];
+  const deepest = resolveDeepestExistingPath(resolved);
+  if (deepest && deepest !== resolved) {
+    candidates.push(deepest);
+  }
+  for (const candidate of candidates) {
+    const lower = candidate.toLowerCase();
+    for (const forbidden of forbiddenSystemPrefixes) {
+      if (lower === forbidden || lower.startsWith(forbidden + path.sep) || lower.startsWith(forbidden + "/")) {
+        throw new Error(`Access denied: writing to sensitive system path "${resolved}" is not permitted`);
+      }
+    }
+    const posixLower = lower.replace(/\\/g, "/").replace(/\/+/g, "/");
+    if (posixLower.startsWith("c:/windows") || posixLower.startsWith("c:/program files")) {
       throw new Error(`Access denied: writing to sensitive system path "${resolved}" is not permitted`);
     }
-  }
-  const lower = resolved.toLowerCase();
-  if (
-    lower.includes(path.sep + ".ssh" + path.sep) || lower.endsWith(path.sep + ".ssh") ||
-    lower.includes("authorized_keys") ||
-    lower.endsWith(".bashrc") || lower.endsWith(".zshrc") || lower.endsWith(".profile")
-  ) {
-    throw new Error(`Access denied: writing to sensitive user configuration "${resolved}" is not permitted`);
+    if (
+      posixLower.includes("/.ssh/") || posixLower.endsWith("/.ssh") ||
+      posixLower.includes("/.aws/") || posixLower.includes("/.gnupg/") ||
+      posixLower.includes("/.kube/") || posixLower.includes("/.docker/") ||
+      posixLower.includes("/.config/") || posixLower.includes("/.agent-pilot/") ||
+      posixLower.includes("/.git/") || posixLower.endsWith("/.git") ||
+      posixLower.includes("authorized_keys") ||
+      posixLower.endsWith(".npmrc") || posixLower.endsWith(".netrc") ||
+      posixLower.endsWith(".bashrc") || posixLower.endsWith(".zshrc") || posixLower.endsWith(".profile")
+    ) {
+      throw new Error(`Access denied: writing to sensitive user configuration "${resolved}" is not permitted`);
+    }
+    if (!isInsideAllowedRoot(candidate)) {
+      throw new Error(`Access denied: writing outside workspace, temp, or artifact directory "${resolved}" is not permitted`);
+    }
   }
   return resolved;
+}
+
+export async function validateSafeReadPath(targetPath, { maxBytes = 256 * 1024 * 1024 } = {}) {
+  const resolved = path.resolve(targetPath);
+  const stat = await fs.lstat(resolved);
+  if (stat.isSymbolicLink()) {
+    throw new Error(`Access denied: refusing to read symbolic link "${resolved}"`);
+  }
+  if (!stat.isFile()) {
+    throw new Error(`Access denied: expected regular file "${resolved}"`);
+  }
+  const real = fsSync.realpathSync(resolved);
+  const lower = real.toLowerCase().replace(/\\/g, "/").replace(/\/+/g, "/");
+  for (const forbidden of forbiddenSystemPrefixes) {
+    if (lower === forbidden || lower.startsWith(forbidden + "/")) {
+      throw new Error(`Access denied: reading sensitive system path "${resolved}" is not permitted`);
+    }
+  }
+  if (
+    lower.includes("/.ssh/") || lower.includes("/.aws/") || lower.includes("/.gnupg/") ||
+    lower.includes("/.kube/") || lower.includes("/.docker/") || lower.includes("/.git-credentials") ||
+    lower.endsWith(".env") || lower.includes("/.env.") || lower.endsWith(".npmrc") || lower.endsWith(".netrc")
+  ) {
+    throw new Error(`Access denied: reading sensitive credential file "${resolved}" is not permitted`);
+  }
+  if (!isInsideAllowedRoot(real)) {
+    throw new Error(`Access denied: reading outside workspace, temp, or artifact directory "${resolved}" is not permitted`);
+  }
+  if (stat.size > maxBytes) {
+    throw new Error(`File "${resolved}" exceeds maximum allowed read size (${maxBytes} bytes)`);
+  }
+  return real;
 }
 
 export async function outputPath(requested, extension, prefix) {

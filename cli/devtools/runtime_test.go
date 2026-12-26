@@ -114,8 +114,12 @@ func startFakeNodeHost(t *testing.T, script string) *Host {
 		t.Fatalf("start fake node runner: %v", err)
 	}
 	done := make(chan struct{})
+	procCtx, procCancel := context.WithCancel(context.Background())
+	eventCh := make(chan map[string]interface{}, hostEventQueueSize)
 	h.cmd, h.stdin, h.done = cmd, stdin, done
-	go h.read(cmd, stdout, done)
+	h.procCtx, h.procCancel, h.eventCh = procCtx, procCancel, eventCh
+	go h.drainEvents(procCtx, stdin, eventCh)
+	go h.read(cmd, stdout, stdin, done, procCtx, procCancel)
 	t.Cleanup(func() {
 		h.abort()
 	})
@@ -191,5 +195,47 @@ rl.on("line", (line) => {
 	h.mu.Unlock()
 	if stillRunning {
 		t.Fatal("expected wedged process ignoring ping to be aborted")
+	}
+}
+
+func TestHostCallWithZeroTimeoutAndNonBlockingEvent(t *testing.T) {
+	script := `
+import readline from "node:readline";
+const send = (m) => process.stdout.write(JSON.stringify(m) + "\n");
+const rl = readline.createInterface({ input: process.stdin });
+rl.on("line", (line) => {
+  const msg = JSON.parse(line);
+  if (msg.kind === "extensionEvent") return;
+  if (msg.method === "delayed") {
+    setTimeout(() => send({ id: msg.id, result: { ok: true } }), 50);
+  }
+});
+`
+	h := startFakeNodeHost(t, script)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if _, err := h.CallWithContext(ctx, "delayed", nil, 0); err != nil {
+		t.Fatalf("expected timeout=0 to wait on ctx rather than fail immediately, got: %v", err)
+	}
+
+	// Overflow event channel without blocking.
+	done := make(chan struct{})
+	go func() {
+		for i := 0; i < hostEventQueueSize*2; i++ {
+			h.Event(map[string]interface{}{"seq": i})
+		}
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(1 * time.Second):
+		t.Fatal("Host.Event blocked under burst load")
+	}
+	h.Close()
+	h.mu.Lock()
+	closed := h.cmd == nil
+	h.mu.Unlock()
+	if !closed {
+		t.Fatal("expected Host.Close to stop process")
 	}
 }

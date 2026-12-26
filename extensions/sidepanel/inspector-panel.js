@@ -384,8 +384,9 @@ export class InspectorPanel {
           const copyText = row.getAttribute("data-copy");
           const label = row.getAttribute("data-label");
           if (copyText) {
-            navigator.clipboard.writeText(copyText).catch(() => showToast("Không thể sao chép vào clipboard"));
-            showToast(`Đã sao chép ${label}!`);
+            navigator.clipboard.writeText(copyText)
+              .then(() => showToast(`Đã sao chép ${label}!`))
+              .catch(() => showToast("Không thể sao chép vào clipboard"));
           }
         };
         row.onclick = copyRowValue;
@@ -430,8 +431,9 @@ export class InspectorPanel {
     if (d.value !== undefined && d.value !== "") lines.push(`Giá trị: ${d.value}`);
 
     const fullOverview = lines.join("\n");
-    navigator.clipboard.writeText(fullOverview).catch(() => showToast("Không thể sao chép vào clipboard"));
-    showToast("Đã sao chép toàn bộ thông tin phần tử vào clipboard!");
+    navigator.clipboard.writeText(fullOverview)
+      .then(() => showToast("Đã sao chép toàn bộ thông tin phần tử vào clipboard!"))
+      .catch(() => showToast("Không thể sao chép vào clipboard"));
   }
 
   renderCssProperties(filter = "") {
@@ -483,8 +485,9 @@ export class InspectorPanel {
           if (!query || prop.toLowerCase().includes(query) || String(val).toLowerCase().includes(query)) {
             matchCount++;
             const isColor = prop.includes("color") || (typeof val === "string" && (val.startsWith("#") || val.startsWith("rgb") || val.startsWith("hsl")));
-            const safeColor = String(val).replace(/[^a-zA-Z0-9#(),.%\s/-]/g, "");
-            const colorPreview = isColor ? `<span class="css-color-preview" style="background:${escapeHtml(safeColor)};"></span>` : "";
+            const rawColor = String(val).trim();
+            const isValidCssColor = /^(?:#[0-9a-fA-F]{3,8}|(?:rgba?|hsla?|oklch|lab|lch|color)\([0-9a-zA-Z.,%\s/-]+\)|[a-zA-Z]+)$/.test(rawColor);
+            const colorPreview = isColor && isValidCssColor ? `<span class="css-color-preview" style="background-color:${escapeHtml(rawColor)};"></span>` : "";
             groupRows += `
               <div class="css-prop-row" role="button" tabindex="0" data-prop="${escapeHtml(prop)}" data-val="${escapeHtml(val)}" title="Click để copy: ${escapeHtml(prop)}: ${escapeHtml(val)};">
                 <span class="css-prop-name">${escapeHtml(prop)}:</span>
@@ -520,8 +523,9 @@ export class InspectorPanel {
         const prop = row.getAttribute("data-prop");
         const val = row.getAttribute("data-val");
         const text = `${prop}: ${val};`;
-        navigator.clipboard.writeText(text).catch(() => showToast("Không thể sao chép vào clipboard"));
-        showToast(`Đã sao chép: ${text}`);
+        navigator.clipboard.writeText(text)
+          .then(() => showToast(`Đã sao chép: ${text}`))
+          .catch(() => showToast("Không thể sao chép vào clipboard"));
       };
       row.onclick = copyCssProp;
       row.onkeydown = (e) => {
@@ -550,8 +554,9 @@ export class InspectorPanel {
     }
     lines.push(`}`);
     const fullCss = lines.join("\n");
-    navigator.clipboard.writeText(fullCss).catch(() => showToast("Không thể sao chép vào clipboard"));
-    showToast("Đã sao chép toàn bộ khai báo CSS vào clipboard!");
+    navigator.clipboard.writeText(fullCss)
+      .then(() => showToast("Đã sao chép toàn bộ khai báo CSS vào clipboard!"))
+      .catch(() => showToast("Không thể sao chép vào clipboard"));
   }
 
   getSelectedElementDetails() {

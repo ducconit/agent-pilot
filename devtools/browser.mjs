@@ -111,10 +111,20 @@ export class Browsers {
       tab.console.push({ type: message.type(), text: message.text(), location: message.location(), timestamp: Date.now() });
       if (tab.console.length > 1000) tab.console.shift();
     });
-    page.on("pageerror", error => tab.console.push({ type: "error", text: error.message, stack: error.stack, timestamp: Date.now() }));
-    const client = await page.createCDPSession();
-    tab.client = client;
-    await client.send("Network.enable");
+    page.on("pageerror", error => {
+      tab.console.push({ type: "error", text: error.message, stack: error.stack, timestamp: Date.now() });
+      if (tab.console.length > 1000) tab.console.shift();
+    });
+    let client;
+    try {
+      client = await page.createCDPSession();
+      tab.client = client;
+      await client.send("Network.enable");
+    } catch (error) {
+      this.tabs.delete(tabId);
+      await page.close().catch(() => {});
+      throw error;
+    }
     client.on("Network.requestWillBeSent", event => {
       // Keep request listings small. Consumers can retrieve the upload body
       // explicitly through network.getResponseBody when they need it.
@@ -136,21 +146,39 @@ export class Browsers {
       return tab;
     }
     if (params.contextId) throw new Error("No tab in this isolated context; open a tab with contextId first");
+    if (id > 0 && params.instanceId) {
+      const cached = this.relays.get(`${params.instanceId}:${id}`);
+      if (cached) {
+        if (cached.connectingPromise) return await cached.connectingPromise;
+        return cached;
+      }
+    }
     const request = (method, values) => this.extension(method, { ...values, instanceId: params.instanceId, agentId: params.agentId });
     const tabInfo = await request("devtools.protocol.open", { tabId: id || undefined });
     const key = `${params.instanceId}:${tabInfo.tabId}`;
-    if (!this.relays.has(key)) {
-      const transport = new BridgeTransport(tabInfo, request);
-      this.relays.set(key, { transport, connecting: true });
+    const existing = this.relays.get(key);
+    if (existing) {
+      if (existing.connectingPromise) return await existing.connectingPromise;
+      return existing;
+    }
+    const transport = new BridgeTransport(tabInfo, request);
+    const connectingPromise = (async () => {
       try {
         const browser = await puppeteer.connect({ transport, defaultViewport: null, protocolTimeout: 120000, networkEnabled: false, issuesEnabled: false });
         const [page] = await browser.pages();
         if (!page) throw new Error("Could not attach Puppeteer to the extension tab");
         const tab = { ...tabInfo, page, browser, transport, key, refs: new Map(), client: page._client() };
         this.relays.set(key, tab);
-      } catch (error) { transport.close(); this.relays.delete(key); await request("devtools.protocol.close", { tabId: tabInfo.tabId }).catch(() => {}); throw error; }
-    }
-    return this.relays.get(key);
+        return tab;
+      } catch (error) {
+        transport.close();
+        this.relays.delete(key);
+        await request("devtools.protocol.close", { tabId: tabInfo.tabId }).catch(() => {});
+        throw error;
+      }
+    })();
+    this.relays.set(key, { transport, connecting: true, connectingPromise });
+    return await connectingPromise;
   }
   event(event) {
     const key = `${event.instanceId}:${event.tabId}`;

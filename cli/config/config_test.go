@@ -1,6 +1,11 @@
 package config
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
 
 func TestDefaultBridgePortEnvOverride(t *testing.T) {
 	_ = SetBridgePortOverride(0)
@@ -104,5 +109,94 @@ func TestAgentNameOverridePrecedenceAndClear(t *testing.T) {
 	SetAgentNameOverride("")
 	if got := DefaultAgentName(); got != "Claude Code" {
 		t.Fatalf("cleared agent name = %q, want Claude Code", got)
+	}
+}
+
+func TestDefaultBridgeSocketPath(t *testing.T) {
+	shortHome := t.TempDir()
+	longBase := filepath.Join(t.TempDir(), strings.Repeat("a", 40), strings.Repeat("b", 40), strings.Repeat("c", 20))
+
+	tests := []struct {
+		name      string
+		home      string
+		sockEnv   string
+		transport string
+		wantEmpty bool
+		wantExact string
+		wantHash  bool
+	}{
+		{"default home", shortHome, "", "", false, filepath.Join(shortHome, BridgeSocketFileName), false},
+		{"explicit socket path", shortHome, "/tmp/custom-ap.sock", "", false, "/tmp/custom-ap.sock", false},
+		{"disabled via socket off", shortHome, "off", "", true, "", false},
+		{"disabled via socket tcp", shortHome, "tcp", "", true, "", false},
+		{"disabled via socket ws", shortHome, "ws", "", true, "", false},
+		{"disabled via socket none", shortHome, "none", "", true, "", false},
+		{"disabled via socket false", shortHome, "false", "", true, "", false},
+		{"disabled via transport ws", shortHome, "", "ws", true, "", false},
+		{"disabled via transport tcp", shortHome, "", "tcp", true, "", false},
+		{"long path hashes to temp dir", longBase, "", "", false, "", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(FeedbackHomeEnvVar, tt.home)
+			t.Setenv(SocketEnvVar, tt.sockEnv)
+			t.Setenv(TransportEnvVar, tt.transport)
+			got := DefaultBridgeSocketPath()
+			if tt.wantEmpty {
+				if got != "" {
+					t.Fatalf("got %q, want empty", got)
+				}
+				return
+			}
+			if tt.wantHash {
+				if len(got) > 96 || !strings.HasPrefix(filepath.Base(got), "ap-") || !strings.HasSuffix(got, ".sock") {
+					t.Fatalf("expected hashed socket path <=96 bytes, got %q (len=%d)", got, len(got))
+				}
+				if filepath.Dir(got) == filepath.Clean(os.TempDir()) && os.PathSeparator == '/' {
+					t.Fatalf("expected hashed socket inside a user-private subdirectory, got world-writable dir: %q", got)
+				}
+				return
+			}
+			if tt.wantExact != "" && got != tt.wantExact {
+				t.Fatalf("got %q, want %q", got, tt.wantExact)
+			}
+		})
+	}
+}
+
+func TestShouldPreferIPC(t *testing.T) {
+	shortHome := t.TempDir()
+	_ = SetBridgePortOverride(0)
+	t.Cleanup(func() { _ = SetBridgePortOverride(0) })
+
+	tests := []struct {
+		name      string
+		sockEnv   string
+		transport string
+		override  int
+		reqPort   int
+		want      bool
+	}{
+		{"default port prefers ipc", "", "", 0, DefaultPort, true},
+		{"zero port prefers ipc", "", "", 0, 0, true},
+		{"custom requested port skips ipc", "", "", 0, 58766, false},
+		{"custom port override skips ipc", "", "", 58777, 0, false},
+		{"custom port override with default req skips ipc", "", "", 58777, DefaultPort, false},
+		{"explicit socket overrides custom port", "/tmp/ap-test.sock", "", 58777, 58766, true},
+		{"disabled via transport ws", "", "ws", 0, DefaultPort, false},
+		{"disabled via socket off", "off", "", 0, DefaultPort, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(FeedbackHomeEnvVar, shortHome)
+			t.Setenv(SocketEnvVar, tt.sockEnv)
+			t.Setenv(TransportEnvVar, tt.transport)
+			_ = SetBridgePortOverride(tt.override)
+			if got := ShouldPreferIPC(tt.reqPort); got != tt.want {
+				t.Fatalf("ShouldPreferIPC(%d) = %v, want %v", tt.reqPort, got, tt.want)
+			}
+		})
 	}
 }

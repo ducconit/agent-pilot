@@ -14,6 +14,7 @@
 import {
   activeTracingSessions,
   activeDialogs,
+  attachedTabs,
   beforeUnloadPolicies,
   LIMITS,
   getBuffer,
@@ -87,7 +88,7 @@ export function initCdpEventListeners(broadcastFn) {
   // Listen for CDP events (Console, Network, Runtime)
   chrome.debugger.onEvent.addListener((source, method, params) => {
     const tabId = source.tabId;
-    if (!tabId) return;
+    if (!tabId || !attachedTabs.has(tabId)) return;
     const buffer = getBuffer(tabId);
 
     // 0. Top-level frame navigation tracking (preserve logs across navigations with navigationId)
@@ -120,19 +121,11 @@ export function initCdpEventListeners(broadcastFn) {
 
       buffer.console.push(entry);
       if (buffer.console.length > LIMITS.DEVTOOLS_CONSOLE_MAX) buffer.console.shift();
-
-      if (typeof broadcastFn === "function") {
-        broadcastFn({
-          type: "DEVTOOLS_CONSOLE_EVENT",
-          tabId,
-          entry
-        });
-      }
     } else if (method === "Console.messageAdded") {
       const msg = params.message;
       const msgid = buffer.nextConsoleMsgId++;
       const entry = {
-        id: "console_" + Date.now() + "_" + Math.random().toString(36).substr(2, 5),
+        id: "console_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7),
         msgid,
         navigationId: buffer.navigationId || 1,
         type: msg.level || "log",
@@ -143,14 +136,6 @@ export function initCdpEventListeners(broadcastFn) {
       };
       buffer.console.push(entry);
       if (buffer.console.length > LIMITS.DEVTOOLS_CONSOLE_MAX) buffer.console.shift();
-
-      if (typeof broadcastFn === "function") {
-        broadcastFn({
-          type: "DEVTOOLS_CONSOLE_EVENT",
-          tabId,
-          entry
-        });
-      }
     } else if (method === "Runtime.exceptionThrown") {
       const details = params.exceptionDetails || {};
       const excDesc = details.exception?.description || details.exception?.value || "";
@@ -160,7 +145,7 @@ export function initCdpEventListeners(broadcastFn) {
         : (excDesc || baseText);
       const msgid = buffer.nextConsoleMsgId++;
       const entry = {
-        id: "console_" + Date.now() + "_" + Math.random().toString(36).substr(2, 5),
+        id: "console_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7),
         msgid,
         navigationId: buffer.navigationId || 1,
         type: "error",
@@ -172,14 +157,6 @@ export function initCdpEventListeners(broadcastFn) {
       };
       buffer.console.push(entry);
       if (buffer.console.length > LIMITS.DEVTOOLS_CONSOLE_MAX) buffer.console.shift();
-
-      if (typeof broadcastFn === "function") {
-        broadcastFn({
-          type: "DEVTOOLS_CONSOLE_EVENT",
-          tabId,
-          entry
-        });
-      }
     }
 
     // 2. Network Events
@@ -210,13 +187,6 @@ export function initCdpEventListeners(broadcastFn) {
         transferKB: 0
       };
       buffer.network.set(params.requestId, req);
-      if (typeof broadcastFn === "function") {
-        broadcastFn({
-          type: "DEVTOOLS_NETWORK_EVENT",
-          tabId,
-          request: req
-        });
-      }
     } else if (method === "Network.responseReceived") {
       const existing = buffer.network.get(params.requestId);
       if (existing) {
@@ -241,13 +211,6 @@ export function initCdpEventListeners(broadcastFn) {
           existing.durationMs = Math.max(0, Math.round(resp.timing.receiveHeadersEnd));
         }
         Object.assign(existing, extractPerformanceHeaders(resp.headers));
-        if (typeof broadcastFn === "function") {
-          broadcastFn({
-            type: "DEVTOOLS_NETWORK_EVENT",
-            tabId,
-            request: existing
-          });
-        }
       }
     } else if (method === "Network.loadingFinished") {
       const existing = buffer.network.get(params.requestId);
@@ -261,13 +224,6 @@ export function initCdpEventListeners(broadcastFn) {
           existing.durationMs = Math.max(0, Math.round(params.timestamp * 1000 - existing.startTimeMs));
         }
         existing.finished = true;
-        if (typeof broadcastFn === "function") {
-          broadcastFn({
-            type: "DEVTOOLS_NETWORK_EVENT",
-            tabId,
-            request: existing
-          });
-        }
       }
     } else if (method === "Network.loadingFailed") {
       const existing = buffer.network.get(params.requestId);
@@ -276,13 +232,6 @@ export function initCdpEventListeners(broadcastFn) {
         existing.errorText = params.errorText;
         if (typeof params.timestamp === "number" && typeof existing.startTimeMs === "number") {
           existing.durationMs = Math.max(0, Math.round(params.timestamp * 1000 - existing.startTimeMs));
-        }
-        if (typeof broadcastFn === "function") {
-          broadcastFn({
-            type: "DEVTOOLS_NETWORK_EVENT",
-            tabId,
-            request: existing
-          });
         }
       }
     }

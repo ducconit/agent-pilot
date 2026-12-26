@@ -1,5 +1,6 @@
+import fs from "node:fs";
 import path from "node:path";
-import { PINNED_HTTP_PORT, ROOT_DIR, ASSETS_DIR, NAV_WAIT_UNTIL, TIMEOUTS, SEPARATOR } from "../../../scripts/lib/config.mjs";
+import { PINNED_HTTP_PORT, ROOT_DIR, TEST_ARTIFACTS_DIR, NAV_WAIT_UNTIL, TIMEOUTS, SEPARATOR } from "../../../scripts/lib/config.mjs";
 import { startStaticServer, closeHttpServer, launchExtensionBrowser, waitForServiceWorker, sleep } from "../../../scripts/lib/harness.mjs";
 
 async function main() {
@@ -97,7 +98,8 @@ async function main() {
     }
 
     // Capture screenshot of Draft Box #1 with Popover
-    const shot1Path = path.join(ASSETS_DIR, "test_region_1_drafting.png");
+    fs.mkdirSync(TEST_ARTIFACTS_DIR, { recursive: true });
+    const shot1Path = path.join(TEST_ARTIFACTS_DIR, "test_region_1_drafting.png");
     await page.screenshot({ path: shot1Path });
     console.log(`- Saved draft screenshot to ${shot1Path}`);
 
@@ -137,7 +139,7 @@ async function main() {
     console.log("- Pinned state after saving Region 1:", pinnedStateAfter1);
 
     // Capture screenshot of Pinned Region #1 remaining on screen
-    const shot2Path = path.join(ASSETS_DIR, "test_region_1_pinned.png");
+    const shot2Path = path.join(TEST_ARTIFACTS_DIR, "test_region_1_pinned.png");
     await page.screenshot({ path: shot2Path });
     console.log(`- Saved pinned screenshot to ${shot2Path}`);
 
@@ -197,7 +199,7 @@ async function main() {
     console.log("- Multi-pinned regions state (Boxes #1 & #2):", multiPinnedState);
 
     // Capture screenshot of both pinned regions on screen
-    const shot3Path = path.join(ASSETS_DIR, "test_multi_regions_pinned.png");
+    const shot3Path = path.join(TEST_ARTIFACTS_DIR, "test_multi_regions_pinned.png");
     await page.screenshot({ path: shot3Path });
     console.log(`- Saved multi-pinned screenshot to ${shot3Path}`);
 
@@ -220,7 +222,7 @@ async function main() {
     });
     console.log("- List Modal state:", listModalState);
 
-    const shot4Path = path.join(ASSETS_DIR, "test_feedback_list_modal.png");
+    const shot4Path = path.join(TEST_ARTIFACTS_DIR, "test_feedback_list_modal.png");
     try {
       await page.screenshot({ path: shot4Path });
       console.log(`- Saved list modal screenshot to ${shot4Path}`);

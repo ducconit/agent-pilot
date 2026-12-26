@@ -8,8 +8,8 @@ const cursorX = ref(180)
 const cursorY = ref(130)
 const showRipple = ref(false)
 const logEntries = ref<Array<{ time: string, prefix: string, msg: string }>>([
-  { time: '00:01', prefix: 'MCP', msg: 'browser_open_tab({ url: "localhost:3000" })' },
-  { time: '00:02', prefix: 'EXT', msg: 'Tab isolated in group [🤖 Agent Pilot]' }
+  { time: '00:01', prefix: 'MCP', msg: 'pilot_execute({ agentName: "UI-QA" })' },
+  { time: '00:02', prefix: 'EXT', msg: 'Tab isolated in group [🤖 UI-QA]' }
 ])
 
 let timer: any = null
@@ -24,8 +24,8 @@ function runSimulationStep() {
     cursorX.value = 180
     cursorY.value = 130
     logEntries.value = [
-      { time: '00:01', prefix: 'MCP', msg: 'browser_open_tab({ url: "localhost:3000" })' },
-      { time: '00:02', prefix: 'EXT', msg: 'Tab isolated in group [🤖 Agent Pilot]' }
+      { time: '00:01', prefix: 'MCP', msg: 'pilot_execute({ agentName: "UI-QA" })' },
+      { time: '00:02', prefix: 'EXT', msg: 'Tab isolated in group [🤖 UI-QA]' }
     ]
   } else if (currentStep.value === 1) {
     // Move cursor to input
@@ -74,7 +74,7 @@ onUnmounted(() => {
         <span>http://localhost:3000/dashboard</span>
       </div>
       <div class="ap-tag-indicator">
-        🤖 Agent Pilot Tab
+        🤖 UI-QA Tab Group
       </div>
     </div>
 
@@ -109,7 +109,7 @@ onUnmounted(() => {
       <!-- Real-time MCP Stream Logs -->
       <div class="ap-stream-terminal">
         <div class="ap-stream-title">
-          Live Bridge Telemetry (ws://127.0.0.1:58765)
+          Live Bridge Telemetry (Native IPC • ~/.agent-pilot/bridge.sock)
         </div>
         <div v-for="(entry, index) in logEntries" :key="index" class="ap-log-entry">
           <span class="ap-time">{{ entry.time }}</span>

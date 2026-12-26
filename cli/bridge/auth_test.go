@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/ducconit/agent-pilot/cli/config"
 	"github.com/gorilla/websocket"
@@ -145,5 +146,44 @@ func TestKeysEqualConstantTimeHashAndRemoteHealthAuth(t *testing.T) {
 	meta := remoteBridgeMetadata(port, "")
 	if meta == nil {
 		t.Fatal("expected remoteBridgeMetadata to succeed when AGENT_PILOT_API_KEY is configured")
+	}
+}
+
+func TestWebSocketTypedEventDoesNotHijackPendingRequest(t *testing.T) {
+	t.Setenv(config.APIKeyEnvVar, "")
+	_, wsURL := startTestBridgeWS(t)
+
+	ws, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if err != nil {
+		t.Fatalf("dial failed: %v", err)
+	}
+	defer ws.Close()
+	waitForClientCount(t, 1)
+
+	ch := make(chan map[string]interface{}, 1)
+	pendingReqLock.Lock()
+	pendingRequests[4242] = &PendingRequest{Resolve: ch}
+	pendingReqLock.Unlock()
+	t.Cleanup(func() {
+		pendingReqLock.Lock()
+		delete(pendingRequests, 4242)
+		pendingReqLock.Unlock()
+	})
+
+	// Send an unsolicited typed event carrying colliding numeric id 4242.
+	if err := ws.WriteJSON(map[string]interface{}{"type": "FEEDBACK_SAVE", "id": 4242, "payload": "invalid"}); err != nil {
+		t.Fatalf("write event failed: %v", err)
+	}
+	// Read the error reply to ensure the frame was processed by handleWebSocket.
+	_ = ws.SetReadDeadline(time.Now().Add(2 * time.Second))
+	var reply map[string]interface{}
+	if err := ws.ReadJSON(&reply); err != nil {
+		t.Fatalf("expected error reply for invalid feedback payload: %v", err)
+	}
+
+	select {
+	case msg := <-ch:
+		t.Fatalf("typed event hijacked pending request 4242: %#v", msg)
+	default:
 	}
 }

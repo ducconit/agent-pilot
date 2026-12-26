@@ -44,12 +44,14 @@ function getRuntimeErrorsSummary(tabId) {
   for (const item of consoleList) {
     if (!item) continue;
     const type = String(item.type || item.level || "").toLowerCase();
-    if (type !== "error" && type !== "exception" && type !== "assert") {
+    const isException = type === "exception" || item.source === "exception";
+    if (type !== "error" && !isException && type !== "assert") {
       continue;
     }
     const text = String(item.text || item.message || "").trim();
     if (!text) continue;
-    consoleErrorCount++;
+    if (isException) pageErrorCount++;
+    else consoleErrorCount++;
     const dedupeKey = `${type}:${text}:${item.timestamp || 0}`;
     if (seen.has(dedupeKey)) continue;
     seen.add(dedupeKey);
@@ -57,7 +59,7 @@ function getRuntimeErrorsSummary(tabId) {
       type,
       text: text.slice(0, 300),
       url: item.url || undefined,
-      lineNumber: item.lineNumber ?? undefined,
+      lineNumber: item.lineNumber ?? item.line ?? undefined,
       timestamp: item.timestamp || undefined
     });
   }
@@ -75,7 +77,7 @@ function getRuntimeErrorsSummary(tabId) {
       type,
       text: text.slice(0, 300),
       url: item.url || undefined,
-      lineNumber: item.lineNumber ?? undefined,
+      lineNumber: item.lineNumber ?? item.line ?? undefined,
       timestamp: item.timestamp || undefined
     });
   }
@@ -293,8 +295,8 @@ async function collectPageWebVitalsAndDomProbe(tabId, timeoutMs = DEFAULT_DOM_PR
           }
           slowList.sort((a, b) => b.durationMs - a.durationMs);
 
-          // DOM & Accessibility health scan (excluding Agent Pilot's own injected UI nodes)
-          const allElements = document.querySelectorAll("*");
+          // DOM & Accessibility health scan in a single O(N) iterative DFS pass
+          // (excluding Agent Pilot's own injected overlay subtrees).
           let totalPageElements = 0;
           let maxDepth = 0;
           let maxChildrenCount = 0;
@@ -304,53 +306,101 @@ async function collectPageWebVitalsAndDomProbe(tabId, timeoutMs = DEFAULT_DOM_PR
           let unlabelledInputs = 0;
           let iframeCount = 0;
 
-          for (let i = 0; i < allElements.length; i++) {
-            const el = allElements[i];
-            if (isAgentPilotElement(el)) continue;
-            totalPageElements++;
+          const labelForIds = new Set();
+          if (typeof document.getElementsByTagName === "function") {
+            const allLabels = document.getElementsByTagName("label");
+            for (let i = 0; i < allLabels.length; i++) {
+              const forAttr = allLabels[i].getAttribute?.("for");
+              if (forAttr) labelForIds.add(forAttr);
+            }
+          }
 
-            let childCount = 0;
-            if (el.children) {
-              for (let c = 0; c < el.children.length; c++) {
-                if (!isAgentPilotElement(el.children[c])) {
-                  childCount++;
+          if (document.documentElement && document.documentElement.children) {
+            const dfsStack = [{ el: document.documentElement, depth: 1, insideLabel: false }];
+            while (dfsStack.length > 0) {
+              const frame = dfsStack.pop();
+              const el = frame.el;
+              if (!el || isAgentPilotElement(el)) continue;
+              totalPageElements++;
+              if (frame.depth > maxDepth) maxDepth = frame.depth;
+
+              if (el.id) {
+                idCounts.set(el.id, (idCounts.get(el.id) || 0) + 1);
+              }
+              const tag = el.tagName;
+              const nowInsideLabel = frame.insideLabel || tag === "LABEL";
+              if (tag === "IMG" && !el.hasAttribute("alt") && el.getAttribute("role") !== "presentation") {
+                imagesMissingAlt++;
+              } else if (tag === "IFRAME") {
+                iframeCount++;
+              } else if (
+                (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") &&
+                el.type !== "hidden" &&
+                el.type !== "submit" &&
+                el.type !== "button"
+              ) {
+                const hasLabel =
+                  nowInsideLabel ||
+                  Boolean(el.getAttribute("aria-label")) ||
+                  Boolean(el.getAttribute("aria-labelledby")) ||
+                  Boolean(el.getAttribute("placeholder")) ||
+                  Boolean(el.id && labelForIds.has(el.id));
+                if (!hasLabel) unlabelledInputs++;
+              }
+
+              let childCount = 0;
+              const children = el.children;
+              if (children) {
+                for (let c = children.length - 1; c >= 0; c--) {
+                  const child = children[c];
+                  if (!isAgentPilotElement(child)) {
+                    childCount++;
+                    dfsStack.push({ el: child, depth: frame.depth + 1, insideLabel: nowInsideLabel });
+                  }
                 }
               }
-            }
-            if (childCount > maxChildrenCount) {
-              maxChildrenCount = childCount;
-              maxChildrenSelector = describeNode(el) || el.tagName.toLowerCase();
-            }
-            if (el.id) {
-              idCounts.set(el.id, (idCounts.get(el.id) || 0) + 1);
-            }
-            const tag = el.tagName;
-            if (tag === "IMG" && !el.hasAttribute("alt") && el.getAttribute("role") !== "presentation") {
-              imagesMissingAlt++;
-            } else if (tag === "IFRAME") {
-              iframeCount++;
-            } else if (
-              (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") &&
-              el.type !== "hidden" &&
-              el.type !== "submit" &&
-              el.type !== "button"
-            ) {
-              const hasLabel =
-                Boolean(el.getAttribute("aria-label")) ||
-                Boolean(el.getAttribute("aria-labelledby")) ||
-                Boolean(el.getAttribute("placeholder")) ||
-                Boolean(el.closest("label")) ||
-                Boolean(el.id && document.querySelector(`label[for="${CSS.escape(el.id)}"]`));
-              if (!hasLabel) unlabelledInputs++;
-            }
-            if (childCount === 0) {
-              let depth = 0;
-              let curr = el;
-              while (curr && depth < 100) {
-                depth++;
-                curr = curr.parentElement;
+              if (childCount > maxChildrenCount) {
+                maxChildrenCount = childCount;
+                maxChildrenSelector = describeNode(el) || el.tagName.toLowerCase();
               }
-              if (depth > maxDepth) maxDepth = depth;
+            }
+          } else {
+            // Fallback for minimal mock DOMs without documentElement.children
+            const allElements = document.querySelectorAll("*");
+            for (let i = 0; i < allElements.length; i++) {
+              const el = allElements[i];
+              if (isAgentPilotElement(el)) continue;
+              totalPageElements++;
+              let childCount = 0;
+              if (el.children) {
+                for (let c = 0; c < el.children.length; c++) {
+                  if (!isAgentPilotElement(el.children[c])) childCount++;
+                }
+              }
+              if (childCount > maxChildrenCount) {
+                maxChildrenCount = childCount;
+                maxChildrenSelector = describeNode(el) || el.tagName.toLowerCase();
+              }
+              if (el.id) idCounts.set(el.id, (idCounts.get(el.id) || 0) + 1);
+              const tag = el.tagName;
+              if (tag === "IMG" && !el.hasAttribute("alt") && el.getAttribute("role") !== "presentation") {
+                imagesMissingAlt++;
+              } else if (tag === "IFRAME") {
+                iframeCount++;
+              } else if (
+                (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") &&
+                el.type !== "hidden" &&
+                el.type !== "submit" &&
+                el.type !== "button"
+              ) {
+                const hasLabel =
+                  Boolean(el.getAttribute("aria-label")) ||
+                  Boolean(el.getAttribute("aria-labelledby")) ||
+                  Boolean(el.getAttribute("placeholder")) ||
+                  Boolean(el.closest("label")) ||
+                  Boolean(el.id && document.querySelector(`label[for="${CSS.escape(el.id)}"]`));
+                if (!hasLabel) unlabelledInputs++;
+              }
             }
           }
 
@@ -682,10 +732,15 @@ export async function startPerformanceTrace(tabId, categories = null) {
     completed: false
   });
 
-  await sendCdpCommand(tabId, "Tracing.start", {
-    categories: cats,
-    transferMode: "ReportEvents"
-  });
+  try {
+    await sendCdpCommand(tabId, "Tracing.start", {
+      categories: cats,
+      transferMode: "ReportEvents"
+    });
+  } catch (err) {
+    activeTracingSessions.delete(tabId);
+    throw err;
+  }
 
   return {
     success: true,
@@ -700,20 +755,30 @@ export async function startPerformanceTrace(tabId, categories = null) {
  */
 export async function stopPerformanceTrace(tabId) {
   const trace = activeTracingSessions.get(tabId);
+  let completeTimer = null;
   try {
     const completePromise = new Promise((resolve) => {
       if (!trace || trace.completed) {
         resolve();
         return;
       }
-      trace.onComplete = resolve;
-      setTimeout(resolve, TIMEOUTS.CDP_TRACE_COMPLETE_MS);
+      const finish = () => {
+        if (completeTimer) {
+          clearTimeout(completeTimer);
+          completeTimer = null;
+        }
+        resolve();
+      };
+      trace.onComplete = finish;
+      completeTimer = setTimeout(finish, TIMEOUTS.CDP_TRACE_COMPLETE_MS);
     });
 
     await sendCdpCommand(tabId, "Tracing.end", {}, TIMEOUTS.CDP_TRACING_END_MS);
     await completePromise;
   } catch (err) {
     logDebug("Tracing.end error", err);
+  } finally {
+    if (completeTimer) clearTimeout(completeTimer);
   }
 
   const events = trace?.buffer || [];
@@ -1448,10 +1513,20 @@ export async function takeHeapSnapshot(tabId, options = {}) {
     logDebug("Pre-snapshot Performance.getMetrics error", err);
   }
 
+  const MAX_HEAP_SNAPSHOT_CHARS = 256 * 1024 * 1024;
   const chunks = [];
+  let chunkChars = 0;
+  let heapOverflowed = false;
   const chunkListener = (source, method, params) => {
     if (source.tabId === tabId && method === "HeapProfiler.addHeapSnapshotChunk") {
-      chunks.push(params.chunk);
+      const piece = params.chunk || "";
+      if (chunkChars + piece.length > MAX_HEAP_SNAPSHOT_CHARS) {
+        heapOverflowed = true;
+        chunks.length = 0;
+        return;
+      }
+      chunkChars += piece.length;
+      chunks.push(piece);
     }
   };
   chrome.debugger.onEvent.addListener(chunkListener);
@@ -1494,8 +1569,13 @@ export async function takeHeapSnapshot(tabId, options = {}) {
     }
   }
 
-  const totalLength = chunks.reduce((acc, c) => acc + (c ? c.length : 0), 0);
+  if (heapOverflowed) {
+    throw new Error(`Heap snapshot exceeded ${MAX_HEAP_SNAPSHOT_CHARS} chars in service worker memory; use an isolated DevTools context with filePath streaming.`);
+  }
+  const totalLength = chunkChars;
+  const totalChunks = chunks.length;
   const parsedHeap = usedRuntimeFallback ? null : parseV8HeapSnapshot(chunks, options?.maxConstructors);
+  chunks.length = 0;
   const runtimeErrors = getRuntimeErrorsSummary(tabId);
   const now = Date.now();
 
@@ -1550,7 +1630,7 @@ export async function takeHeapSnapshot(tabId, options = {}) {
     garbageCollected,
     ...(garbageCollectionWarning ? { garbageCollectionWarning } : {}),
     baselineRecorded: Boolean(wantsBaseline || firstDiffNeedsBaseline),
-    totalChunks: chunks.length,
+    totalChunks,
     totalBytes: totalLength,
     runtimeCounters: {
       jsHeapUsedMB:
@@ -1568,7 +1648,7 @@ export async function takeHeapSnapshot(tabId, options = {}) {
     ...(runtimeErrors.count > 0 ? { runtimeErrors } : {}),
     message: usedRuntimeFallback
       ? `Captured runtime memory & DOM/listener leak counters (${action})`
-      : `Heap snapshot captured (${totalLength} bytes across ${chunks.length} chunks)`
+      : `Heap snapshot captured (${totalLength} bytes across ${totalChunks} chunks)`
   };
 
   if (parsedHeap) {
