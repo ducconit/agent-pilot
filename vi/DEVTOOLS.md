@@ -1,111 +1,96 @@
-# DevTools nâng cao
+# 🔬 Bộ Công Cụ DevTools & Chẩn Đoán Nâng Cao
 
-Bản phát hành chứa một MCP binary tự đủ. Máy sử dụng chỉ cần Chrome, extension và binary đúng hệ điều hành/CPU. Không cần cài Node.js, npm, FFmpeg, chạy `install` dependency hay mở cổng remote debugging. Có thể trỏ cấu hình MCP thẳng vào binary vừa giải nén; script cài service là tùy chọn.
+Bản phát hành là một file nhị phân tĩnh duy nhất (`~77 MB`) nhúng sẵn DevTools runtime đã tối giản (`runtime.zip` `~59 MB`, `116` package, lazy-load Lighthouse). Máy người dùng chỉ cần Chrome, extension và binary đúng OS — **không cần cài Node.js, npm hay FFmpeg**.
 
-Runtime và các thư viện đã khóa phiên bản được nhúng trong binary. Khi gọi tính năng nâng cao lần đầu, server giải nén chúng vào cache riêng của ứng dụng và tự khởi chạy. Không tải hoặc cài thêm phần mềm từ mạng. Các thao tác extension cơ bản vẫn chạy trực tiếp; runtime nâng cao chỉ khởi động khi cần. Audit và trace có thể dùng nhiều RAM hơn bridge cơ bản.
+Ở lần đầu gọi tính năng DevTools nâng cao, server tự giải nén runtime vào thư mục cache cách ly và khởi chạy. Các lệnh extension cơ bản tiếp tục chạy trực tiếp không cần bật runtime.
 
-## Các tool mới
+---
 
-| Tool | Chức năng |
-| --- | --- |
-| `browser_get_css_styles` | Matched rules, inline/inherited styles, specificity, `!important`, layers, media/supports/container/scope, vị trí nguồn, computed styles; phân trang. |
-| `browser_lighthouse_audit` | Lighthouse thật trên tab hiện tại; điểm, audit thất bại, DOM liên quan, báo cáo HTML/JSON. |
-| `browser_lighthouse_analyze_audit` | Đào sâu audit theo `auditId`: mô tả, nguyên nhân, đề xuất, bảng chi tiết và DOM; đọc lại JSON sau khi khởi động lại. |
-| `browser_performance_analyze_insight` | Phân tích bằng DevTools trace engine: liệt kê insight sets rồi đào sâu LCP, CLS, render blocking và các insight có trong trace. |
-| `browser_screencast_start`, `browser_screencast_stop` | Quay MP4 bằng encoder trong Chrome, trả file khi dừng. |
-| `browser_create_context`, `browser_list_contexts`, `browser_close_context` | Phiên đăng nhập độc lập thật, có vòng đời rõ ràng. |
-| `browser_service_workers` | Liệt kê worker đang chạy, evaluate async, đọc console/error, gửi lệnh CDP Debugger và detach. |
-| `browser_accessibility_snapshot` | Accessibility tree thật của Chrome, vai trò/tên/trạng thái và backend DOM IDs. |
-| `browser_devtools_status` | Kiểm tra phiên bản runtime nhúng; không cần Node trên PATH. |
-| `browser_analyze_heapsnapshot` | Phân tích file V8 `.heapsnapshot`: constructor summary, class nodes/details, edges/retainers/retaining paths, dominator chain, duplicate strings, context analysis, close cache và diff giữa hai snapshot. `action: compare` dùng hai path; các action khác dùng `filePath`. |
-| `browser_list_3p_developer_tools`, `browser_execute_3p_developer_tool` | Discover và gọi developer tools mà trang tự expose qua event `devtoolstooldiscovery`, không cấp thêm quyền ngoài JavaScript của trang. |
-| `browser_list_webmcp_tools`, `browser_execute_webmcp_tool` | Discover và gọi WebMCP tools mà trang expose qua Puppeteer WebMCP runtime; không mở thêm quyền ngoài trang. |
-| `browser_get_os_app_state`, `browser_install_pwa`, `browser_launch_pwa`, `browser_uninstall_pwa` | Đọc và quản lý PWA qua browser-scoped `PWA.*` CDP domain. Chỉ hoạt động trên Chrome build có experimental PWA domain; không chạy qua extension relay. |
-| `browser_get_network_request` | Ngoài metadata và response body, có thể lấy request POST body, tắt từng body, và lưu request/response ra file `.network-request`/`.network-response`. |
-| `browser_recorder_start`, `browser_recorder_stop`, `browser_recorder_state`, `browser_recorder_replay`, `browser_recorder_measure`, `browser_recorder_export`, `browser_recorder_import`, `browser_recorder_edit`, `browser_recorder_clear` | Ghi, replay, chỉnh sửa, đo performance và trao đổi user flow theo JSON của Chrome DevTools Recorder. JSON giữ thuộc tính gốc; replay chỉ hỗ trợ tập step phù hợp với main-frame extension tab. |
+## 1. Danh Mục Tính Năng & Công Cụ DevTools
 
-Các thao tác quản lý extension qua `browser_manage_extensions` hỗ trợ `list`, `setEnabled`, `toggle`, `install`, `reload`, `triggerAction` và `uninstall`. Các thao tác lifecycle cần Chrome CDP Extensions domain; extension managed/policy-controlled có thể từ chối. `uninstall` yêu cầu agent truyền xác nhận rõ ràng khi nhắm chính Agent Pilot.
+| Tool | Khả năng |
+| :--- | :--- |
+| `browser_get_css_styles` | Rule CSS khớp, style inline/kế thừa, specificity, `!important`, layer, media/supports/container/scope, vị trí file nguồn, computed style (phân trang). |
+| `browser_lighthouse_audit` | Audit Lighthouse thực tế (Performance, Accessibility, Best Practices, SEO), trả điểm & audit lỗi (`limit: 10`) inline kèm báo cáo HTML/JSON. |
+| `browser_lighthouse_analyze_audit` | Phân tích sâu theo `auditId`: nguyên nhân gốc, bảng chi tiết, node DOM bị ảnh hưởng; đọc lại báo cáo JSON sau khi khởi động lại. |
+| `browser_performance_trace` | Ghi trace thô đầy đủ (`.json`/`.json.gz`) không bị giới hạn 2,000 event; `cleanupAbortedCommand` tránh xóa nhầm trace toàn cục. |
+| `browser_performance_analyze_insight` | Insight từ DevTools trace engine: LCP breakdown, CLS, tài nguyên chặn render, sự kiện trace. |
+| `browser_screencast_start` / `browser_screencast_stop` | Quay video MP4 gốc bằng `Page.startScreenRecording` của Chrome (**không cần FFmpeg**; luôn ẩn viền khóa; **`showCursor: false` mặc định**, opt-in `true`). |
+| `browser_create_context` / `browser_list_contexts` / `browser_close_context` | Context trình duyệt cách ly thực sự (cookie, localStorage, IndexedDB, service worker riêng); chạy cả khi không gắn extension. |
+| `browser_service_workers` | Liệt kê service worker, chạy JS async, đọc console log/error, gửi lệnh CDP, tách kết nối. |
+| `browser_accessibility_snapshot` | Cây Accessibility thực của Chrome gồm role, accessible name, state và backend DOM node ID. |
+| `browser_devtools_status` | Kiểm tra phiên bản và trạng thái runtime nhúng không cần `node` trên `PATH`. |
+| `browser_analyze_heapsnapshot` | Phân tích V8 `.heapsnapshot`: constructor summary, retainers, dominator chain, chuỗi trùng lặp, diff so sánh và **lọc `/regex/` chống ReDoS**. |
+| `browser_webauthn` | Bật authenticator WebAuthn/Passkey ảo (`ctap2`, `internal`) kiểm thử đăng nhập không mật khẩu. |
+| `browser_list_3p_developer_tools` / `browser_execute_3p_developer_tool` | Khám phá/gọi công cụ `devtoolstooldiscovery` từ trang mà không nâng quyền trình duyệt. |
+| `browser_list_webmcp_tools` / `browser_execute_webmcp_tool` | Khám phá/chạy công cụ WebMCP qua Puppeteer WebMCP runtime. |
+| `browser_get_os_app_state` / `browser_install_pwa` / `browser_launch_pwa` / `browser_uninstall_pwa` | Kiểm tra và quản lý PWA qua CDP domain `PWA.*`. |
+| `browser_get_network_request` | Lấy body request/response và xuất file `.network-request` / `.network-response`. |
+| `browser_recorder_*` | Ghi, replay, chỉnh sửa, đo lường, xuất/nhập JSON Chrome DevTools Recorder (**mã Playwright TS** qua `browser_recorder_export`). |
+| `browser_manage_extensions` | `list`, `setEnabled`, `toggle`, `install`, `reload`, `triggerAction`, `uninstall`. |
 
-`browser_performance_trace` giờ lưu đầy đủ raw trace `.json`/`.json.gz`, không bị cắt ở 2.000 events. Dừng trace trả `traceId`, file và insight sets. File có thể mở lại trong Chrome DevTools.
+---
 
-## Ví dụ MCP
+## 2. Lưu Trữ Artifact, Cờ `overwrite` & Khóa Đường Dẫn
+
+- **Thư mục mặc định:** Khi bỏ trống `path` / `filePath`, file được lưu vào `<os.tmpdir()>/agent-pilot/artifacts/` (tự dọn khi khởi động lại máy). Có thể đổi qua biến **`AGENT_PILOT_ARTIFACT_DIR`**.
+- **Khóa đường dẫn ghi chống symlink (`devtools/artifacts.mjs`):** `validateSafeOutputPath` giới hạn ghi trong workspace, thư mục tạm OS hoặc `AGENT_PILOT_ARTIFACT_DIR`, từ chối symlink, thư mục và `.git`.
+- **Khóa đường dẫn đọc an toàn:** `validateSafeReadPath` kiểm tra regular file qua `lstat`, giới hạn byte và đặt `gunzip` `maxOutputLength` khi đọc lại trace/report/heap.
+- **Cờ `overwrite`:** Cả ảnh từ extension và isolated context đều tuân thủ `overwrite` nhất quán (`O_EXCL` khi `false`; chặn symlink/thư mục khi `true`).
+- **Lưu ý CWD của Native Host:** Khi do Chrome khởi chạy, hãy ghi output vào `/tmp/...` hoặc `AGENT_PILOT_ARTIFACT_DIR` nếu bị chặn đường dẫn tương đối theo repo.
+
+---
+
+## 3. Ví Dụ Gọi MCP
 
 ```json
 {"tool":"browser_get_css_styles","arguments":{"tabId":123,"selector":"#submit","pageSize":10}}
 {"tool":"browser_lighthouse_audit","arguments":{"tabId":123,"mode":"snapshot"}}
 {"tool":"browser_lighthouse_analyze_audit","arguments":{"reportId":"<reportId>","auditId":"color-contrast","pageSize":20}}
 {"tool":"browser_performance_trace","arguments":{"tabId":123,"action":"start","reload":true}}
-{"tool":"browser_performance_trace","arguments":{"tabId":123,"action":"stop","filePath":"/absolute/path/trace.json.gz"}}
-{"tool":"browser_performance_analyze_insight","arguments":{"traceId":"<traceId>","insightSetId":"<id from trace>","insightName":"LCPBreakdown"}}
-{"tool":"browser_screencast_start","arguments":{"tabId":123,"filePath":"/absolute/path/demo.mp4"}}
+{"tool":"browser_performance_trace","arguments":{"tabId":123,"action":"stop","filePath":"/tmp/trace.json.gz"}}
+{"tool":"browser_screencast_start","arguments":{"tabId":123,"filePath":"/tmp/demo.mp4","fps":15,"showCursor":false}}
 {"tool":"browser_screencast_stop","arguments":{"tabId":123}}
-{"tool":"browser_recorder_start","arguments":{"tabId":123,"title":"Checkout flow"}}
-{"tool":"browser_recorder_export","arguments":{"tabId":123}}
-{"tool":"browser_recorder_replay","arguments":{"tabId":123}}
-{"tool":"browser_recorder_measure","arguments":{"tabId":123}}
+{"tool":"browser_webauthn","arguments":{"tabId":123,"action":"enable"}}
 {"tool":"browser_analyze_heapsnapshot","arguments":{"action":"compare","baseFilePath":"/tmp/before.heapsnapshot","currentFilePath":"/tmp/after.heapsnapshot"}}
-{"tool":"browser_list_3p_developer_tools","arguments":{"tabId":123}}
-{"tool":"browser_execute_3p_developer_tool","arguments":{"tabId":123,"toolName":"component_state","input":{"id":"checkout"}}}
-{"tool":"browser_list_webmcp_tools","arguments":{"tabId":-1}}
-{"tool":"browser_execute_webmcp_tool","arguments":{"tabId":-1,"toolName":"checkout","input":{"cartId":"cart-1"}}}
-{"tool":"browser_get_os_app_state","arguments":{"manifestId":"https://example.test/manifest.webmanifest"}}
-{"tool":"browser_launch_pwa","arguments":{"manifestId":"https://example.test/manifest.webmanifest"}}
 ```
 
-Audit `navigation` tải lại trang; `snapshot` kiểm tra trạng thái hiện tại. Mặc định chạy accessibility, best practices và SEO; thêm `performance` vào `categories` nếu muốn. `device` chọn giả định đánh giá của Lighthouse; viewport và user agent hiện tại được giữ để audit đúng trạng thái đã cấu hình qua `browser_emulate`. Báo cáo lưu tại thư mục tạm của hệ điều hành (`<os.tmpdir()>/agent-pilot/artifacts/`, tự giải phóng khi khởi động lại máy) trừ khi chỉ định đường dẫn riêng để lưu lâu dài. File đã tồn tại không bị ghi đè.
+---
 
-Quay video yêu cầu Chrome hiện hành có `Page.startScreenRecording`. Không có fallback yêu cầu cài FFmpeg.
+## 4. Giả Lập Môi Trường & Context Cách Ly
 
-CSS trả computed values cuối cùng từ Chrome. Trạng thái declaration được tính trong từng tầng kế thừa; animation, `@scope`, container query hoặc cơ chế cascade đặc biệt có thể ảnh hưởng giá trị cuối cùng. Không xem các declaration trong ancestor là thuộc tính tự động kế thừa của node đang chọn.
-
-## Giả lập môi trường
-
-`browser_emulate` hỗ trợ CPU; offline/3G/4G hoặc tốc độ mạng tùy chỉnh; theme; reduced motion; contrast; forced colors; geolocation; user agent/client hints; HTTP headers; locale; timezone; viewport/mobile/touch/landscape/DPR. Các lần gọi giữ các thiết lập đã áp dụng trước đó. Dùng `auto`, chuỗi trống hoặc `null` theo schema để reset. Geolocation override vẫn tuân theo quyền vị trí của website.
-
-```json
-{"tool":"browser_emulate","arguments":{"tabId":123,"networkConditions":"slow-4g","prefersReducedMotion":"reduce","prefersContrast":"more","geolocation":{"latitude":13.75,"longitude":100.5,"accuracy":10},"timezoneId":"Asia/Bangkok","locale":"vi-VN","viewport":{"width":390,"height":844,"deviceScaleFactor":3,"mobile":true,"touch":true},"extraHttpHeaders":{"X-Test-Run":"mobile"}}}
-```
-
-## Phiên đăng nhập độc lập
-
-Context riêng sử dụng một Chrome do server tự mở qua pipe, không dùng profile cá nhân. Mỗi context có cookies, localStorage, IndexedDB, cache và service workers độc lập. Tab trong context có ID âm; truyền ID đó vào các tool thao tác như click, type, evaluate, screenshot, audit và trace. Chỉ agent tạo context được thao tác lên context/tab đó.
+`browser_emulate` hỗ trợ giảm tốc CPU, mạng (`offline`/`slow-3g`/`slow-4g`/tùy chỉnh), dark/light theme, reduced motion, forced colors, geolocation, UA/client hints, HTTP header bổ sung, locale, timezone và viewport/mobile/touch/DPR.
 
 ```json
 {"tool":"browser_create_context","arguments":{"name":"account-a"}}
 {"tool":"browser_open_tab","arguments":{"url":"https://example.com/login","contextId":"<contextId>"}}
-{"tool":"browser_create_context","arguments":{"name":"account-b"}}
-{"tool":"browser_open_tab","arguments":{"url":"https://example.com/login","contextId":"<other-contextId>"}}
 {"tool":"browser_close_context","arguments":{"contextId":"<contextId>"}}
 ```
 
-Cũng có thể mở trực tiếp với `isolatedContext: "account-a"`; context cùng tên được dùng lại trong phạm vi agent hiện tại. `headless` áp dụng lúc mở Chrome quản lý đầu tiên. Đóng context xóa phiên đăng nhập của context. Context không sống qua lần khởi động lại server. UI con trỏ/HUD của extension không được chèn vào các tab context do runtime quản lý.
+---
 
-Service worker chỉ hiện khi đang chạy. Gọi `list`, chọn `serviceWorkerId`, rồi `evaluate`, `console`, `send` hoặc `detach`. Muốn nhận console từ trước thao tác, gọi `console` để attach trước. Trong context riêng, truyền thêm `contextId`.
-
-## CLI
-
-CLI dùng cùng trường tham số với MCP:
+## 5. Lệnh CLI Tương Ứng
 
 ```bash
 agent-pilot devtools status
 agent-pilot devtools css --tab 123 --params '{"selector":"#submit"}'
 agent-pilot devtools audit --tab 123 --params '{"mode":"snapshot"}'
-agent-pilot devtools audit-details --params '{"filePath":"/path/report.json","auditId":"image-alt"}'
-agent-pilot devtools video-start --tab 123
+agent-pilot devtools audit-details --params '{"filePath":"/tmp/report.json","auditId":"image-alt"}'
+agent-pilot devtools video-start --tab 123 --params '{"fps":15,"showCursor":false}'
 agent-pilot devtools video-stop --tab 123
-agent-pilot recorder start --tab 123 --title "Checkout flow"
-agent-pilot recorder export --tab 123 --format json > checkout.recorder.json
-agent-pilot recorder replay --file checkout.recorder.json --tab 123 --format json
 agent-pilot devtools context-create --params '{"name":"account-a"}'
+agent-pilot devtools heap-analyze --tab -1 --params '{"filePath":"/tmp/base.heapsnapshot","setBaseline":true}'
 agent-pilot devtools workers --params '{"action":"list"}'
+agent-pilot recorder export --tab 123 --format json > checkout.recorder.json
 ```
 
-Lệnh start/stop nhiều bước cần cùng một bridge/MCP server đang chạy để giữ state, như các phiên MCP bình thường.
+---
 
-Recorder dùng `chrome.storage` để khôi phục flow khi service worker thức dậy. `browser_recorder_measure` cần tab ID Chrome dương, trả `failurePhase` nếu trace/replay lỗi hoặc replay chuyển sang tab khác; mặc định lược `eventsSummary` để giảm payload (`includeEvents: true` để nhận đầy đủ). Import/export giữ metadata của Chrome Recorder, nhưng replay trên extension tab từ chối các step không hỗ trợ như iframe/target khác, viewport và assertion nâng cao thay vì báo thành công giả.
+## 6. Dung Lượng Runtime & Đóng Gói
 
-## Dành cho người build
+`npm run build:cli` chạy `scripts/build_devtools_runtime.mjs` (đóng gói tối giản `package-lock.json` BFS `116` package, lazy-load Lighthouse):
+- Binary tĩnh `cli/agent-pilot` (`CGO_ENABLED=0`): **`~77 MB`**
+- `cli/devtools/payload/runtime.zip` nhúng sẵn: **`~59 MB`** (gitignore)
+- Payload giải nén: **`~199 MB` (`7,053` file)**
 
-Chỉ máy build cần Go và Node để chạy `npm ci` rồi `npm run build:cli`. Script tải Node distribution đã pin và xác minh SHA-256, đóng gói runtime/dependency, sau đó nhúng archive vào Go binary. `npm run pack:bundle` làm bước này cho từng OS/architecture. Chạy `go build` trực tiếp mà chưa chuẩn bị payload tạo developer binary chỉ có nhóm chức năng cơ bản; không dùng binary đó để phát hành.
-
-Runtime chứa mã và giấy phép Node/Lighthouse/Puppeteer cùng các dependency; không yêu cầu cài chúng riêng trên máy sử dụng. Bản thân Go bridge vẫn dùng `CGO_ENABLED=0`; runtime Chrome/Node nhúng dùng nền tảng hệ điều hành tương ứng.
+Chạy `go build` trực tiếp không qua bước chuẩn bị runtime sẽ tạo binary dev cơ bản không có tính năng DevTools nâng cao.

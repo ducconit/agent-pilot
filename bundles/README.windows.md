@@ -1,100 +1,79 @@
-# 🪟 Agent Pilot — Windows Setup Guide
+# 🪟 Agent Pilot — Windows Installation Guide
 
-Dedicated installation bundle for **Windows 10 / Windows 11 (x86_64 / amd64)**, packaging the Chrome/Edge Extension, static MCP Server binary, and Agent Skill:
+> **Platform:** Windows (`windows-amd64`) • **Version:** `v2.0.0` • **Primary Transport:** Native Messaging Host (`HKCU`) + IPC (zero TCP port, zero Task Scheduler daemon)
 
-```text
-agent-pilot-v1.7.0-windows\
-├── extensions\            Chrome Extension (Manifest V3) — loaded unpacked in Chrome/Edge/Brave
-├── install.ps1            1-step automated PowerShell installer for Windows
-├── skills\agent-pilot\    Agent Skill + scripts\agent-pilot.exe native binary
-└── README.md              Documentation for Windows
-```
+## 1. Quick Automated Install
 
-## System Requirements
-- **OS**: Windows 10 / Windows 11 (amd64)
-- **Browser**: Google Chrome 116+, Microsoft Edge, or Brave (Side Panel API support)
-- **Dependencies**: Zero runtime dependencies (`skills\agent-pilot\scripts\agent-pilot.exe` runs standalone without Administrator privileges)
-
----
-
-## ⚡ 1-Step Quick Install (Recommended)
-
-Via `npx` from GitHub (auto-downloads, verifies SHA-256, installs under `%USERPROFILE%\.agent-pilot`, and adds `%USERPROFILE%\.agent-pilot\bin` to User `PATH`):
-
+### Option A — 1-Command Cross-Platform Installer (PowerShell)
 ```powershell
 npx -y github:ducconit/agent-pilot install
 ```
 
-Or open **PowerShell** in the unpacked bundle directory and run:
-
+### Option B — From Downloaded Bundle (`agent-pilot-*-windows.zip`)
 ```powershell
+Expand-Archive -Path .\agent-pilot-*-windows.zip -DestinationPath .\agent-pilot
+cd .\agent-pilot\agent-pilot-*-windows
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-The `install.ps1` script automatically:
-1. Unblocks SmartScreen flags (`Unblock-File`) for binaries downloaded from the internet.
-2. Copies `agent-pilot.exe` to `%USERPROFILE%\.agent-pilot\bin\agent-pilot.exe` and syncs the extension to `%USERPROFILE%\.agent-pilot\extensions` (preserves `inbox\` and `artifacts\`).
-3. Adds `%USERPROFILE%\.agent-pilot\bin` to User `PATH` (no Admin required).
-4. Registers and starts silent background task in **Windows Task Scheduler** (`AgentPilotBridge`).
-5. Installs Agent Skill to `%USERPROFILE%\.agents\skills\agent-pilot` and `%USERPROFILE%\.gemini\config\skills\agent-pilot` (Antigravity).
-6. Prints the ready-to-use MCP JSON configuration with properly escaped Windows backslashes (`C:\\Users\\...`).
+What `install.ps1` does:
+1. Installs `agent-pilot.exe` to `%USERPROFILE%\.agent-pilot\bin\agent-pilot.exe`, unblocks it, and adds `bin\` to User `PATH`.
+2. Syncs the Chrome MV3 extension to `%USERPROFILE%\.agent-pilot\extensions` (preserving `inbox\` and `artifacts\`).
+3. Registers **Chrome Native Messaging Host** (`com.ducconit.agent_pilot`) in `HKCU` registry (falls back to `service install` only if registration fails).
+4. Installs the embedded `agent-pilot` Skill.
 
----
+## 2. Load the Chrome Extension
+1. Open Chrome → `chrome://extensions` → enable **Developer mode**.
+2. Click **Load unpacked** → select `%USERPROFILE%\.agent-pilot\extensions`.
+3. Pin **Agent Pilot (📌)** to your toolbar.
 
-## 🛠️ Manual Step-by-Step Installation
-
-### Step 1: Load Chrome / Edge Extension
-1. Open Google Chrome at `chrome://extensions` (or Microsoft Edge at `edge://extensions`).
-2. Enable **Developer mode** toggle.
-3. Click **Load unpacked** → select `%USERPROFILE%\.agent-pilot\extensions` (or the `extensions\` folder in this bundle).
-4. Pin the **Agent Pilot (📌)** icon to your toolbar.
-
-### Step 2: Install `agent-pilot.exe` & Background Service (Task Scheduler)
+## 3. Verify Connectivity
 ```powershell
-# Create destination directory
-$targetDir = "$env:USERPROFILE\.agent-pilot\bin"
-New-Item -ItemType Directory -Force -Path $targetDir
-
-# Unblock and copy binary
-Unblock-File -Path ".\skills\agent-pilot\scripts\agent-pilot.exe"
-Copy-Item ".\skills\agent-pilot\scripts\agent-pilot.exe" "$targetDir\agent-pilot.exe"
-
-# Add to User PATH
-$userPath = [Environment]::GetEnvironmentVariable("Path", "User")
-if ($userPath -notlike "*$targetDir*") {
-    [Environment]::SetEnvironmentVariable("Path", "$targetDir;$userPath", "User")
-}
-
-# Install and start Windows background task
-& "$targetDir\agent-pilot.exe" service install
-& "$targetDir\agent-pilot.exe" service status
+agent-pilot.exe --version
+agent-pilot.exe native-host status
 ```
+*(When Native IPC is active, port `58765` is intentionally empty and no Task Scheduler job is needed. Optional WS fallback daemon: `agent-pilot.exe service install`.)*
 
-### Step 3: MCP Configuration for Windows Assistants
-Add to your AI agent MCP configuration (e.g. `%USERPROFILE%\.gemini\config\mcp_config.json`):
+## 4. MCP Server Configuration (`stdio` — Code Mode Default)
+
+| AI Client | Config File |
+| :--- | :--- |
+| **Google Antigravity** | `%USERPROFILE%\.gemini\config\mcp_config.json` |
+| **Claude Desktop** | `%APPDATA%\Claude\claude_desktop_config.json` |
+| **Claude Code** | `claude mcp add agent-pilot -- agent-pilot.exe mcp` |
+| **Cursor** | `%USERPROFILE%\.cursor\mcp.json` |
+| **Windsurf** | `%USERPROFILE%\.codeium\windsurf\mcp_config.json` |
+
 ```json
 {
   "mcpServers": {
     "agent-pilot": {
-      "command": "agent-pilot",
+      "command": "C:\\Users\\YOUR_USER\\.agent-pilot\\bin\\agent-pilot.exe",
       "args": ["mcp"]
     }
   }
 }
 ```
-*(**MCP Code Mode** is the default since `v1.6.0`: 2 Pure-Go sandboxed tools, 96.9% smaller schema. Add `"--mode", "classic"` only if you need Classic 68-tool mode.)*
+*(Escape backslashes as `\\` or use forward slashes `/`. Add `"--mode", "classic"` only for all 68 discrete `browser_*` tools.)*
 
----
-
-## 🔍 Verification & Troubleshooting
-
-Check running Task Scheduler task:
+## 5. Agent Skill Install & CLI Examples
 ```powershell
-Get-ScheduledTask -TaskName "AgentPilotBridge"
+npx skills add https://github.com/ducconit/agent-pilot -g --all
+# Or:
+agent-pilot.exe skill install --force
+agent-pilot.exe skill install --agy --force
+
+# Quick CLI examples
+agent-pilot.exe open "http://127.0.0.1:3000" --settle --agent-name "QA-Win"
+agent-pilot.exe snapshot --diff
+agent-pilot.exe screenshot -o "$env:TEMP\check.webp" --format webp -i --title "Windows QA"
+agent-pilot.exe extensions reload
 ```
 
-Test CLI directly in PowerShell:
-```powershell
-agent-pilot tabs
-agent-pilot open "https://example.com" --active
-```
+## 6. Windows Troubleshooting
+- **`running scripts is disabled`:** Always pass `-ExecutionPolicy Bypass -File .\install.ps1`.
+- **JSON escape sequence error:** Use `\\` or `/` in MCP config paths.
+- **Chrome 137+ ignores `--load-extension`:** Load unpacked via `chrome://extensions` manually.
+- **Optional fallback daemon:** `$env:AGENT_PILOT_TRANSPORT="ws"; agent-pilot.exe service install`.
+
+Repository: https://github.com/ducconit/agent-pilot

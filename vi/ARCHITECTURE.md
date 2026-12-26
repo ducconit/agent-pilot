@@ -1,70 +1,69 @@
-# 🏛️ Tài Liệu Kiến Trúc Hệ Thống Agent Pilot
-**Phiên bản**: v1.7.0
-**Mục tiêu**: Cung cấp giao diện kiểm soát trình duyệt hoàn chỉnh cho AI Coding Agent (Antigravity First), độ trễ thấp, không chiếm quyền focus, hỗ trợ CDP và phản hồi trực quan (Visual Feedback)
-**Tác giả duy trì**: DNT ([github.com/ducconit](https://github.com/ducconit))
+# 🏛️ Kiến Trúc Hệ Thống Agent Pilot
+
+**Phiên bản**: v2.0.0
+**Sứ mệnh**: Điều khiển trình duyệt không mở cổng TCP, không cần daemon, không cướp focus cho AI Coding Agent, hỗ trợ song song DOM/CDP, cô lập Tab Group đa Agent và bảo mật đa lớp.
+**Duy trì bởi**: DNT ([github.com/ducconit](https://github.com/ducconit))
 
 ---
 
-## 1. 🌐 Sơ Đồ Kiến Trúc Đa Tầng Tổng Thể (End-to-End Architecture)
-
-Agent Pilot xây dựng cầu nối hai chiều khép kín, an toàn giữa các mô hình AI Agent (Antigravity, Claude Code, Cursor, OpenCode) và trình duyệt Chromium:
+## 1. 🌐 Kiến Trúc Đa Tầng Tổng Thể
 
 ```mermaid
 flowchart TB
-    subgraph AgentLayer["🤖 1. TẦNG AI AGENT"]
-        Agent["<b>AI Coding Agent</b><br/>(Google Antigravity / Claude Code / Cursor)"]
+    subgraph AgentLayer["1. TẦNG AI AGENT"]
+        Agent["AI Coding Agents & Subagents\n(Antigravity, Claude Code, Cursor, Codex)"]
     end
 
-    subgraph BridgeLayer["🌉 2. TẦNG CẦU NỐI & CLI (GOLANG STANDALONE ENGINE)"]
+    subgraph BridgeLayer["2. TẦNG GO ENGINE, NATIVE HOST & IPC (cli/)"]
         direction TB
-        ServerEntry["<b>Agent Pilot Engine (cli/agent-pilot)</b><br/>Port 58765 (Local Loopback 127.0.0.1)"]
-        CodeMode["<b>Pure-Go MCP Code Mode (sobek)</b><br/>pilot_search &amp; pilot_execute (mặc định)"]
-        DevToolsRT["<b>Embedded DevTools Runtime</b><br/>(devtools/ — isolated contexts, Lighthouse, MP4)"]
-        DualMode{"<b>Dual Mode Engine</b><br/>Port Busy?"}
-        Master["<b>Master Mode</b><br/>Binds WebSocket ws://127.0.0.1:58765"]
-        Forwarder["<b>Forwarder Mode</b><br/>Forwards Stdio to HTTP POST /api"]
-        VerifyClient["<b>verifyClient Security Guard</b><br/>WebSocket Origin: chrome-ext & loopback nội bộ"]
-        ServerRedactor["<b>Secret Redaction Filter</b><br/>Masks 13 Dedicated Regex Patterns with *"]
-        InboxFS["<b>Local Inbox Storage</b><br/>~/.agent-pilot/inbox/feedback/"]
+        CLI["Binary Agent Pilot (cli/agent-pilot)\nCLI, MCP Server & Native Host"]
+        CodeMode["Pure-Go MCP Code Mode (cli/mcp/codemode_*.go)\npilot_search & pilot_execute (mặc định)"]
+        DevToolsRT["DevTools Runtime nhúng (devtools/)\nIsolated Context, Lighthouse, Heap Diff, MP4"]
+        NMH["Native Messaging Host (cli/nativehost/)\n4-byte LE prefix + AP_NATIVE_CHUNK (768 KiB)"]
+        IPC["Unix IPC Socket Server (cli/bridge/ipc.go)\n~/.agent-pilot/bridge.sock (0600)\n(hoặc hash $XDG_RUNTIME_DIR/agent-pilot/ap-*.sock)"]
+        DualMode{"Giao vận Hybrid\nIPC Socket khả dụng?"}
+        WSFallback["WebSocket / HTTP Fallback\n127.0.0.1:58765 (tùy chọn / port riêng)"]
+        OriginGuard["IsWebSocketOriginAllowed\n(Bảo vệ CSWSH & JSON trên /ws và /api)"]
+        ServerRedactor["Bộ lọc Secret Go (SanitizeData)\n13 mẫu regex + 23 key"]
+        InboxFS["Local Feedback Inbox\n~/.agent-pilot/inbox/feedback/"]
     end
 
-    subgraph ExtensionLayer["🧩 3. TẦNG CHROME EXTENSION (MANIFEST V3)"]
+    subgraph ExtensionLayer["3. TẦNG CHROME MV3 EXTENSION (extensions/)"]
         direction TB
-        SW["<b>Background Service Worker (background.js)</b>"]
-        WSClient["<b>Bridge Client</b><br/>(bridge-client.js)"]
-        TabMgr["<b>Tab &amp; Lock Manager</b><br/>(tab-manager.js)<br/>• Tab Group riêng '🤖 &lt;AgentName&gt;'<br/>• runWithTabLock"]
-        CDPMgr["<b>CDP Manager</b><br/>(cdp-manager.js)<br/>• chrome.debugger (v1.3)<br/>• Console, Network, Perf"]
-        BatchExec["<b>Batch Executor</b><br/>(batch-executor.js)<br/>• Single Tool Call<br/>• omitDataUrls RAM Guard"]
-        ShotSvc["<b>Screenshot &amp; Overlay Service</b><br/>(screenshot-service.js)<br/>• Chụp không viền (setCaptureOverlay)<br/>• OffscreenCanvas &amp; con trỏ opt-in"]
-        ClientRedactor["<b>Secret Sanitizer Layer</b><br/>(secret-sanitizer.js)<br/>• WeakSet Anti-Recursion"]
-        SidePanel["<b>Side Panel UI</b><br/>(sidepanel.html/js)<br/>• Agent Monitor & Inspector<br/>• Screenshot Studio & Loupe"]
+        SW["Background Service Worker (background.js)\nAllowlist CONTENT_SCRIPT_ALLOWED_ACTIONS"]
+        Transport["Bridge Transport (bridge-transport.js)\nNative Port chính + WS fallback + giới hạn 48 MiB"]
+        TabMgr["Tab & Lock Manager (tab-manager.js)\nNhóm theo agent '🤖 AgentName'\ntabOwners + runWithTabLock"]
+        CDPMgr["CDP Manager (cdp-manager.js barrel)\ncdp-connection, cdp-input, cdp-page, cdp-events"]
+        BatchExec["Batch & Flow Engine\n(batch-*.js, flow-recorder.js, flow-replay.js)"]
+        ShotSvc["Screenshot & Overlay Service\n(screenshot-service.js, screenshot-spec-parser.js)\nSet-of-Marks & chụp không viền"]
+        ClientRedactor["Bộ lọc Secret JS (secret-sanitizer.js)\nWeakSet chống đệ quy"]
+        SidePanel["Side Panel UI (sidepanel.html/js)\nAgent Monitor, Inspector, Screenshots, Feedback"]
     end
 
-    subgraph PageLayer["🖥️ 4. TẦNG TRANG WEB & DOM NỘI BỘ"]
+    subgraph PageLayer["4. TẦNG TRANG WEB & DOM"]
         direction TB
-        MainWorld["<b>Main World Bridge</b><br/>(main-world-bridge.js)<br/>Exposes window.__AGENT_PILOT__"]
-        ContentScripts["<b>Isolated World Content Scripts</b>"]
-        CursorSim["<b>Virtual Mouse Cursor</b><br/>(cursor-simulator.js)<br/>Cubic Ease-Out &amp; Ripple"]
-        CursorWait["<b>Event-Driven Auto-Settle</b><br/>(cursor-wait.js)<br/>MutationObserver quiet window &amp; fast waitFor"]
-        LockShield["<b>Human Lock Shield</b><br/>(lock-shield.js)<br/>Prevents Human Interference"]
-        DOMInspector["<b>DOM Inspector &amp; Sticky-Ref Diff</b><br/>(dom-inspector.js, eyedropper.js)<br/>WeakMap @refs &amp; LRU baseline theo scope"]
-        FeedbackHUD["<b>Feedback Studio HUD & Pinned Layer</b><br/>(feedback-studio/*)<br/>Pins, Rect Boxes, Source Detection"]
-        TargetDOM["<b>Target Web Page DOM</b><br/>(React / Vue / Astro / HTML)"]
+        MainWorld["Main World Bridge (main-world-bridge.js)\nwindow.__AGENT_PILOT__ (tĩnh loopback / động)"]
+        ContentScripts["Isolated World Content Scripts"]
+        CursorSim["Con trỏ ảo (cursor-simulator.js)"]
+        CursorWait["Auto-Settle (cursor-wait.js)\nCửa sổ tĩnh MutationObserver"]
+        LockShield["Khiên khóa (lock-shield.js)"]
+        DOMInspector["DOM Inspector & Sticky-Ref Diff\n(dom-inspector.js, eyedropper.js)"]
+        FeedbackHUD["Feedback Studio HUD (feedback-studio/*)"]
+        TargetDOM["DOM trang web đích"]
     end
 
-    %% Communication Links
-    Agent -->|Stdio MCP JSON-RPC| ServerEntry
-    Agent -.->|Direct HTTP POST /api| ServerEntry
-    ServerEntry --> CodeMode
-    ServerEntry --> DevToolsRT
-    ServerEntry --> DualMode
-    DualMode -->|No: First Process| Master
-    DualMode -->|Yes: Port In Use| Forwarder
-    Master --> VerifyClient
-    VerifyClient -->|WebSocket Handshake| WSClient
-    Forwarder -.->|HTTP POST /api| Master
+    Agent -->|"stdio MCP JSON-RPC / CLI"| CLI
+    CLI --> CodeMode
+    CLI --> DevToolsRT
+    CLI --> DualMode
+    DualMode -->|"Có (Mặc định)"| IPC
+    DualMode -->|"Không / Port riêng / ws"| WSFallback
+    IPC <--> NMH
+    NMH <-->|"Chrome Native Messaging"| Transport
+    WSFallback --> OriginGuard
+    OriginGuard -->|"chrome-extension:// hoặc Origin rỗng"| Transport
 
-    WSClient <--> SW
+    Transport <--> SW
     SW --> TabMgr
     SW --> CDPMgr
     SW --> BatchExec
@@ -72,165 +71,188 @@ flowchart TB
     SW --> ClientRedactor
     SW <--> SidePanel
 
-    CDPMgr -->|chrome.debugger CDP Commands| TargetDOM
-    ShotSvc -->|Page.captureScreenshot / OffscreenCanvas| TargetDOM
-    TabMgr -->|Dynamic Script Injection| ContentScripts
-    TabMgr -->|chrome.tabs.sendMessage| ContentScripts
-
+    CDPMgr -->|"chrome.debugger v1.3"| TargetDOM
+    ShotSvc -->|"Page.captureScreenshot / OffscreenCanvas"| TargetDOM
+    TabMgr -->|"Inject động / sendMessage"| ContentScripts
     ContentScripts --> CursorSim
     ContentScripts --> CursorWait
     ContentScripts --> LockShield
     ContentScripts --> DOMInspector
     ContentScripts --> FeedbackHUD
-
-    CursorSim -->|Synthetic DOM Events| TargetDOM
-    LockShield -->|Intercepts Pointer Events| TargetDOM
-    DOMInspector -->|Extracts Selector/XPath/CSS| TargetDOM
-    FeedbackHUD -->|Pins & Pinned Layer| TargetDOM
-
-    MainWorld <-->|CustomEvent __AGENT_PILOT_REQ/RES__| ContentScripts
-    FeedbackHUD -->|Channel B: Save Session| Master
-    Master --> InboxFS
-    Master --> ServerRedactor
+    MainWorld <-->|"CustomEvent __AGENT_PILOT_REQ/RESP__"| ContentScripts
+    FeedbackHUD -->|"Native IPC chính / HTTP fallback"| SW
+    IPC --> InboxFS
+    IPC --> ServerRedactor
 ```
 
 ---
 
-## 2. ⏱️ Sơ Đồ Tuần Tự (Sequence Diagram) - Vòng Đời Lệnh Của Agent
-
-Dưới đây là luồng thực thi chi tiết từng bước khi AI Agent gửi một lệnh tương tác (ví dụ: `browser_click` hoặc `browser_run_actions`) đến trình duyệt:
+## 2. 🔌 Hybrid Native Messaging IPC + Master/Relay Failover + WS Fallback
 
 ```mermaid
-sequenceDiagram
-    autonumber
-    actor Agent as 🤖 AI Agent (Antigravity)
-    participant Server as 🌉 Bridge Server (58765)
-    participant Ext as 🧩 Extension Background
-    participant Tab as 📑 Tab & Lock Manager
-    participant Content as 📄 Content Script
-    participant CDP as ⚡ Chrome DevTools (CDP)
-    participant DOM as 🌐 Web Page DOM
+flowchart TB
+    subgraph Clients["MCP & CLI Client"]
+        C1["Antigravity MCP (stdio)"]
+        C2["Claude / Cursor MCP (stdio)"]
+        C3["agent-pilot CLI / batch"]
+    end
 
-    Note over Agent,Server: 1. KHỞI TẠO HOẶC GỬI LỆNH
-    Agent->>Server: MCP call: browser_click({ selector: "#submit-btn", tabId: 101 })
-    Server->>Server: Kiểm tra client hợp lệ (activeClientId)
-    Server->>Ext: WebSocket JSON-RPC: { id: 42, method: "page.click", params: { ... } }
+    subgraph SocketLayer["Unix IPC Socket Riêng Tư"]
+        Lock["OS Lockfile\n(flock / LockFileEx)"]
+        Sock["~/.agent-pilot/bridge.sock (0600)\n>96B: $XDG_RUNTIME_DIR/agent-pilot/ap-*.sock\nKiểm tra UID & symlink trước khi dial"]
+    end
 
-    Note over Ext,Tab: 2. PHÂN TÍCH & BẢO VỆ PHIÊN (TAB LOCK)
-    Ext->>Tab: runWithTabLock(101, "click")
-    Tab->>Content: chrome.tabs.sendMessage("SET_BUSY", { busy: true, action: "AI Click" })
-    Content->>DOM: Hiển thị Viền Màn Hình Neon & Pill Hành Động (Subtle Indicator, pointer-events: none)
+    subgraph ChromeA["Chrome Profile A (Master)"]
+        ExtA["Extension SW A"]
+        HostA["Native Host A (MASTER)\nGiữ bridge.sock & lockfile"]
+    end
 
-    Note over Ext,Content: 3. THAO TÁC CHUỘT ẢO & TƯƠNG TÁC DOM
-    Ext->>Content: chrome.tabs.sendMessage("simulate_click", { selector: "#submit-btn" })
-    Content->>DOM: querySelector("#submit-btn") & getBoundingClientRect()
-    Content->>DOM: Di chuyển con trỏ chuột neon mượt mà (Cubic Ease-Out)
-    Content->>DOM: Kích hoạt sóng lan tỏa (Ripple Effect) & Badge tọa độ (X, Y)
-    Content->>DOM: Phát chuỗi DOM Events: pointerdown -> mousedown -> pointerup -> mouseup -> click
-    DOM-->>Content: Sự kiện click đã được xử lý (Counter tăng)
-    Content-->>Ext: { success: true, clicked: true, point: { x: 350, y: 220 } }
+    subgraph ChromeB["Chrome Profile B (Relay)"]
+        ExtB["Extension SW B"]
+        HostB["Native Host B (RELAY)\nBackoff lũy thừa 100ms → 2s\nTự thăng cấp khi Master đóng"]
+    end
 
-    Note over Ext,Tab: 4. NHẢ KHÓA & TRẢ DỮ LIỆU BẢO MẬT
-    Tab->>Content: chrome.tabs.sendMessage("SET_BUSY", { busy: false })
-    Content->>DOM: Ẩn Viền Neon & Thanh Pill Hành Động
-    Ext->>Ext: sanitizeData(result) -> Quét 13 mẫu Regex chuyên biệt
-    Ext-->>Server: WebSocket Response: { id: 42, result: { ... }, secretFilterEnabled: true }
-    Server->>Server: sanitizeServerData(result) (Lớp lọc bảo mật thứ hai)
-    Server-->>Agent: MCP Tool Response: { success: true, clicked: true }
+    subgraph Fallback["WebSocket Fallback (Tùy chọn)"]
+        WS["TCP 127.0.0.1:58765\n(AGENT_PILOT_TRANSPORT=ws hoặc port riêng)"]
+    end
+
+    C1 -->|"Kiểm tra symlink & UID → Dial"| Sock
+    C2 -->|"Kiểm tra symlink & UID → Dial"| Sock
+    C3 -->|"Kiểm tra symlink & UID → Dial"| Sock
+
+    ExtA <-->|"stdin/stdout 4B LE + AP_NATIVE_CHUNK"| HostA
+    HostA -->|"Giữ lock độc quyền"| Lock
+    HostA -->|"Phục vụ HTTP /api & /health"| Sock
+
+    ExtB <-->|"stdin/stdout 4B LE + AP_NATIVE_CHUNK"| HostB
+    HostB -.->|"Thử lock / Relay HANDSHAKE"| Lock
+    HostB -.->|"Chuyển tiếp qua Unix socket"| Sock
+
+    C3 -.->|"Nếu IPC lỗi / port riêng"| WS
+    ExtA -.->|"Fallback khi native port lỗi"| WS
 ```
+
+**Đảm bảo failover:**
+- `cli/bridge/ipc_lock_unix.go` (`flock`) và `ipc_lock_windows.go` (`LockFileEx`) ngăn split-brain hai Master cùng lúc.
+- Dọn dẹp socket kiểm tra `os.SameFile` trước khi xóa để Master cũ thoát không xóa nhầm socket của Master mới.
+- `validateUnixSocketPeer` từ chối symlink, file không phải socket và sai UID **trước khi** dial.
+- Đường dẫn dài hơn 96 byte tự động hash vào `$XDG_RUNTIME_DIR/agent-pilot/ap-<hash>.sock` (hoặc `/tmp/ap-<uid>/` riêng tư).
 
 ---
 
-## 2b. ⚡ Vòng Lặp Độ Trễ Thấp (v1.7.0): Code Mode + Auto-Settle + Sticky-Ref Snapshot Diff
+## 3. 🤝 Điều Phối Đa Agent Song Song & Cô Lập Tab Group
 
-Khi AI Agent thao tác trên SPA động qua `pilot_execute`, **v1.7.0** gộp hành động + chờ ổn định DOM + trả delta vào 1 vòng duy nhất, giữ nguyên `@ref` cũ và cô lập baseline theo từng agent scope:
+```mermaid
+flowchart TB
+    subgraph Agents["Các Phiên AI Song Song"]
+        A["Agent Alpha\n(agentName: 'Snake-Alpha')"]
+        B["Agent Beta\n(agentName: 'Snake-Beta')"]
+        C["Agent Gamma\n(agentName: 'Snake-Gamma')"]
+    end
+
+    Bridge["Bridge Dùng Chung (~/.agent-pilot/bridge.sock)\nLàm sạch & gắn agentId + agentName"]
+
+    subgraph ExtSW["Chrome Extension Service Worker"]
+        Owners["tabOwners Registry\n(chrome.storage.session)\nChống chiếm tab chéo phiên"]
+        Queue["runInWindowGroupQueue\nTuần tự hóa thay đổi Tab Group"]
+        LockA["runWithTabLock(tabId A)"]
+        LockB["runWithTabLock(tabId B)"]
+        LockC["runWithTabLock(tabId C)"]
+    end
+
+    subgraph Browser["1 Cửa Sổ Chrome Dùng Chung"]
+        GA["Tab Group: 🤖 Snake-Alpha\n(tabId A)"]
+        GB["Tab Group: 🤖 Snake-Beta\n(tabId B)"]
+        GC["Tab Group: 🤖 Snake-Gamma\n(tabId C)"]
+    end
+
+    A --> Bridge
+    B --> Bridge
+    C --> Bridge
+    Bridge --> Owners
+    Owners --> Queue
+    Queue --> LockA
+    Queue --> LockB
+    Queue --> LockC
+    LockA -->|"Song song"| GA
+    LockB -->|"Song song"| GB
+    LockC -->|"Song song"| GC
+```
+
+**Bất biến cô lập:**
+- `canAdoptSameGroupTab` chỉ cho phép tiếp quản khi `!existingOwner || existingOwner === callerAgentId`, chặn chiếm tab chéo phiên kể cả khi trùng tên nhóm.
+- `runWithTabLock` tuần tự hóa lệnh trên **cùng tab**, còn các tab **khác nhau** chạy song song không cướp focus (`active: false`).
+- `_deletedTabsDuringHydration` + `_ownershipPersistDirty` ngăn bản ghi session cũ phục hồi lại tab đã đóng.
+
+---
+
+## 4. ⏱️ Vòng Lặp Độ Trễ Thấp (v1.7.0)
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Agent as "🤖 AI Agent (pilot_execute)"
+    actor Agent as "AI Agent (pilot_execute)"
     participant Sandbox as "Go Sobek Sandbox (cli/mcp)"
-    participant Bridge as "🌉 Bridge Server (58765)"
-    participant Bg as "🧩 Extension Background"
-    participant Wait as "⏱️ cursor-wait.js"
-    participant Snap as "🔍 dom-inspector.js"
+    participant IPC as "Unix IPC / Native Host"
+    participant Bg as "Extension SW (bridge-commands.js)"
+    participant Wait as "cursor-wait.js"
+    participant Snap as "dom-inspector.js"
 
-    Agent->>Sandbox: "pilot_execute({ agentName, agentColor, code })"
-    Sandbox->>Bridge: "page.click({ selector: '@4', settle: true, quietMs: 80, snapshotDiff: true })"
-    Bridge->>Bg: "Điều phối trong Tab Group riêng '🤖 <agentName>'"
-    Bg->>Wait: "action: wait_for_settle (MutationObserver quiet window)"
-    Note over Wait: "Bỏ qua overlay #agent-pilot-*;<br/>cap an toàn tại settleTimeoutMs"
-    Wait-->>Bg: "{ state: 'settled', settled: true, waitedMs }"
-    Bg->>Snap: "action: get_snapshot (diff: true, kế thừa maxElements, scope agentId)"
-    Note over Snap: "WeakMap giữ sticky @ref;<br/>fallback full gọn khi modal che nền / đổi URL"
-    Snap-->>Bg: "Delta gọn (+added / -removed / ~changed hoặc 'No changes')"
-    Bg-->>Bridge: "Phản hồi đã lọc secret: click + settleResult + delta"
-    Bridge-->>Sandbox: "Giá trị đồng bộ ngay trong JS"
-    Sandbox-->>Agent: "Tóm tắt JSON gọn (giảm tới 71.9% dung lượng)"
+    Agent->>Sandbox: "pilot_execute({ agentName, code })"
+    Sandbox->>IPC: "page.click({ selector: '@4', settle: true, snapshotDiff: true })"
+    IPC->>Bg: "Khung Native Messaging 4B LE"
+    Bg->>Wait: "wait_for_settle (MutationObserver quietMs)"
+    Wait-->>Bg: "{ settled: true, waitedMs }"
+    Bg->>Snap: "get_snapshot (diff: true, sticky WeakMap @refs)"
+    Snap-->>Bg: "Delta (+thêm / -xóa / ~đổi)"
+    Bg-->>IPC: "Click + settleResult + delta đã lọc secret"
+    IPC-->>Sandbox: "Trả giá trị đồng bộ trong JS"
+    Sandbox-->>Agent: "JSON gọn (giảm tới -71.9% bytes)"
 ```
 
 ---
 
-## 3. 🎨 Sơ Đồ 3 Kênh Phản Hồi Trực Quan (3-Channel Visual Feedback)
-
-Hệ thống cung cấp 3 kênh trao đổi hai chiều giữa người dùng và AI Agent khi kiểm thử giao diện:
+## 5. 🎨 Kiến Trúc Phản Hồi Trực Quan 3 Kênh
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor User as 👤 Human Tester / Dev
-    participant HUD as ✏️ Feedback Studio (In-Page HUD)
-    participant Ext as 🧩 Extension Background
-    participant Server as 🌉 Bridge Server (58765)
-    participant Inbox as 💾 Local Inbox (~/.agent-pilot)
-    actor Agent as 🤖 AI Agent (Antigravity)
+    actor User as "Tester / Dev"
+    participant HUD as "Feedback Studio HUD"
+    participant Ext as "Extension SW (feedback-client.js)"
+    participant Host as "Bridge / Native Host"
+    participant Inbox as "Local Inbox (~/.agent-pilot)"
+    actor Agent as "AI Agent"
 
-    alt KÊNH A: Reactive Long-Polling (Live Agent Push)
-        Agent->>Server: browser_wait_for_feedback({ timeout: 120 })
-        Server-->>Server: Giữ kết nối chờ (pendingFeedbackWaiters)
-        User->>HUD: Chọn vùng / Ghim điểm & Bấm "🚀 Gửi Agent"
-        HUD->>Ext: chrome.runtime.sendMessage({ action: "push_feedback_live", payload })
-        Ext->>Server: POST /api/feedback/push (resolve pending waiter)
-        Server->>Inbox: Lưu session.json + item_*.png
-        Server-->>Agent: Trả về kết quả tức thì (Component source, line, selector, note, images)
-        Agent->>Agent: Tự động sửa code đúng file & dòng chỉ điểm
-    else KÊNH B: Persistent Shared Inbox
-        User->>HUD: Chọn nhiều vùng / component & Bấm "💾 Lưu Inbox"
-        HUD->>Server: POST /api/feedback/save (session payload)
-        Server->>Inbox: Ghi session.json, prompt.md (sạch, không base64), ảnh PNG
-        Note over Agent,Inbox: Agent rảnh rỗi hoặc được yêu cầu kiểm tra feedback
-        Agent->>Server: browser_get_pending_feedback({ limit: 5 })
-        Server->>Inbox: Đọc các thư mục timestamp mới nhất
-        Server-->>Agent: Trả về danh sách phiên kèm prompt Markdown & đường dẫn ảnh
-    else KÊNH C: 1-Click Clipboard Prompt
-        User->>HUD: Chọn vùng & Bấm "📋 Copy Prompt"
-        HUD->>User: Ghi thẳng Markdown format chuẩn vào System Clipboard
-        User->>Agent: Dán (Ctrl+V) vào khung chat bất kỳ
+    alt Kênh A: Đẩy trực tiếp về Agent (Ưu tiên Native IPC)
+        Agent->>Host: "browser_wait_for_feedback({ timeout: 120 })"
+        User->>HUD: "Ghim vùng lỗi & bấm 'Send to Agent'"
+        HUD->>Ext: "push_feedback_live (SW tự gắn tabId)"
+        Ext->>Host: "Khung Native Messaging (timeout 15s; HTTP chỉ khi WS)"
+        Host->>Inbox: "Lưu session.json + item_*.png"
+        Host-->>Agent: "Đánh thức tức thì"
+    else Kênh B: Hộp thư cục bộ bền vững
+        User->>HUD: "Bấm 'Save to Inbox'"
+        HUD->>Host: "FEEDBACK_SAVE / POST /api/feedback/save"
+        Host->>Inbox: "Ghi session.json, prompt.md, item_*.png"
+        Agent->>Host: "browser_get_pending_feedback"
+    else Kênh C: Copy Prompt 1-Click
+        User->>HUD: "Bấm 'Copy Prompt'"
+        HUD->>User: "Ghi Markdown chuẩn vào clipboard"
     end
 ```
 
 ---
 
-## 4. 🛡️ Các Cơ Chế An Ninh & Phòng Thủ Trọng Yếu
+## 6. 🛡️ Cơ Chế Bảo Mật & Phòng Thủ Đa Lớp
 
-1. **Khóa Nguồn Gốc WebSocket Server (`IsWebSocketOriginAllowed`)**:
-   - Được hiện thực tại `IsWebSocketOriginAllowed` trong `cli/bridge/connections.go`.
-   - Quá trình nâng cấp kết nối WebSocket (Upgrade) **chặn hoàn toàn** các origin web `localhost` và `127.0.0.1` từ trình duyệt để chống tấn công Cross-Site WebSocket Hijacking (CSWSH).
-   - Chỉ cho phép các extension Chrome hợp lệ (`chrome-extension://<id>`) hoặc các tiến trình loopback nội bộ không mang header Origin (`Origin: ""`).
-   - Extension ID có thể được ghim chặt chẽ qua biến môi trường `AGENT_PILOT_EXTENSION_ID`.
-2. **Lớp Lọc Dữ Liệu Nhạy Cảm 2 Tầng (Dual-Layer Secret Redaction)**:
-   - Tự động nhận diện và che giấu bằng dấu sao `*` với **13 mẫu Regex chuyên biệt** (bao gồm Private Keys RSA/EC/SSH/PGP, OpenAI, Anthropic, Google, GitHub, AWS, Stripe, Slack, JWT, Bearer token, thông tin URL Basic Auth `https://user:password@host` tại mẫu số 11, tham số URL secret và cặp khóa-giá trị nhạy cảm) cùng bộ từ điển 23 khóa thuộc tính nhạy cảm (`sensitivePropRegex`).
-   - Bảo vệ chống tràn đệ quy vô tận bằng `WeakSet` (`[Circular]`) và giới hạn độ sâu đệ quy (`maxSanitizeDepth = 64`).
-   - Lọc ở Service Worker trước khi truyền qua mạng và lọc dự phòng ở tầng Go server (`SanitizeData`) trước khi trả về cho LLM.
-3. **Cách Ly Tuyệt Đối Giữa Main World & Content Script**:
-   - `main-world-bridge.js` chạy trong ngữ cảnh của trang web (`world: "MAIN"`), cung cấp `window.__AGENT_PILOT__` nhưng hoàn toàn **không có quyền hạn `chrome.*`**.
-   - Giao tiếp với Extension thông qua các sự kiện tùy biến `CustomEvent` (`__AGENT_PILOT_REQ__` và `__AGENT_PILOT_RES__`).
-4. **Bảo Vệ Độc Quyền Theo Tab (Tab-Level Mutex Lock)**:
-   - `runWithTabLock` ngăn chặn hai hành động của Agent hoặc một hành động của Agent và thao tác gõ/click của người dùng xung đột với nhau trên cùng một tab.
-5. **Mô Hình Tin Cậy & Xác Thực Của Bridge (Bridge Trust & Authentication Model)**:
-   - Bridge chỉ lắng nghe trên giao diện cục bộ `127.0.0.1:58765`. Mặc định không bắt buộc token xác thực để thuận tiện cho phát triển cục bộ.
-   - Hệ thống **đã hỗ trợ bảo mật nâng cao** qua biến môi trường `AGENT_PILOT_API_KEY` (xác thực qua header `X-Agent-Pilot-Key`, `Authorization: Bearer <token>` cho HTTP và frame `HANDSHAKE` đầu tiên cho WebSocket) cùng khóa `AGENT_PILOT_EXTENSION_ID` ghim extension ID hợp lệ (khớp với `cli/bridge/auth.go`).
-6. **Sandbox Thuần Go Cho MCP Code Mode (`cli/mcp/codemode_exec.go`)**:
-   - Thực thi JavaScript do agent sinh ra trong một `*sobek.Runtime` (`github.com/grafana/sobek`) mới hoàn toàn cho mỗi lần gọi `pilot_execute` (không Node.js, không CGo, không chia sẻ trạng thái giữa các lần chạy).
-   - Chỉ gắn đối tượng `pilot` SDK (sinh tự động từ `mcpTools`) và `console` có giới hạn bộ đệm — không có `fs`, `net`, `fetch`, `process` hay `require`.
-   - Áp dụng đầy đủ guardrails: `SetMaxCallStackSize(128)`, ngắt cứng timeout bằng `vm.Interrupt` (`timeoutMs` `100ms–300s`, mặc định `60s`), `pilot.sleep(ms)` có thể ngắt, giới hạn số lời gọi (`maxCalls` `1–500`, mặc định `150`), trần kích thước script/log/output (`256 KiB` / `64 KiB` / `512 KiB`), theo dõi `unclosedTabIds` + `failedCall`, và lọc secret bằng `bridge.SanitizeData` trước khi trả về LLM.
+1. **OS Lockfile & Kiểm tra UID/Symlink Socket (`cli/bridge/ipc.go`, `ipc_lock_*.go`)**: Bầu Master độc quyền bằng `flock`/`LockFileEx`; `validateUnixSocketPeer` kiểm tra UID chủ sở hữu và chặn symlink/file thường trước khi dial; unlink có guard `os.SameFile`.
+2. **Bảo vệ CSWSH trên CẢ `/ws` VÀ `/api` (`cli/bridge/connections.go`, `api.go`)**: `IsWebSocketOriginAllowed` từ chối mọi origin trình duyệt tùy ý (kể cả `http://localhost:*`), chỉ chấp nhận `chrome-extension://` hoặc `Origin` rỗng. Request `/api` có `Origin` bắt buộc kèm `Content-Type: application/json`.
+3. **Allowlist Action từ Content Script (`extensions/background.js`)**: Thay denylist bằng `CONTENT_SCRIPT_ALLOWED_ACTIONS`; ghim `tabId` của `capture_screenshot` vào `sender.tab.id` và gắn `tabId` cho payload feedback.
+4. **Giới hạn kích thước Native Messaging & HTTP Body**:
+   - `AP_NATIVE_CHUNK` mã hóa base64 theo khối 3 byte (khung host→ext `768 KiB`, `NATIVE_CHUNK_MAX_BYTES = 48 MiB`, `total <= 256`, `maxInFlight = 8`).
+   - `MaxAPIBodyBytes` = `32 MiB` (HTTP `413`), `MaxForwardBody` = `50 MiB`, `MaxFeedbackTimeoutSec` = `3600s`.
+5. **Khóa đường dẫn chống symlink escape (`cli/bridge/upload.go`, `screenshot.go`, `devtools/artifacts.mjs`)**: Xử lý cả dangling symlink; chặn `/dev/`, `.env`, `.npmrc`, `.netrc`, `/.config/`, `/.docker/`, `id_rsa`, `authorized_keys`, thư mục hệ thống Windows; kiểm tra regular file, giới hạn byte và `gunzip` `maxOutputLength`.
+6. **Che giấu Secret 2 lớp (`cli/bridge/sanitize.go`, `extensions/background/secret-sanitizer.js`)**: 13 mẫu regex + 23 key nhạy cảm trên cả JS (WeakSet chống đệ quy) lẫn Go (`SanitizeData`), gồm Bearer fast-check không phân biệt hoa/thường và xử lý chuẩn `json.Number`.
+7. **Phạm vi loopback & Sandbox thuần Go**: `content_scripts` tĩnh chỉ chạy trên `localhost`/`127.0.0.1` (`__AGENT_PILOT_REQ__` / `__AGENT_PILOT_RESP__`). Code Mode chạy trong VM `grafana/sobek` mới cho mỗi lượt (`SetMaxCallStackSize(128)`, script tối đa `256 KiB`, không có `fs`/`net`/`fetch`/`process`).
+8. **Xác thực tùy chọn**: Hỗ trợ `AGENT_PILOT_API_KEY` (`X-Agent-Pilot-Key` / `Authorization: Bearer` / Relay `HANDSHAKE`) và ghim `AGENT_PILOT_EXTENSION_ID`.

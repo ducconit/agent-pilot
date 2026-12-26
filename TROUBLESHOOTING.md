@@ -1,147 +1,101 @@
 # 🔍 Common Issues & Troubleshooting
 
-This troubleshooting guide addresses the most frequent issues encountered when installing, configuring, and operating **Agent Pilot**, along with concrete, step-by-step diagnostic and remediation instructions.
+Step-by-step diagnostics for installing, configuring, and running **Agent Pilot** over **Hybrid Native Messaging IPC** (primary) and **WebSocket `58765` fallback**.
 
 > **100% VIBE CODING NOTICE**
-Agent Pilot is experimental software developed 100% via vibe coding with Google Antigravity. Always verify browser automation behavior inside non-sensitive browser sessions or isolated test environments.
+Agent Pilot is experimental software created 100% via vibe coding with Google Antigravity. Always test inside isolated browser profiles or non-production environments.
 
 ---
 
 ## 📋 Quick Diagnostic Checklist
 
-Before diving into specific errors, run these quick diagnostic checks:
-
 ```bash
-# 1. Check if the standalone CLI is installed and responsive
+# 1. Confirm CLI version
 agent-pilot version
 
-# 2. Check the background service status
-agent-pilot service status
+# 2. Check Native Messaging Host & Unix IPC socket (primary, zero TCP port)
+agent-pilot native-host status
 
-# 3. Test HTTP health endpoint on the bridge port
+# 3. Optional: check WebSocket/HTTP fallback health (only if running fallback daemon)
 curl -s http://127.0.0.1:58765/health
 
-# 4. List active tabs currently under Agent Pilot control
-agent-pilot tabs
+# 4. List managed tabs
+agent-pilot tabs --format json
 ```
 
 ---
 
-## 1. Connection & Bridge Errors
+## 1. Native Messaging IPC & Bridge Issues
 
-### 1.1 `Connection refused on 127.0.0.1:58765` or `Bridge not connected`
-
-#### Symptoms:
-- CLI commands return: `Error: dial tcp 127.0.0.1:58765: connect: connection refused`.
-- AI Agent reports that the browser bridge is unreachable.
-- Side Panel displays: `🔴 Bridge: Disconnected`.
+### 1.1 `native-host status` shows `reachable=false` or `Extension Connected: false`
 
 #### Causes:
-1. The background daemon service has not been installed or started.
-2. The port `58765` is blocked by local firewall or in use by another application.
-3. The Chrome extension is disabled or not loaded.
+1. Chrome extension is not loaded or disabled in `chrome://extensions`.
+2. Extension ID is not listed in `allowed_origins` of `com.ducconit.agent_pilot.json`.
+3. `binary` path inside the Native Host manifest is stale or missing.
+4. `AGENT_PILOT_HOME` path length exceeds 96 bytes (Unix `sun_path` limit) — Agent Pilot automatically hashes the socket into `$XDG_RUNTIME_DIR/agent-pilot/ap-*.sock` (or `/tmp/ap-<uid>/ap-*.sock`), so verify both client and host share the same `AGENT_PILOT_HOME` / `XDG_RUNTIME_DIR`.
 
 #### Solutions:
-1. **Restart the Background Service**:
-   - **Linux / macOS**:
-     ```bash
-     agent-pilot service stop
-     agent-pilot service start
-     agent-pilot service status
-     ```
-   - **Windows**:
-     ```powershell
-     agent-pilot service restart
-     agent-pilot service status
-     ```
-2. **Run in Foreground Mode to Inspect Logs**:
+1. **Re-register the Native Messaging Host** pointing to the installed binary:
    ```bash
-   agent-pilot server --port 58765
+   agent-pilot native-host install --binary "$(command -v agent-pilot)"
+   agent-pilot native-host status
    ```
-   If port `58765` is already in use by another software, specify a different port:
+   *(On a custom Chrome `--user-data-dir`, pass `--user-data-dir /path/to/profile` so the manifest installs into that profile too.)*
+2. **Reload the extension** via `chrome://extensions` or CLI:
    ```bash
-   agent-pilot server --port 59000
+   agent-pilot extensions reload
    ```
-   *(Remember to configure the extension Side Panel settings to connect to the new port).*
-3. **Verify Chrome Extension**:
-   - Navigate to `chrome://extensions`.
-   - Ensure the **Agent Pilot** extension toggle is switched **ON**.
-   - Click the reload icon (🔄) on the extension card if the service worker went inactive.
+   *(Always reload via `extensions reload` or Chrome UI's refresh button — never disable/enable as a reload workaround.)*
+3. **Verify socket permissions**: `~/.agent-pilot/bridge.sock` (or hashed `$XDG_RUNTIME_DIR/agent-pilot/ap-*.sock`) must be owned by your user with mode `0600` and must **not** be a symlink (peer UID + symlink verification rejects unsafe sockets before dialing).
+4. **Custom socket or WS fallback**:
+   - Force WS fallback when debugging: `AGENT_PILOT_TRANSPORT=ws agent-pilot server --port 58765`.
+   - Use an explicit socket path: `AGENT_PILOT_SOCKET=/tmp/my-ap.sock`.
 
 ---
 
-### 1.2 `No controlled tabs found` or `Tab not in Agent Pilot group`
+### 1.2 `Connection refused on 127.0.0.1:58765` (Fallback Mode)
 
-#### Symptoms:
-- Running `agent-pilot snapshot` or `agent-pilot click` returns: `Error: tab not found or not in Agent Pilot tab group`.
-- MCP tools return an empty tab list: `[]`.
-
-#### Causes:
-Agent Pilot enforces a strict safety boundary: **it only interacts with tabs inside the dedicated `🤖 Agent Pilot` tab group**. It will never interact with your personal tabs or steal focus from your active workspace.
-
-#### Solutions:
-1. **Open a Controlled Tab**:
-   Always launch tabs using the CLI or MCP tool:
+Only relevant if you are using WebSocket fallback (`AGENT_PILOT_TRANSPORT=ws` or a custom port):
+1. Check whether Native IPC is actually healthy first (`agent-pilot native-host status`) — when Native IPC is active, **port `58765` is intentionally empty**.
+2. If you want the optional fallback daemon:
    ```bash
-   # CLI
-   agent-pilot open "https://example.com"
+   agent-pilot service install && agent-pilot service status
    ```
-   ```json
-   // MCP
-   { "tool": "browser_open_tab", "arguments": { "url": "https://example.com" } }
-   ```
-2. **Capture and Pass the `tabId`**:
-   The `open` command returns a numerical `tabId` (e.g., `1546114498`). Supply this `tabId` to subsequent commands:
-   ```bash
-   agent-pilot snapshot --tab 1546114498
-   agent-pilot click "@1" --tab 1546114498
-   ```
+3. Run foreground logs: `AGENT_PILOT_TRANSPORT=ws agent-pilot server --port 58765`.
 
 ---
 
-## 2. CLI & PATH Errors
+### 1.3 `Access denied: Tab X is owned by another agent session`
+
+#### Cause:
+Since `v2.0.0`, `tabOwners` strictly prevents cross-session tab hijacking — even if two sessions share the same `agentName` Tab Group (`🤖 QA-Ops`).
+
+#### Solution:
+- Pass a consistent `AGENT_PILOT_AGENT_ID` across separate CLI invocations operating on the same tab, or execute multi-step work in a single `agent-pilot batch -` / MCP `pilot_execute` call.
+- Or open a fresh tab (`open --new-tab` / `newTab: true`) for a separate agent session.
+
+---
+
+### 1.4 `No controlled tabs found`
+
+Open a managed tab first (Agent Pilot never hijacks personal tabs outside managed groups):
+```bash
+agent-pilot open "http://127.0.0.1:3000" --settle --format json
+```
+
+---
+
+## 2. CLI, MCP & Chrome 137+ Issues
 
 ### 2.1 `command not found: agent-pilot`
+- **Linux:** add `export PATH="$HOME/.agent-pilot/bin:$PATH"` to `~/.bashrc` (or `~/.zshrc`) and reload shell.
+- **macOS:** add `export PATH="$HOME/.agent-pilot/bin:$PATH"` to `~/.zshrc` and reload shell.
+- **Windows (PowerShell):** add `$env:USERPROFILE\.agent-pilot\bin` to User `Path` and reopen terminal.
 
-#### Symptoms:
-- Terminal reports: `zsh: command not found: agent-pilot` or `'agent-pilot' is not recognized as an internal or external command`.
+### 2.2 `spawn agent-pilot ENOENT` in GUI AI Clients (Antigravity / Claude / Cursor)
 
-#### Causes:
-The directory containing the compiled binary is not included in your operating system's `PATH` environment variable.
-
-#### Solutions:
-1. **Linux / Ubuntu**:
-   Ensure `~/.agent-pilot/bin` is in your `PATH`:
-   ```bash
-   echo 'export PATH="$HOME/.agent-pilot/bin:$PATH"' >> ~/.bashrc
-   source ~/.bashrc
-   ```
-2. **macOS**:
-   Ensure `~/.agent-pilot/bin` is in your `PATH`:
-   ```bash
-   echo 'export PATH="$HOME/.agent-pilot/bin:$PATH"' >> ~/.zshrc
-   source ~/.zshrc
-   ```
-3. **Windows (PowerShell)**:
-   Add the install directory to your User Environment Variables:
-   ```powershell
-   $targetDir = "$env:USERPROFILE\.agent-pilot\bin"
-   [Environment]::SetEnvironmentVariable("Path", "$targetDir;" + [Environment]::GetEnvironmentVariable("Path", "User"), "User")
-   ```
-   Restart your terminal.
-
----
-
-### 2.2 `spawn agent-pilot ENOENT` in GUI AI Assistants (Claude Desktop / Cursor / Antigravity on macOS)
-
-#### Symptoms:
-- AI IDE or MCP client fails to launch Agent Pilot with error: `spawn agent-pilot ENOENT`.
-
-#### Causes:
-On macOS, applications launched from the Finder, Dock, or Spotlight do not inherit the shell environment configured in `~/.zshrc` or `~/.bash_profile`. They run with a minimal system `PATH` (`/usr/bin:/bin:/usr/sbin:/sbin`).
-
-#### Solutions:
-In your MCP configuration file (`claude_desktop_config.json`, `~/.gemini/antigravity/mcp/`, or Cursor Settings), use the **absolute path** to the executable:
+GUI apps on macOS/Linux don't always inherit shell `PATH`. Use the absolute path in your MCP config (`~/.gemini/config/mcp_config.json`, `claude_desktop_config.json`, or `~/.cursor/mcp.json`):
 
 ```json
 {
@@ -153,113 +107,57 @@ In your MCP configuration file (`claude_desktop_config.json`, `~/.gemini/antigra
   }
 }
 ```
-*(Pure-Go **MCP Code Mode** is the default since `v1.6.0`; add `"--mode", "classic"` only for Classic 68-tool mode.)*
+*(Code Mode is the default; add `"--mode", "classic"` only for all 68 discrete `browser_*` tools. Do **not** set `AGENT_PILOT_PORT` unless you intentionally want TCP fallback.)*
+
+### 2.3 Branded Google Chrome 137+ ignores `--load-extension`
+
+Starting with Google Chrome 137, branded Chrome ignores `--load-extension` on the command line:
+- **Interactive use:** Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select `~/.agent-pilot/extensions` (`%USERPROFILE%\.agent-pilot\extensions` on Windows).
+- **Automated CI / headless testing:** Use **Chrome for Testing** (e.g. Playwright's downloaded Chromium binary).
 
 ---
 
-## 3. Chrome DevTools Protocol (CDP) Errors
+## 3. CDP & DevTools Issues
 
 ### 3.1 `CDP_UNAVAILABLE: Cannot attach to this target`
 
-#### Symptoms:
-- Executing `--via cdp` commands, Lighthouse audits, or heap snapshots returns: `Error: CDP_UNAVAILABLE: Cannot attach to this target: Another debugger is already attached`.
+Chrome allows only one debugger per tab. Close DevTools (`F12`) on that tab, avoid `chrome://` / `chrome-extension://` pages, or use `--via auto` for interaction commands.
 
-#### Causes:
-Google Chrome permits only **one active debugger connection** to a tab at any given time. If you have the native Chrome DevTools window (F12 / Inspect) open on that tab, Chrome blocks Agent Pilot's CDP attachment request.
+### 3.2 `HEAPPROFILER_UNAVAILABLE` during Heap Snapshot
 
-#### Solutions:
-1. **Close Native DevTools**: Close the Chrome DevTools (F12) panel on the inspected tab.
-2. **Use Auto Mode**: For interaction commands, use `--via auto` so Agent Pilot attempts CDP first and gracefully falls back to synthetic DOM events if the debugger is blocked:
-   ```bash
-   agent-pilot click "#submit" --via auto --tab 12345
-   ```
-3. **Target Restriction**: Note that Chrome disallows attaching debuggers to special browser URLs (such as `chrome://`, `chrome-extension://`, and the Chrome Web Store).
+Occurs when another debugger holds the tab or the target page restricts the V8 HeapProfiler domain (or is an unsupported internal URL).
+- Close DevTools (`F12`) on the tab and retry.
+- Or run heap analysis inside an **isolated DevTools context** (negative tab ID) with an explicit file path:
+  ```bash
+  agent-pilot devtools context-create
+  agent-pilot devtools heap-analyze --tab -1 --params '{"filePath":"/tmp/base.heapsnapshot","setBaseline":true}'
+  ```
 
----
+### 3.3 `Access denied: writing outside workspace, temp, or artifact directory`
 
-### 3.2 Black Screens or Missing Views in Headless Environments
+When the Native Host is spawned by Chrome, its working directory may differ from your project folder. Write outputs to your OS temp dir (e.g. `/tmp/...`) or set `AGENT_PILOT_ARTIFACT_DIR` before copying to your repo.
 
-#### Symptoms:
-- Screenshots or video recordings result in completely black or empty frames on headless Linux servers or Wayland compositors.
+### 3.4 Black frames on headless Linux / Wayland
 
-#### Causes:
-Hardware acceleration or lack of an active X11 / Wayland virtual framebuffer display.
-
-#### Solutions:
-1. Run under a virtual framebuffer like `xvfb`:
-   ```bash
-   xvfb-run -a agent-pilot screenshot -o output.png --tab 12345
-   ```
-2. In Chrome launch flags, pass `--disable-gpu` and `--ozone-platform=x11` when operating on headless Linux servers.
+Run with `xvfb-run -a` or launch Chrome with `--disable-gpu --ozone-platform=x11`.
 
 ---
 
-## 4. Multi-Agent & WebSocket Security
+## 4. Security Guards & Windows PowerShell
 
-### 4.1 `403 Forbidden: Origin not allowed` during WebSocket handshake
+### 4.1 `403 Forbidden: Origin not allowed` on `/ws` or `/api`
 
-#### Symptoms:
-- WebSocket connection to `ws://127.0.0.1:58765/ws` is rejected with HTTP `403 Forbidden`.
+Both `/ws` and `/api` enforce `IsWebSocketOriginAllowed` to prevent Cross-Site WebSocket Hijacking (CSWSH) — arbitrary browser origins including `http://localhost:*` are rejected. Requests carrying an `Origin` header must also use `Content-Type: application/json`. Native CLI/MCP/extension calls work automatically.
 
-#### Causes:
-Agent Pilot incorporates a strict **Cross-Site WebSocket Hijacking (CSWSH)** mitigation guard. It explicitly rejects connections initiated from arbitrary web pages (including `http://localhost` or external websites). Only connections from verified Chrome extension IDs (`chrome-extension://...`) or native loopback clients without origin headers are accepted.
+### 4.2 Windows PowerShell execution policy & JSON escaping
 
-#### Solutions:
-- Ensure the connection request originates from the loaded Agent Pilot Chrome extension.
-- If communicating via external automation scripts, connect as a native TCP socket or standard HTTP REST client, not via an untrusted browser-hosted WebSocket script.
+- Run installer with Bypass: `powershell -ExecutionPolicy Bypass -File .\install.ps1`
+- Double backslashes (or use forward slashes) in JSON MCP configs: `"C:\\Users\\You\\.agent-pilot\\bin\\agent-pilot.exe"`.
 
 ---
 
-## 5. PowerShell & Windows Specific Issues
+## 5. Collecting Logs for Bug Reports
 
-### 5.1 `install.ps1 cannot be loaded because running scripts is disabled on this system`
-
-#### Symptoms:
-- Running `.\install.ps1` returns: `File C:\...\install.ps1 cannot be loaded because running scripts is disabled on this system. (PSSecurityException)`.
-
-#### Causes:
-Windows PowerShell defaults to the `Restricted` execution policy, which prevents running unsigned local `.ps1` scripts.
-
-#### Solutions:
-Execute the installer with the `Bypass` execution policy flag:
-```powershell
-powershell -ExecutionPolicy Bypass -File .\install.ps1
-```
-
----
-
-### 5.2 JSON Parsing Errors with Windows File Paths
-
-#### Symptoms:
-- MCP configuration fails with: `Invalid character in string: escape sequence`.
-
-#### Causes:
-Windows file paths use backslashes (`\`). In JSON configuration files, unescaped single backslashes are invalid.
-
-#### Solutions:
-Double every backslash in your JSON paths:
-```json
-{
-  "command": "C:\\Users\\Username\\.agent-pilot\\bin\\agent-pilot.exe"
-}
-```
-Or use forward slashes, which Windows handles correctly:
-```json
-{
-  "command": "C:/Users/Username/.agent-pilot/bin/agent-pilot.exe"
-}
-```
-
----
-
-## 6. Still Having Issues?
-
-If your issue is not listed above:
-1. Check the live server log in foreground mode:
-   ```bash
-   agent-pilot server
-   ```
-2. Open Chrome's extension background log:
-   - Navigate to `chrome://extensions`.
-   - Find **Agent Pilot** and click **Inspect views: service worker** to view real-time runtime diagnostics.
-3. Submit a bug report with logs to [GitHub Issues](https://github.com/ducconit/agent-pilot/issues/new) or view our [Community Support Guide](/COMMUNITY_SUPPORT).
+1. Inspect Native Host status: `agent-pilot native-host status --format json`.
+2. Inspect extension worker logs: `chrome://extensions` → **Agent Pilot** → **Inspect views: service worker**.
+3. File an issue at [GitHub Issues](https://github.com/ducconit/agent-pilot/issues/new) or check [Community Support](/COMMUNITY_SUPPORT).

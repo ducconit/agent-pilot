@@ -1,70 +1,69 @@
 # 🏛️ Agent Pilot System Architecture
-**Version**: v1.7.0<br/>
-**Mission**: Provide a comprehensive, ultra-low latency, focus-preserving browser control interface for AI Coding Agents (Antigravity-First), featuring dual-engine DOM/CDP execution and rich visual feedback.<br/>
+
+**Version**: v2.0.0
+**Mission**: Portless, zero-daemon, focus-preserving browser control for AI Coding Agents with dual-engine DOM/CDP execution, multi-agent Tab Group isolation, and defense-in-depth security.
 **Maintainer**: DNT ([github.com/ducconit](https://github.com/ducconit))
 
 ---
 
 ## 1. 🌐 End-to-End Multi-Tier Architecture
 
-Agent Pilot establishes a secure, bidirectional, closed-loop bridge between AI Coding Agents (Google Antigravity, Claude Code, Cursor, OpenCode) and the Chromium browser:
-
 ```mermaid
 flowchart TB
-    subgraph AgentLayer["🤖 1. AI AGENT TIER"]
-        Agent["<b>AI Coding Agent</b><br/>(Google Antigravity / Claude Code / Cursor)"]
+    subgraph AgentLayer["1. AI AGENT TIER"]
+        Agent["AI Coding Agents & Subagents\n(Antigravity, Claude Code, Cursor, Codex)"]
     end
 
-    subgraph BridgeLayer["🌉 2. BRIDGE & CLI TIER (GOLANG STANDALONE ENGINE)"]
+    subgraph BridgeLayer["2. GO ENGINE, NATIVE HOST & IPC TIER (cli/)"]
         direction TB
-        ServerEntry["<b>Agent Pilot Engine (cli/agent-pilot)</b><br/>Port 58765 (Local Loopback 127.0.0.1)"]
-        CodeMode["<b>Pure-Go MCP Code Mode (sobek)</b><br/>pilot_search &amp; pilot_execute (default)"]
-        DevToolsRT["<b>Embedded DevTools Runtime</b><br/>(devtools/ — isolated contexts, Lighthouse, MP4)"]
-        DualMode{"<b>Dual Mode Engine</b><br/>Port Busy?"}
-        Master["<b>Master Mode</b><br/>Binds WebSocket ws://127.0.0.1:58765"]
-        Forwarder["<b>Forwarder Mode</b><br/>Forwards Stdio to HTTP POST /api"]
-        VerifyClient["<b>verifyClient Security Guard</b><br/>WebSocket Origin: chrome-ext & internal loopback"]
-        ServerRedactor["<b>Secret Redaction Filter</b><br/>Masks 13 Dedicated Regex Patterns with *"]
-        InboxFS["<b>Local Inbox Storage</b><br/>~/.agent-pilot/inbox/feedback/"]
+        CLI["Agent Pilot Binary (cli/agent-pilot)\nCLI, MCP Server & Native Host"]
+        CodeMode["Pure-Go MCP Code Mode (cli/mcp/codemode_*.go)\npilot_search & pilot_execute (default)"]
+        DevToolsRT["Embedded DevTools Runtime (devtools/)\nIsolated Contexts, Lighthouse, Heap Diff, MP4"]
+        NMH["Native Messaging Host (cli/nativehost/)\n4-byte LE prefix + AP_NATIVE_CHUNK (768 KiB)"]
+        IPC["Unix IPC Socket Server (cli/bridge/ipc.go)\n~/.agent-pilot/bridge.sock (0600)\n(or hashed $XDG_RUNTIME_DIR/agent-pilot/ap-*.sock)"]
+        DualMode{"Hybrid Transport\nIPC Socket Reachable?"}
+        WSFallback["WebSocket / HTTP Fallback\n127.0.0.1:58765 (optional / custom port)"]
+        OriginGuard["IsWebSocketOriginAllowed\n(/ws & /api CSWSH + JSON guard)"]
+        ServerRedactor["Go Secret Redactor (SanitizeData)\n13 regex patterns + 23 keys"]
+        InboxFS["Local Feedback Inbox\n~/.agent-pilot/inbox/feedback/"]
     end
 
-    subgraph ExtensionLayer["🧩 3. CHROME EXTENSION TIER (MANIFEST V3)"]
+    subgraph ExtensionLayer["3. CHROME MV3 EXTENSION TIER (extensions/)"]
         direction TB
-        SW["<b>Background Service Worker (background.js)</b>"]
-        WSClient["<b>Bridge Client</b><br/>(bridge-client.js)"]
-        TabMgr["<b>Tab &amp; Lock Manager</b><br/>(tab-manager.js)<br/>• Per-agent Tab Groups '🤖 &lt;AgentName&gt;'<br/>• runWithTabLock"]
-        CDPMgr["<b>CDP Manager</b><br/>(cdp-manager.js)<br/>• chrome.debugger (v1.3)<br/>• Console, Network, Perf"]
-        BatchExec["<b>Batch Executor</b><br/>(batch-executor.js)<br/>• Single Tool Call<br/>• omitDataUrls RAM Guard"]
-        ShotSvc["<b>Screenshot &amp; Overlay Service</b><br/>(screenshot-service.js)<br/>• Borderless capture (setCaptureOverlay)<br/>• OffscreenCanvas annotations &amp; opt-in cursor"]
-        ClientRedactor["<b>Secret Sanitizer Layer</b><br/>(secret-sanitizer.js)<br/>• WeakSet Anti-Recursion"]
-        SidePanel["<b>Side Panel UI</b><br/>(sidepanel.html/js)<br/>• Agent Monitor & Inspector<br/>• Screenshot Studio & Loupe"]
+        SW["Background Service Worker (background.js)\nCONTENT_SCRIPT_ALLOWED_ACTIONS allowlist"]
+        Transport["Bridge Transport (bridge-transport.js)\nNative Port primary + WS fallback + 48 MiB chunk cap"]
+        TabMgr["Tab & Lock Manager (tab-manager.js)\nPer-agent Groups '🤖 AgentName'\ntabOwners + runWithTabLock"]
+        CDPMgr["CDP Manager (cdp-manager.js barrel)\ncdp-connection, cdp-input, cdp-page, cdp-events"]
+        BatchExec["Batch & Flow Engine\n(batch-*.js, flow-recorder.js, flow-replay.js)"]
+        ShotSvc["Screenshot & Overlay Service\n(screenshot-service.js, screenshot-spec-parser.js)\nSet-of-Marks & borderless capture"]
+        ClientRedactor["JS Secret Sanitizer (secret-sanitizer.js)\nWeakSet anti-recursion"]
+        SidePanel["Side Panel UI (sidepanel.html/js)\nAgent Monitor, Inspector, Screenshots, Feedback"]
     end
 
-    subgraph PageLayer["🖥️ 4. WEB PAGE & DOM TIER"]
+    subgraph PageLayer["4. WEB PAGE & DOM TIER"]
         direction TB
-        MainWorld["<b>Main World Bridge</b><br/>(main-world-bridge.js)<br/>Exposes window.__AGENT_PILOT__"]
-        ContentScripts["<b>Isolated World Content Scripts</b>"]
-        CursorSim["<b>Virtual Mouse Cursor</b><br/>(cursor-simulator.js)<br/>Cubic Ease-Out &amp; Ripple"]
-        CursorWait["<b>Event-Driven Auto-Settle</b><br/>(cursor-wait.js)<br/>MutationObserver quiet window &amp; fast waitFor"]
-        LockShield["<b>Human Lock Shield</b><br/>(lock-shield.js)<br/>Prevents Human Interference"]
-        DOMInspector["<b>DOM Inspector &amp; Sticky-Ref Diff</b><br/>(dom-inspector.js, eyedropper.js)<br/>WeakMap @refs &amp; per-scope LRU baselines"]
-        FeedbackHUD["<b>Feedback Studio HUD & Pinned Layer</b><br/>(feedback-studio/*)<br/>Pins, Rect Boxes, Source Detection"]
-        TargetDOM["<b>Target Web Page DOM</b><br/>(React / Vue / Astro / HTML)"]
+        MainWorld["Main World Bridge (main-world-bridge.js)\nwindow.__AGENT_PILOT__ (loopback static / dynamic)"]
+        ContentScripts["Isolated World Content Scripts"]
+        CursorSim["Virtual Cursor (cursor-simulator.js)"]
+        CursorWait["Auto-Settle (cursor-wait.js)\nMutationObserver quiet window"]
+        LockShield["Lock Shield (lock-shield.js)"]
+        DOMInspector["DOM Inspector & Sticky-Ref Diff\n(dom-inspector.js, eyedropper.js)"]
+        FeedbackHUD["Feedback Studio HUD (feedback-studio/*)"]
+        TargetDOM["Target Web Page DOM"]
     end
 
-    %% Communication Links
-    Agent -->|Stdio MCP JSON-RPC| ServerEntry
-    Agent -.->|Direct HTTP POST /api| ServerEntry
-    ServerEntry --> CodeMode
-    ServerEntry --> DevToolsRT
-    ServerEntry --> DualMode
-    DualMode -->|No: First Process| Master
-    DualMode -->|Yes: Port In Use| Forwarder
-    Master --> VerifyClient
-    VerifyClient -->|WebSocket Handshake| WSClient
-    Forwarder -.->|HTTP POST /api| Master
+    Agent -->|"stdio MCP JSON-RPC / CLI"| CLI
+    CLI --> CodeMode
+    CLI --> DevToolsRT
+    CLI --> DualMode
+    DualMode -->|"Yes (Default)"| IPC
+    DualMode -->|"No / Custom Port / ws"| WSFallback
+    IPC <--> NMH
+    NMH <-->|"Chrome Native Messaging"| Transport
+    WSFallback --> OriginGuard
+    OriginGuard -->|"chrome-extension:// or empty Origin"| Transport
 
-    WSClient <--> SW
+    Transport <--> SW
     SW --> TabMgr
     SW --> CDPMgr
     SW --> BatchExec
@@ -72,165 +71,188 @@ flowchart TB
     SW --> ClientRedactor
     SW <--> SidePanel
 
-    CDPMgr -->|chrome.debugger CDP Commands| TargetDOM
-    ShotSvc -->|Page.captureScreenshot / OffscreenCanvas| TargetDOM
-    TabMgr -->|Dynamic Script Injection| ContentScripts
-    TabMgr -->|chrome.tabs.sendMessage| ContentScripts
-
+    CDPMgr -->|"chrome.debugger v1.3"| TargetDOM
+    ShotSvc -->|"Page.captureScreenshot / OffscreenCanvas"| TargetDOM
+    TabMgr -->|"Dynamic injection / sendMessage"| ContentScripts
     ContentScripts --> CursorSim
     ContentScripts --> CursorWait
     ContentScripts --> LockShield
     ContentScripts --> DOMInspector
     ContentScripts --> FeedbackHUD
-
-    CursorSim -->|Synthetic DOM Events| TargetDOM
-    LockShield -->|Intercepts Pointer Events| TargetDOM
-    DOMInspector -->|Extracts Selector/XPath/CSS| TargetDOM
-    FeedbackHUD -->|Pins & Pinned Layer| TargetDOM
-
-    MainWorld <-->|CustomEvent __AGENT_PILOT_REQ/RES__| ContentScripts
-    FeedbackHUD -->|Channel B: Save Session| Master
-    Master --> InboxFS
-    Master --> ServerRedactor
+    MainWorld <-->|"CustomEvent __AGENT_PILOT_REQ/RESP__"| ContentScripts
+    FeedbackHUD -->|"Native IPC primary / HTTP fallback"| SW
+    IPC --> InboxFS
+    IPC --> ServerRedactor
 ```
 
 ---
 
-## 2. ⏱️ Sequence Diagram: Agent Execution Lifecycle
-
-The diagram below details the end-to-end execution flow when an AI Agent sends an interaction command (e.g. `browser_click` or `browser_run_actions`):
+## 2. 🔌 Hybrid Native Messaging IPC + Master/Relay Failover + WS Fallback
 
 ```mermaid
-sequenceDiagram
-    autonumber
-    actor Agent as 🤖 AI Agent (Antigravity)
-    participant Server as 🌉 Bridge Server (58765)
-    participant Ext as 🧩 Extension Background
-    participant Tab as 📑 Tab & Lock Manager
-    participant Content as 📄 Content Script
-    participant CDP as ⚡ Chrome DevTools (CDP)
-    participant DOM as 🌐 Web Page DOM
+flowchart TB
+    subgraph Clients["MCP & CLI Clients"]
+        C1["Antigravity MCP (stdio)"]
+        C2["Claude / Cursor MCP (stdio)"]
+        C3["agent-pilot CLI / batch"]
+    end
 
-    Note over Agent,Server: 1. INITIALIZE & DISPATCH COMMAND
-    Agent->>Server: MCP call: browser_click({ selector: "#submit-btn", tabId: 101 })
-    Server->>Server: Validate active client (activeClientId)
-    Server->>Ext: WebSocket JSON-RPC: { id: 42, method: "page.click", params: { ... } }
+    subgraph SocketLayer["User-Private Unix IPC Socket"]
+        Lock["OS Lockfile\n(flock / LockFileEx)"]
+        Sock["~/.agent-pilot/bridge.sock (0600)\n>96B: $XDG_RUNTIME_DIR/agent-pilot/ap-*.sock\nPeer UID & symlink verified before dial"]
+    end
 
-    Note over Ext,Tab: 2. SESSION MUTEX (TAB LOCK)
-    Ext->>Tab: runWithTabLock(101, "click")
-    Tab->>Content: chrome.tabs.sendMessage("SET_BUSY", { busy: true, action: "AI Click" })
-    Content->>DOM: Render neon border & action pill (Subtle indicator, pointer-events: none)
+    subgraph ChromeA["Chrome Profile A (Master)"]
+        ExtA["Extension SW A"]
+        HostA["Native Host A (MASTER)\nOwns bridge.sock & lockfile"]
+    end
 
-    Note over Ext,Content: 3. VIRTUAL CURSOR & DOM INTERACTION
-    Ext->>Content: chrome.tabs.sendMessage("simulate_click", { selector: "#submit-btn" })
-    Content->>DOM: querySelector("#submit-btn") & getBoundingClientRect()
-    Content->>DOM: Move virtual neon cursor smoothly (Cubic Ease-Out)
-    Content->>DOM: Emit click-ripple animation & (X, Y) coordinate badge
-    Content->>DOM: Dispatch DOM event cascade: pointerdown -> mousedown -> pointerup -> mouseup -> click
-    DOM-->>Content: Click event successfully handled
-    Content-->>Ext: { success: true, clicked: true, point: { x: 350, y: 220 } }
+    subgraph ChromeB["Chrome Profile B (Relay)"]
+        ExtB["Extension SW B"]
+        HostB["Native Host B (RELAY)\nExponential backoff 100ms → 2s\nAuto-promotes when Master exits"]
+    end
 
-    Note over Ext,Tab: 4. RELEASE LOCK & SANITIZE SENSITIVE DATA
-    Tab->>Content: chrome.tabs.sendMessage("SET_BUSY", { busy: false })
-    Content->>DOM: Hide neon border & action indicator pill
-    Ext->>Ext: sanitizeData(result) -> Scan 13 dedicated regex patterns
-    Ext-->>Server: WebSocket Response: { id: 42, result: { ... }, secretFilterEnabled: true }
-    Server->>Server: sanitizeServerData(result) (Second security defense layer)
-    Server-->>Agent: MCP Tool Response: { success: true, clicked: true }
+    subgraph Fallback["WebSocket Fallback (Optional)"]
+        WS["TCP 127.0.0.1:58765\n(AGENT_PILOT_TRANSPORT=ws or custom port)"]
+    end
+
+    C1 -->|"Check symlink & UID → Dial"| Sock
+    C2 -->|"Check symlink & UID → Dial"| Sock
+    C3 -->|"Check symlink & UID → Dial"| Sock
+
+    ExtA <-->|"stdin/stdout 4B LE + AP_NATIVE_CHUNK"| HostA
+    HostA -->|"Acquires exclusive lock"| Lock
+    HostA -->|"Serves HTTP /api & /health"| Sock
+
+    ExtB <-->|"stdin/stdout 4B LE + AP_NATIVE_CHUNK"| HostB
+    HostB -.->|"Retries lock / Relays HANDSHAKE"| Lock
+    HostB -.->|"Forwards via Unix socket"| Sock
+
+    C3 -.->|"If IPC unavailable / custom port"| WS
+    ExtA -.->|"Fallback only if native port fails"| WS
 ```
+
+**Failover guarantees:**
+- `cli/bridge/ipc_lock_unix.go` (`flock`) and `ipc_lock_windows.go` (`LockFileEx`) prevent split-brain Masters.
+- Socket cleanup uses `os.SameFile` before unlinking so an exiting Master never deletes a newly promoted Master's socket.
+- `validateUnixSocketPeer` rejects symlinks, non-socket files, and mismatched UIDs **before** dialing.
+- Paths longer than 96 bytes automatically hash into `$XDG_RUNTIME_DIR/agent-pilot/ap-<hash>.sock` (or user-private `/tmp/ap-<uid>/`).
 
 ---
 
-## 2b. ⚡ Low-Latency Loop (v1.7.0): Code Mode + Auto-Settle + Sticky-Ref Snapshot Diff
+## 3. 🤝 Multi-Agent Concurrent Tab Group Dispatch & Isolation
 
-When an AI agent runs exploratory or dynamic SPA workflows with `pilot_execute`, **v1.7.0** collapses action, waiting, and delta observation into a single round-trip while keeping `@ref` handles stable and baselines isolated per agent scope:
+```mermaid
+flowchart TB
+    subgraph Agents["Parallel AI Sessions"]
+        A["Agent Alpha\n(agentName: 'Snake-Alpha')"]
+        B["Agent Beta\n(agentName: 'Snake-Beta')"]
+        C["Agent Gamma\n(agentName: 'Snake-Gamma')"]
+    end
+
+    Bridge["Shared Bridge (~/.agent-pilot/bridge.sock)\nSanitizes & tags agentId + agentName"]
+
+    subgraph ExtSW["Chrome Extension Service Worker"]
+        Owners["tabOwners Registry\n(chrome.storage.session)\nStrict non-hijacking ownership"]
+        Queue["runInWindowGroupQueue\nSerialized Tab Group mutations"]
+        LockA["runWithTabLock(tabId A)"]
+        LockB["runWithTabLock(tabId B)"]
+        LockC["runWithTabLock(tabId C)"]
+    end
+
+    subgraph Browser["Single Shared Chrome Window"]
+        GA["Tab Group: 🤖 Snake-Alpha\n(tabId A)"]
+        GB["Tab Group: 🤖 Snake-Beta\n(tabId B)"]
+        GC["Tab Group: 🤖 Snake-Gamma\n(tabId C)"]
+    end
+
+    A --> Bridge
+    B --> Bridge
+    C --> Bridge
+    Bridge --> Owners
+    Owners --> Queue
+    Queue --> LockA
+    Queue --> LockB
+    Queue --> LockC
+    LockA -->|"Parallel"| GA
+    LockB -->|"Parallel"| GB
+    LockC -->|"Parallel"| GC
+```
+
+**Isolation invariants:**
+- `canAdoptSameGroupTab` allows adoption **only** when `!existingOwner || existingOwner === callerAgentId`, preventing cross-session tab hijacking even when two sessions share the same group name.
+- `runWithTabLock` serializes commands targeting the **same** tab while **distinct** tabs execute in parallel with zero focus theft (`active: false`).
+- `_deletedTabsDuringHydration` + `_ownershipPersistDirty` prevent stale session storage writes from resurrecting closed tabs.
+
+---
+
+## 4. ⏱️ Fast Low-Latency Execution Loop (v1.7.0)
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Agent as "🤖 AI Agent (pilot_execute)"
+    actor Agent as "AI Agent (pilot_execute)"
     participant Sandbox as "Go Sobek Sandbox (cli/mcp)"
-    participant Bridge as "🌉 Bridge Server (58765)"
-    participant Bg as "🧩 Extension Background"
-    participant Wait as "⏱️ cursor-wait.js"
-    participant Snap as "🔍 dom-inspector.js"
+    participant IPC as "Unix IPC / Native Host"
+    participant Bg as "Extension SW (bridge-commands.js)"
+    participant Wait as "cursor-wait.js"
+    participant Snap as "dom-inspector.js"
 
-    Agent->>Sandbox: "pilot_execute({ agentName, agentColor, code })"
-    Sandbox->>Bridge: "page.click({ selector: '@4', settle: true, quietMs: 80, snapshotDiff: true })"
-    Bridge->>Bg: "Dispatch inside scoped Tab Group '🤖 <agentName>'"
-    Bg->>Wait: "action: wait_for_settle (MutationObserver quiet window)"
-    Note over Wait: "Ignores #agent-pilot-* overlays;<br/>caps gracefully at settleTimeoutMs"
-    Wait-->>Bg: "{ state: 'settled', settled: true, waitedMs }"
-    Bg->>Snap: "action: get_snapshot (diff: true, inherits maxElements, agentId scope)"
-    Note over Snap: "WeakMap keeps sticky @refs;<br/>falls back to compact full on modal backdrop / URL change"
-    Snap-->>Bg: "Compact delta (+added / -removed / ~changed or 'No changes')"
-    Bg-->>Bridge: "Sanitized click + settleResult + delta snapshot"
-    Bridge-->>Sandbox: "Plain sync value inside JS script"
-    Sandbox-->>Agent: "Filtered JSON summary (up to 71.9% fewer bytes)"
+    Agent->>Sandbox: "pilot_execute({ agentName, code })"
+    Sandbox->>IPC: "page.click({ selector: '@4', settle: true, snapshotDiff: true })"
+    IPC->>Bg: "4B LE Native Messaging frame"
+    Bg->>Wait: "wait_for_settle (MutationObserver quietMs)"
+    Wait-->>Bg: "{ settled: true, waitedMs }"
+    Bg->>Snap: "get_snapshot (diff: true, sticky WeakMap @refs)"
+    Snap-->>Bg: "Delta (+added / -removed / ~changed)"
+    Bg-->>IPC: "Sanitized click + settleResult + delta"
+    IPC-->>Sandbox: "Sync JS return value"
+    Sandbox-->>Agent: "Filtered compact JSON (up to -71.9% bytes)"
 ```
 
 ---
 
-## 3. 🎨 3-Channel Visual Feedback Architecture
-
-The system provides 3 bidirectional communication channels between human developers/QA testers and AI agents:
+## 5. 🎨 3-Channel Visual Feedback Architecture
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor User as 👤 Human Tester / Dev
-    participant HUD as ✏️ Feedback Studio (In-Page HUD)
-    participant Ext as 🧩 Extension Background
-    participant Server as 🌉 Bridge Server (58765)
-    participant Inbox as 💾 Local Inbox (~/.agent-pilot)
-    actor Agent as 🤖 AI Agent (Antigravity)
+    actor User as "Human Tester / Dev"
+    participant HUD as "Feedback Studio HUD"
+    participant Ext as "Extension SW (feedback-client.js)"
+    participant Host as "Bridge / Native Host"
+    participant Inbox as "Local Inbox (~/.agent-pilot)"
+    actor Agent as "AI Agent"
 
-    alt CHANNEL A: Reactive Long-Polling (Live Agent Push)
-        Agent->>Server: browser_wait_for_feedback({ timeout: 120 })
-        Server-->>Server: Hold pending waiter (pendingFeedbackWaiters)
-        User->>HUD: Select element / Pin region & Click "🚀 Send to Agent"
-        HUD->>Ext: chrome.runtime.sendMessage({ action: "push_feedback_live", payload })
-        Ext->>Server: POST /api/feedback/push (resolve pending waiter)
-        Server->>Inbox: Save session.json + item_*.png
-        Server-->>Agent: Immediate return (Component source, line, selector, note, images)
-        Agent->>Agent: Automatically patch code at specified file & line
-    else CHANNEL B: Persistent Shared Inbox
-        User->>HUD: Select multiple regions / components & Click "💾 Save to Inbox"
-        HUD->>Server: POST /api/feedback/save (session payload)
-        Server->>Inbox: Write session.json, clean prompt.md (no base64), PNG files
-        Note over Agent,Inbox: Agent checks feedback when idle or prompted
-        Agent->>Server: browser_get_pending_feedback({ limit: 5 })
-        Server->>Inbox: Read latest timestamped session directories
-        Server-->>Agent: Return session list with Markdown prompt & image file paths
-    else CHANNEL C: 1-Click Clipboard Prompt
-        User->>HUD: Select region & Click "📋 Copy Prompt"
-        HUD->>User: Write standardized Markdown format to System Clipboard
-        User->>Agent: Paste (Ctrl+V) into any AI chat window
+    alt Channel A: Live Agent Push (Native IPC Primary)
+        Agent->>Host: "browser_wait_for_feedback({ timeout: 120 })"
+        User->>HUD: "Pin region & click 'Send to Agent'"
+        HUD->>Ext: "push_feedback_live (tabId injected by SW)"
+        Ext->>Host: "Native Messaging frame (15s timeout; HTTP fallback only if WS)"
+        Host->>Inbox: "Persist session.json + item_*.png"
+        Host-->>Agent: "Immediate payload wake-up"
+    else Channel B: Shared Persistent Inbox
+        User->>HUD: "Click 'Save to Inbox'"
+        HUD->>Host: "FEEDBACK_SAVE / POST /api/feedback/save"
+        Host->>Inbox: "Write session.json, prompt.md, item_*.png"
+        Agent->>Host: "browser_get_pending_feedback"
+    else Channel C: 1-Click Clipboard Prompt
+        User->>HUD: "Click 'Copy Prompt'"
+        HUD->>User: "Standardized Markdown copied to clipboard"
     end
 ```
 
 ---
 
-## 4. 🛡️ Security Mechanisms & Defense-in-Depth
+## 6. 🛡️ Security Mechanisms & Defense-in-Depth
 
-1. **WebSocket Origin Guard (`IsWebSocketOriginAllowed`)**:
-   - Governed by `IsWebSocketOriginAllowed` in `cli/bridge/connections.go`.
-   - Control WebSocket upgrades strictly block all web origins from browsers including `localhost` and `127.0.0.1` to prevent Cross-Site WebSocket Hijacking (CSWSH).
-   - Only permits Chrome Extension origins (`chrome-extension://<id>`) or internal loopback dialers without an Origin header (`Origin: ""`).
-   - Extension IDs can be optionally pinned via the `AGENT_PILOT_EXTENSION_ID` environment variable.
-2. **Dual-Layer Secret Redaction**:
-   - Automatically detects and masks with asterisks `*` using **13 dedicated regex patterns** (including Private Keys RSA/EC/SSH/PGP, OpenAI, Anthropic, Google, GitHub, AWS, Stripe, Slack, JWT, Bearer tokens, URL Basic Auth credentials `https://user:password@host` at pattern #11, URL query parameters, and sensitive key-values) along with a dictionary of 23 sensitive property keys (`sensitivePropRegex`).
-   - Defends against infinite recursion using a `WeakSet` (`[Circular]`) and recursion depth limits (`maxSanitizeDepth = 64`).
-   - Redacts at the Service Worker level before network transmission and redundantly at the Go server level (`SanitizeData`) before returning payloads to LLMs.
-3. **Strict Isolation Between Main World & Content Script**:
-   - `main-world-bridge.js` runs in the webpage context (`world: "MAIN"`), exposing `window.__AGENT_PILOT__` without any `chrome.*` privilege.
-   - Communicates with the extension strictly via custom DOM events (`__AGENT_PILOT_REQ__` and `__AGENT_PILOT_RES__`).
-4. **Tab-Level Mutex Lock**:
-   - `runWithTabLock` serializes concurrent operations, preventing race conditions between parallel agent commands and user input on the same tab.
-5. **Bridge Trust & Authentication Model**:
-   - The Bridge binds strictly to `127.0.0.1:58765`. By default, authentication is optional for developer convenience in local development.
-   - For enhanced security, authentication is fully supported via the `AGENT_PILOT_API_KEY` environment variable (verified via `X-Agent-Pilot-Key` or `Authorization: Bearer <token>` for HTTP endpoints, and via the initial `HANDSHAKE` frame for WebSocket connections), along with optional extension ID pinning via `AGENT_PILOT_EXTENSION_ID` (see `cli/bridge/auth.go`).
-6. **Pure-Go MCP Code Mode Sandbox (`cli/mcp/codemode_exec.go`)**:
-   - Executes agent-written JavaScript inside a fresh `github.com/grafana/sobek` runtime per `pilot_execute` call (zero Node.js, zero CGo, zero state shared across runs).
-   - Exposes only the `pilot` SDK (auto-derived from `mcpTools`) and a bounded `console` object — no `fs`, `net`, `fetch`, `process`, or `require`.
-   - Enforces `SetMaxCallStackSize(128)`, hard `vm.Interrupt` timeout (`timeoutMs`, `100ms–300s`, default `60s`), interruptible `pilot.sleep(ms)`, call-quota cap (`maxCalls`, `1–500`, default `150`), script/log/output byte caps (`256 KiB` / `64 KiB` / `512 KiB`), `unclosedTabIds` + `failedCall` error reporting, and `bridge.SanitizeData` redaction on the final response envelope.
+1. **OS Lockfile & Peer UID Socket Verification (`cli/bridge/ipc.go`, `ipc_lock_*.go`)**: Exclusive `flock`/`LockFileEx` Master election; `validateUnixSocketPeer` verifies owner UID and rejects symlinks/non-sockets before dialing; `os.SameFile`-guarded unlink on close.
+2. **CSWSH & Origin Guard on `/ws` AND `/api` (`cli/bridge/connections.go`, `api.go`)**: `IsWebSocketOriginAllowed` rejects arbitrary browser origins (including `http://localhost:*`), permitting only `chrome-extension://` or empty `Origin`. Requests carrying an `Origin` header on `/api` must also declare `Content-Type: application/json`.
+3. **Explicit Content-Script Action Allowlist (`extensions/background.js`)**: Replaced denylist with `CONTENT_SCRIPT_ALLOWED_ACTIONS`; pins `capture_screenshot` `tabId` to `sender.tab.id` and injects `tabId` into feedback payloads.
+4. **Native Messaging & HTTP Body Caps**:
+   - `AP_NATIVE_CHUNK` incremental 3-byte-aligned base64 chunking (`768 KiB` host→extension frames, `NATIVE_CHUNK_MAX_BYTES = 48 MiB`, `total <= 256`, `maxInFlight = 8`).
+   - `MaxAPIBodyBytes` = `32 MiB` (HTTP `413`), `MaxForwardBody` = `50 MiB`, `MaxFeedbackTimeoutSec` = `3600s`.
+5. **Symlink-Safe Path Confinement (`cli/bridge/upload.go`, `screenshot.go`, `devtools/artifacts.mjs`)**: Resolves dangling symlinks and deepest existing ancestors; blocks `/dev/`, `.env`, `.npmrc`, `.netrc`, `/.config/`, `/.docker/`, `id_rsa`, `authorized_keys`, Windows system dirs; enforces regular-file checks, byte caps, and `gunzip` `maxOutputLength` on reads.
+6. **Dual-Layer Secret Redaction (`cli/bridge/sanitize.go`, `extensions/background/secret-sanitizer.js`)**: 13 regex patterns + 23 sensitive property keys in both JS (WeakSet anti-recursion) and Go (`SanitizeData`), including case-insensitive Bearer fast-check and JSON numeric/memo safety.
+7. **Loopback Static Scoping & Pure-Go Sandbox**: Static `content_scripts` target `localhost`/`127.0.0.1` only (`__AGENT_PILOT_REQ__` / `__AGENT_PILOT_RESP__`). Code Mode executes inside a fresh `grafana/sobek` VM per call (`SetMaxCallStackSize(128)`, `256 KiB` script cap, no `fs`/`net`/`fetch`/`process`).
+8. **Optional Bridge Authentication**: Supports `AGENT_PILOT_API_KEY` (`X-Agent-Pilot-Key` / `Authorization: Bearer` / Relay `HANDSHAKE`) and `AGENT_PILOT_EXTENSION_ID` pinning.

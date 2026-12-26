@@ -1,93 +1,81 @@
-# 🐧 Agent Pilot — Ubuntu / Linux Setup Guide
+# 🐧 Agent Pilot — Ubuntu / Linux Installation Guide
 
-Dedicated installation bundle for **Ubuntu / Debian / Linux (x86_64 / amd64)**, packaging the Chrome Extension, static MCP Server binary, and Agent Skill:
+> **Platform:** Linux (`linux-amd64`) • **Version:** `v2.0.0` • **Primary Transport:** Native Messaging IPC (`~/.agent-pilot/bridge.sock`, zero TCP port, zero `systemd`)
 
-```text
-agent-pilot-v1.7.0-linux/
-├── extensions/            Chrome Extension (Manifest V3) — loaded unpacked in Chrome/Chromium
-├── install.sh             1-step automated installation script for Ubuntu/Linux
-├── skills/agent-pilot/    Agent Skill + scripts/agent-pilot native binary
-└── README.md              Documentation for Ubuntu/Linux
-```
+## 1. Quick Automated Install
 
-## System Requirements
-- **OS**: Ubuntu 20.04+ / Debian / Linux (amd64) with `systemd`
-- **Browser**: Google Chrome 116+, Chromium, Brave, or Microsoft Edge (Side Panel API support)
-- **Dependencies**: Zero runtime dependencies (`skills/agent-pilot/scripts/agent-pilot` is statically linked `CGO_ENABLED=0`)
-
----
-
-## ⚡ 1-Step Quick Install (Recommended)
-
-Via `npx` from GitHub (auto-downloads & verifies SHA-256; installs everything under `~/.agent-pilot` and adds `~/.agent-pilot/bin` to `PATH`):
-
+### Option A — 1-Command Cross-Platform Installer
 ```bash
 npx -y github:ducconit/agent-pilot install
 ```
 
-Or open a terminal in the unpacked bundle directory and run:
-
+### Option B — From Downloaded Bundle (`agent-pilot-*-linux.zip`)
 ```bash
-chmod +x ./install.sh && ./install.sh
+unzip agent-pilot-*-linux.zip
+cd agent-pilot-*-linux
+chmod +x install.sh
+./install.sh
 ```
 
-The `install.sh` script automatically:
-1. Installs `agent-pilot` binary into `~/.agent-pilot/bin/agent-pilot` and syncs the extension to `~/.agent-pilot/extensions` (no `sudo` required; preserves `inbox/` and `artifacts/`).
-2. Adds `export PATH="$HOME/.agent-pilot/bin:$PATH"` to your shell profile (`~/.bashrc`, `~/.zshrc`, `~/.profile`, or `fish`).
-3. Registers and enables `systemd --user` background service (`~/.config/systemd/user/agent-pilot.service`).
-4. Installs Agent Skill to `~/.agents/skills/agent-pilot` and `~/.gemini/config/skills/agent-pilot` (Antigravity).
-5. Prints the ready-to-use MCP JSON configuration with exact paths.
+What `install.sh` does:
+1. Installs static binary to `~/.agent-pilot/bin/agent-pilot` and adds it to `PATH` (`.bashrc` / `.zshrc` / `.profile` / `fish`).
+2. Syncs the Chrome MV3 extension to `~/.agent-pilot/extensions` (preserving `inbox/` and `artifacts/`).
+3. Registers **Chrome Native Messaging Host** (`com.ducconit.agent_pilot`) across Chrome / Chromium / Brave / Edge (falls back to `service install` only if registration fails).
+4. Installs the embedded `agent-pilot` Skill.
 
----
+## 2. Load the Chrome Extension
+1. Open Chrome → `chrome://extensions` → enable **Developer mode**.
+2. Click **Load unpacked** → select `~/.agent-pilot/extensions`.
+3. Pin **Agent Pilot (📌)** to your toolbar.
 
-## 🛠️ Manual Step-by-Step Installation
-
-### Step 1: Load Chrome Extension
-1. Open Chrome/Chromium and navigate to `chrome://extensions`.
-2. Enable **Developer mode** toggle in the top-right corner.
-3. Click **Load unpacked** → select `~/.agent-pilot/extensions` (or the `extensions/` directory inside this bundle).
-4. Pin the **Agent Pilot (📌)** icon to your toolbar.
-
-### Step 2: Install CLI / MCP Server & Service (`systemd --user`)
+## 3. Verify Connectivity
 ```bash
-# Make binary executable and copy to ~/.agent-pilot/bin
-mkdir -p ~/.agent-pilot/bin
-chmod +x ./skills/agent-pilot/scripts/agent-pilot
-cp ./skills/agent-pilot/scripts/agent-pilot ~/.agent-pilot/bin/agent-pilot
-
-# Ensure ~/.agent-pilot/bin is in PATH
-export PATH="$HOME/.agent-pilot/bin:$PATH"
-
-# Install and start systemd user service:
-agent-pilot service install
-agent-pilot service status
+agent-pilot --version
+agent-pilot native-host status
 ```
+*(When Native IPC is active, port `58765` is intentionally empty and no `systemd` daemon is needed. Optional WS fallback daemon: `agent-pilot service install`.)*
 
-### Step 3: MCP Configuration for AI Assistants
-Add to your AI agent MCP configuration (e.g. `~/.gemini/config/mcp_config.json`):
+## 4. MCP Server Configuration (`stdio` — Code Mode Default)
+
+| AI Client | Config File |
+| :--- | :--- |
+| **Google Antigravity** | `~/.gemini/config/mcp_config.json` |
+| **Claude Desktop** | `~/.config/Claude/claude_desktop_config.json` |
+| **Claude Code** | `claude mcp add agent-pilot -- agent-pilot mcp` |
+| **Cursor** | `~/.cursor/mcp.json` |
+| **Windsurf** | `~/.codeium/windsurf/mcp_config.json` |
+
 ```json
 {
   "mcpServers": {
     "agent-pilot": {
-      "command": "agent-pilot",
+      "command": "/home/YOUR_USER/.agent-pilot/bin/agent-pilot",
       "args": ["mcp"]
     }
   }
 }
 ```
-*(**MCP Code Mode** is the default since `v1.6.0`: 2 Pure-Go sandboxed tools, 96.9% smaller schema. Add `"--mode", "classic"` only if you need Classic 68-tool mode.)*
+*(Add `"--mode", "classic"` only for all 68 discrete `browser_*` tools. Replace `YOUR_USER` with your username.)*
 
----
-
-## 🔍 Verification & Troubleshooting
-
-Check running daemon:
+## 5. Agent Skill Install & CLI Examples
 ```bash
-systemctl --user status agent-pilot.service
+npx skills add https://github.com/ducconit/agent-pilot -g --all
+# Or:
+agent-pilot skill install --force
+agent-pilot skill install --agy --force
+
+# Quick CLI examples
+agent-pilot open "http://127.0.0.1:3000" --settle --agent-name "QA-Linux"
+agent-pilot snapshot --diff
+agent-pilot screenshot -o /tmp/check.webp --format webp -i --title "Linux QA"
+agent-pilot extensions reload
 ```
 
-Test CLI directly:
-```bash
-agent-pilot tabs
-agent-pilot open "https://example.com" --active
-```
+## 6. Linux Troubleshooting
+- **`command not found: agent-pilot`:** Run `source ~/.bashrc` (or `~/.zshrc`).
+- **Chrome 137+ ignores `--load-extension`:** Load unpacked manually via `chrome://extensions`; use Chrome for Testing for headless CI.
+- **Socket path >96 bytes:** Automatically hashed into `$XDG_RUNTIME_DIR/agent-pilot/ap-*.sock` (or `/tmp/ap-<uid>/ap-*.sock`).
+- **Black headless screenshots:** Run with `xvfb-run -a` or `--disable-gpu --ozone-platform=x11`.
+- **Optional fallback daemon:** `AGENT_PILOT_TRANSPORT=ws agent-pilot service install`.
+
+Repository: https://github.com/ducconit/agent-pilot

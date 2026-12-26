@@ -1,265 +1,163 @@
-# 🔍 Lỗi Thường Gặp & Cách Khắc Phục (Troubleshooting)
+# 🔍 Lỗi Thường Gặp & Khắc Phục
 
-Tài liệu này tổng hợp các sự cố thường gặp nhất trong quá trình cài đặt, cấu hình và vận hành **Agent Pilot**, kèm theo các bước chẩn đoán và hướng dẫn khắc phục chi tiết.
+Hướng dẫn chẩn đoán từng bước khi cài đặt, cấu hình và vận hành **Agent Pilot** qua **Hybrid Native Messaging IPC** (kênh chính) và **WebSocket `58765` fallback**.
 
-> **LƯU Ý PHẦN MỀM VIBE-CODED**
-Agent Pilot là công cụ mã nguồn mở thử nghiệm được xây dựng 100% bằng phương pháp vibe coding cùng Google Antigravity. Vui lòng luôn kiểm thử các thao tác tự động hóa trên môi trường kiểm thử (staging) hoặc phiên làm việc cô lập.
+> **CẢNH BÁO DỰ ÁN 100% VIBE CODING**
+Agent Pilot là phần mềm thử nghiệm được xây dựng 100% bằng vibe coding cùng Google Antigravity. Luôn kiểm thử trên profile Chrome riêng biệt hoặc môi trường non-production.
 
 ---
 
-## 📋 Danh Sách Kiểm Tra Nhanh (Quick Checklist)
-
-Khi gặp bất kỳ sự cố nào, bạn hãy thực hiện lần lượt 4 bước kiểm tra nhanh sau trên terminal:
+## 📋 Danh Sách Kiểm Tra Nhanh
 
 ```bash
-# 1. Kiểm tra bản nhị phân CLI có hoạt động bình thường không
+# 1. Xác nhận phiên bản CLI
 agent-pilot version
 
-# 2. Kiểm tra trạng thái dịch vụ chạy ngầm
-agent-pilot service status
+# 2. Kiểm tra Native Messaging Host & Unix IPC socket (kênh chính, không mở port TCP)
+agent-pilot native-host status
 
-# 3. Kiểm tra cổng giao tiếp của Bridge Server (mặc định 58765)
+# 3. Tùy chọn: kiểm tra WS/HTTP fallback (chỉ khi đang chạy daemon dự phòng)
 curl -s http://127.0.0.1:58765/health
 
-# 4. Kiểm tra danh sách các tab đang chịu sự kiểm soát của Agent Pilot
-agent-pilot tabs
+# 4. Liệt kê các tab đang được quản lý
+agent-pilot tabs --format json
 ```
 
 ---
 
-## 1. Lỗi Kết Nối & Cầu Nối (Bridge)
+## 1. Lỗi Native Messaging IPC & Kết Nối Bridge
 
-### 1.1 `Connection refused on 127.0.0.1:58765` hoặc `Bridge: Disconnected`
-
-#### Dấu hiệu nhận biết:
-- Chạy lệnh CLI báo lỗi: `dial tcp 127.0.0.1:58765: connect: connection refused`.
-- Trợ lý AI báo không thể kết nối tới trình duyệt.
-- Bảng điều khiển Side Panel hiển thị chấm đỏ: `🔴 Bridge: Disconnected`.
+### 1.1 `native-host status` báo `reachable=false` hoặc `Extension Connected: false`
 
 #### Nguyên nhân:
-1. Dịch vụ nền (background daemon) chưa được cài đặt hoặc chưa khởi động.
-2. Cổng mạng `58765` bị chặn bởi tường lửa hoặc đang bị phần mềm khác chiếm dụng.
-3. Tiện ích mở rộng Chrome đang ở trạng thái tắt hoặc chưa được nạp.
+1. Extension chưa được nạp hoặc đang bị tắt trong `chrome://extensions`.
+2. Extension ID chưa có trong `allowed_origins` của file `com.ducconit.agent_pilot.json`.
+3. Đường dẫn `binary` trong manifest Native Host bị cũ hoặc không tồn tại.
+4. Đường dẫn `AGENT_PILOT_HOME` dài hơn 96 byte (giới hạn `sun_path` của Unix socket) — Agent Pilot tự hash socket sang `$XDG_RUNTIME_DIR/agent-pilot/ap-*.sock` (hoặc `/tmp/ap-<uid>/ap-*.sock`), hãy đảm bảo client và host dùng chung `AGENT_PILOT_HOME` / `XDG_RUNTIME_DIR`.
 
 #### Cách xử lý:
-1. **Khởi động lại dịch vụ nền**:
-   - **Linux / macOS**:
-     ```bash
-     agent-pilot service stop
-     agent-pilot service start
-     agent-pilot service status
-     ```
-   - **Windows (PowerShell)**:
-     ```powershell
-     agent-pilot service restart
-     agent-pilot service status
-     ```
-2. **Khởi động trực tiếp để soi nhật ký (Debug logs)**:
+1. **Đăng ký lại Native Messaging Host** trỏ đúng tới binary đã cài:
    ```bash
-   agent-pilot server --port 58765
+   agent-pilot native-host install --binary "$(command -v agent-pilot)"
+   agent-pilot native-host status
    ```
-   Nếu cổng `58765` bị trùng, bạn có thể chuyển sang cổng khác:
+   *(Nếu dùng `--user-data-dir` riêng cho Chrome, truyền thêm `--user-data-dir /duong/dan/profile` để đăng ký manifest vào đúng profile đó.)*
+2. **Tải lại extension** trong `chrome://extensions` hoặc bằng CLI:
    ```bash
-   agent-pilot server --port 59000
+   agent-pilot extensions reload
    ```
-   *(Nhớ chỉnh lại số cổng tương ứng trong phần cài đặt của Side Panel trên Chrome).*
-3. **Kiểm tra tiện ích Chrome**:
-   - Truy cập `chrome://extensions`.
-   - Đảm bảo công tắc của **Agent Pilot** đang được **BẬT**.
-   - Bấm vào biểu tượng mũi tên xoay tròn (🔄) để nạp lại tiện ích nếu Service Worker bị ngủ đông.
+   *(Luôn reload bằng `extensions reload` hoặc nút refresh trên Chrome UI — không dùng tắt/bật lại.)*
+3. **Kiểm tra quyền socket**: `~/.agent-pilot/bridge.sock` (hoặc file hash trong `$XDG_RUNTIME_DIR/agent-pilot/ap-*.sock`) phải thuộc quyền user hiện tại với mode `0600` và **không** được là symlink (hệ thống kiểm tra UID + symlink trước khi dial).
+4. **Dùng socket riêng hoặc WS fallback khi debug**:
+   - Ép chạy WS fallback: `AGENT_PILOT_TRANSPORT=ws agent-pilot server --port 58765`.
+   - Chỉ định socket tùy chọn: `AGENT_PILOT_SOCKET=/tmp/my-ap.sock`.
 
 ---
 
-### 1.2 `No controlled tabs found` hoặc `Tab not in Agent Pilot group`
+### 1.2 `Connection refused on 127.0.0.1:58765` (Chế độ Fallback)
 
-#### Dấu hiệu nhận biết:
-- Chạy `agent-pilot snapshot` hoặc `agent-pilot click` nhận được thông báo lỗi: `Error: tab not found or not in Agent Pilot tab group`.
-- Công cụ MCP trả về danh sách tab rỗng: `[]`.
-
-#### Nguyên nhân:
-Nhằm bảo vệ an toàn và sự riêng tư tối đa, **Agent Pilot chỉ thao tác trên các tab nằm trong nhóm tab `🤖 Agent Pilot`**. Tiện ích tuyệt đối không can thiệp vào các tab cá nhân của người dùng hoặc cướp tiêu điểm (focus) màn hình khi bạn đang làm việc.
-
-#### Cách xử lý:
-1. **Luôn mở tab thông qua Agent Pilot**:
-   Khởi tạo tab bằng lệnh CLI hoặc công cụ MCP:
+Chỉ liên quan khi bạn dùng WebSocket fallback (`AGENT_PILOT_TRANSPORT=ws` hoặc port tùy chỉnh):
+1. Hãy kiểm tra Native IPC trước (`agent-pilot native-host status`) — khi Native IPC hoạt động bình thường, **port `58765` chủ đích để trống**.
+2. Nếu muốn bật daemon fallback tùy chọn:
    ```bash
-   # Bằng CLI
-   agent-pilot open "https://example.com"
+   agent-pilot service install && agent-pilot service status
    ```
-   ```json
-   // Bằng MCP
-   { "tool": "browser_open_tab", "arguments": { "url": "https://example.com" } }
-   ```
-2. **Lưu lại và truyền chính xác `tabId`**:
-   Lệnh `open` sẽ trả về một số nguyên `tabId` (ví dụ `1546114498`). Bạn hãy truyền `tabId` này vào các lệnh tiếp theo:
-   ```bash
-   agent-pilot snapshot --tab 1546114498
-   agent-pilot click "@1" --tab 1546114498
-   ```
+3. Xem log trực tiếp: `AGENT_PILOT_TRANSPORT=ws agent-pilot server --port 58765`.
 
 ---
 
-## 2. Lỗi Đường Dẫn & Lệnh CLI (PATH)
+### 1.3 `Access denied: Tab X is owned by another agent session`
+
+#### Nguyên nhân:
+Từ `v2.0.0`, `tabOwners` chặn hoàn toàn hành vi chiếm tab chéo phiên — ngay cả khi hai phiên dùng chung tên nhóm `agentName` (`🤖 QA-Ops`).
+
+#### Cách xử lý:
+- Truyền cùng một `AGENT_PILOT_AGENT_ID` xuyên suốt các lệnh CLI thao tác trên cùng tab, hoặc gộp vào 1 lệnh `agent-pilot batch -` / MCP `pilot_execute`.
+- Hoặc mở tab mới (`open --new-tab` / `newTab: true`) cho phiên agent tách biệt.
+
+---
+
+### 1.4 `No controlled tabs found`
+
+Mở tab do Agent Pilot quản lý trước (công cụ không bao giờ chạm vào tab cá nhân ngoài nhóm quản lý):
+```bash
+agent-pilot open "http://127.0.0.1:3000" --settle --format json
+```
+
+---
+
+## 2. Lỗi CLI, MCP & Chrome 137+
 
 ### 2.1 `command not found: agent-pilot`
+- **Linux:** thêm `export PATH="$HOME/.agent-pilot/bin:$PATH"` vào `~/.bashrc` (hoặc `~/.zshrc`) rồi mở lại shell.
+- **macOS:** thêm `export PATH="$HOME/.agent-pilot/bin:$PATH"` vào `~/.zshrc` rồi mở lại shell.
+- **Windows (PowerShell):** thêm `$env:USERPROFILE\.agent-pilot\bin` vào User `Path` rồi mở lại terminal.
 
-#### Dấu hiệu nhận biết:
-- Terminal báo lỗi: `zsh: command not found: agent-pilot` hoặc `'agent-pilot' is not recognized as an internal or external command`.
+### 2.2 `spawn agent-pilot ENOENT` trong GUI AI Client (Antigravity / Claude / Cursor)
 
-#### Nguyên nhân:
-Thư mục chứa file nhị phân chưa được đưa vào biến môi trường `PATH` của người dùng.
-
-#### Cách xử lý:
-1. **Trên Linux / Ubuntu**:
-   Bổ sung `~/.agent-pilot/bin` vào tệp cấu hình shell:
-   ```bash
-   echo 'export PATH="$HOME/.agent-pilot/bin:$PATH"' >> ~/.bashrc
-   source ~/.bashrc
-   ```
-2. **Trên macOS**:
-   Bổ sung `~/.agent-pilot/bin` vào `.zshrc`:
-   ```bash
-   echo 'export PATH="$HOME/.agent-pilot/bin:$PATH"' >> ~/.zshrc
-   source ~/.zshrc
-   ```
-3. **Trên Windows (PowerShell)**:
-   Thêm đường dẫn cài đặt vào biến môi trường người dùng:
-   ```powershell
-   $targetDir = "$env:USERPROFILE\.agent-pilot\bin"
-   [Environment]::SetEnvironmentVariable("Path", "$targetDir;" + [Environment]::GetEnvironmentVariable("Path", "User"), "User")
-   ```
-   Khởi động lại cửa sổ PowerShell.
-
----
-
-### 2.2 `spawn agent-pilot ENOENT` Trên Ứng Dụng GUI macOS (Claude Desktop / Cursor / Antigravity)
-
-#### Dấu hiệu nhận biết:
-- Ứng dụng AI báo lỗi không khởi động được MCP Server: `spawn agent-pilot ENOENT`.
-
-#### Nguyên nhân:
-Trên hệ điều hành macOS, các ứng dụng có giao diện (GUI) được mở từ Finder, Dock hoặc Spotlight **không đọc cấu hình `PATH` trong file `~/.zshrc`**. Do đó chúng chỉ chạy với biến `PATH` mặc định tối thiểu của hệ thống (`/usr/bin:/bin:/usr/sbin:/sbin`).
-
-#### Cách xử lý:
-Trong tệp cấu hình MCP (`claude_desktop_config.json`, `~/.gemini/antigravity/mcp/` hoặc Cursor Settings), hãy **khai báo đường dẫn tuyệt đối** tới file thực thi:
+Ứng dụng GUI trên macOS/Linux có thể không kế thừa `PATH` từ shell. Hãy dùng đường dẫn tuyệt đối trong file cấu hình MCP (`~/.gemini/config/mcp_config.json`, `claude_desktop_config.json`, hoặc `~/.cursor/mcp.json`):
 
 ```json
 {
   "mcpServers": {
     "agent-pilot": {
-      "command": "/Users/TEN_NGUOI_DUNG/.agent-pilot/bin/agent-pilot",
+      "command": "/Users/YOUR_USERNAME/.agent-pilot/bin/agent-pilot",
       "args": ["mcp"]
     }
   }
 }
 ```
-*(Pure-Go **MCP Code Mode** là mặc định từ `v1.6.0`; chỉ thêm `"--mode", "classic"` nếu cần Classic 68 tool.)*
+*(Code Mode là mặc định; chỉ thêm `"--mode", "classic"` nếu cần đầy đủ 68 tool `browser_*`. **Không** cần đặt `AGENT_PILOT_PORT` trừ khi muốn ép fallback TCP.)*
+
+### 2.3 Google Chrome chính thức 137+ bỏ qua `--load-extension`
+
+Từ Chrome 137, bản chính thức bỏ qua cờ `--load-extension` trên dòng lệnh:
+- **Dùng tương tác hằng ngày:** Mở `chrome://extensions`, bật **Developer mode**, bấm **Load unpacked** và chọn `~/.agent-pilot/extensions` (`%USERPROFILE%\.agent-pilot\extensions` trên Windows).
+- **Chạy tự động CI / headless:** Dùng **Chrome for Testing** (ví dụ Chromium do Playwright tải sẵn).
 
 ---
 
-## 3. Lỗi Giao Thức Chrome DevTools Protocol (CDP)
+## 3. Lỗi CDP & DevTools
 
 ### 3.1 `CDP_UNAVAILABLE: Cannot attach to this target`
 
-#### Dấu hiệu nhận biết:
-- Khi chạy lệnh kèm cờ `--via cdp`, chạy đo Lighthouse hoặc chụp V8 Heap Snapshot, terminal trả về: `Error: CDP_UNAVAILABLE: Cannot attach to this target: Another debugger is already attached`.
+Chrome chỉ cho phép 1 debugger gắn vào mỗi tab. Hãy đóng DevTools (`F12`) trên tab đó, tránh URL nội bộ `chrome://` / `chrome-extension://`, hoặc dùng `--via auto`.
 
-#### Nguyên nhân:
-Trình duyệt Google Chrome chỉ cho phép **duy nhất một kết nối debugger gắn vào tab tại một thời điểm**. Nếu bạn đang mở cửa sổ Chrome DevTools (phím F12 hoặc Inspect) trên tab đó, Chrome sẽ chặn yêu cầu kết nối CDP của Agent Pilot.
+### 3.2 `HEAPPROFILER_UNAVAILABLE` khi chụp Heap Snapshot
 
-#### Cách xử lý:
-1. **Đóng cửa sổ F12 DevTools**: Tắt cửa sổ Developer Tools trên tab bạn đang muốn AI tương tác.
-2. **Sử dụng chế độ `--via auto`**: Cho phép Agent Pilot ưu tiên thử CDP trước, nếu debugger bị chặn sẽ tự động chuyển sang sự kiện DOM giả lập mà không bị gián đoạn:
-   ```bash
-   agent-pilot click "#submit" --via auto --tab 12345
-   ```
-3. **Giới hạn tab hệ thống**: Chrome nghiêm cấm gắn debugger vào các URL nội bộ đặc biệt (như `chrome://`, `chrome-extension://` và Chrome Web Store).
+Xảy ra khi có debugger khác đang chiếm tab hoặc trang đích hạn chế miền V8 HeapProfiler.
+- Đóng DevTools (`F12`) trên tab và thử lại.
+- Hoặc chạy trong **isolated DevTools context** (tab ID âm) kèm đường dẫn file tường minh:
+  ```bash
+  agent-pilot devtools context-create
+  agent-pilot devtools heap-analyze --tab -1 --params '{"filePath":"/tmp/base.heapsnapshot","setBaseline":true}'
+  ```
 
----
+### 3.3 `Access denied: writing outside workspace, temp, or artifact directory`
 
-### 3.2 Màn Hình Đen (Black Screen) Trong Môi Trường Headless / Linux
+Khi Native Host do Chrome khởi chạy, thư mục làm việc (CWD) của host có thể khác thư mục dự án. Hãy xuất file vào thư mục tạm OS (ví dụ `/tmp/...`) hoặc đặt `AGENT_PILOT_ARTIFACT_DIR`, rồi copy về repo.
 
-#### Dấu hiệu nhận biết:
-- Ảnh chụp màn hình hoặc video quay lại hiển thị khung hình đen hoàn toàn trên máy chủ Linux headless hoặc môi trường Wayland.
+### 3.4 Màn hình đen trên Linux headless / Wayland
 
-#### Nguyên nhân:
-Xung đột tăng tốc phần cứng (Hardware Acceleration) hoặc thiếu bộ đệm hiển thị ảo (Virtual Framebuffer).
-
-#### Cách xử lý:
-1. Chạy thông qua bộ đệm ảo `xvfb`:
-   ```bash
-   xvfb-run -a agent-pilot screenshot -o output.png --tab 12345
-   ```
-2. Thêm cờ `--disable-gpu` và `--ozone-platform=x11` vào cấu hình khởi chạy Chrome trên Linux không có màn hình vật lý.
+Chạy kèm `xvfb-run -a` hoặc truyền `--disable-gpu --ozone-platform=x11` khi khởi chạy Chrome.
 
 ---
 
-## 4. Bảo Mật WebSocket & Đa Tác Nhân (Multi-Agent)
+## 4. Guard Bảo Mật & Windows PowerShell
 
-### 4.1 `403 Forbidden: Origin not allowed` Khi Bắt Tay WebSocket
+### 4.1 `403 Forbidden: Origin not allowed` trên `/ws` hoặc `/api`
 
-#### Dấu hiệu nhận biết:
-- Yêu cầu kết nối WebSocket tới cổng `58765` bị từ chối với mã lỗi `403 Forbidden`.
+Cả `/ws` và `/api` đều áp dụng `IsWebSocketOriginAllowed` nhằm chống CSWSH — origin trình duyệt tùy ý (kể cả `http://localhost:*`) đều bị từ chối. Request có header `Origin` bắt buộc phải kèm `Content-Type: application/json`.
 
-#### Nguyên nhân:
-Cơ chế bảo vệ chống tấn công **Cross-Site WebSocket Hijacking (CSWSH)** của Agent Pilot sẽ từ chối kết nối bắt nguồn từ các website tùy ý (bao gồm cả `http://localhost` hay các trang web khác). Cầu nối chỉ chấp nhận kết nối từ extension ID hợp lệ (`chrome-extension://...`) hoặc client loopback nội bộ không gửi header Origin.
+### 4.2 Windows PowerShell Execution Policy & Escape đường dẫn JSON
 
-#### Cách xử lý:
-- Đảm bảo kết nối được gửi từ chính tiện ích Chrome Agent Pilot.
-- Nếu bạn tự viết kịch bản tự động hóa từ ngoài, hãy giao tiếp qua socket TCP tiêu chuẩn hoặc HTTP REST API, không khởi tạo WebSocket từ môi trường trình duyệt bên thứ ba.
+- Chạy script cài với Bypass: `powershell -ExecutionPolicy Bypass -File .\install.ps1`
+- Nhân đôi dấu gạch chéo ngược (hoặc dùng `/`) trong file JSON MCP: `"C:\\Users\\You\\.agent-pilot\\bin\\agent-pilot.exe"`.
 
 ---
 
-## 5. Lỗi Trên Hệ Điều Hành Windows & PowerShell
+## 5. Thu Thập Log Báo Lỗi
 
-### 5.1 `install.ps1 cannot be loaded because running scripts is disabled on this system`
-
-#### Dấu hiệu nhận biết:
-- Chạy `.\install.ps1` báo lỗi bảo mật chính sách PowerShell: `PSSecurityException`.
-
-#### Nguyên nhân:
-PowerShell trên Windows mặc định đặt chính sách thực thi ở mức `Restricted` (chặn chạy các tệp script `.ps1` chưa ký số).
-
-#### Cách xử lý:
-Chạy lệnh kèm cờ `ExecutionPolicy Bypass`:
-```powershell
-powershell -ExecutionPolicy Bypass -File .\install.ps1
-```
-
----
-
-### 5.2 Lỗi Cú Pháp JSON Do Dấu Gạch Chéo Ngược (`\`)
-
-#### Dấu hiệu nhận biết:
-- Tệp cấu hình MCP báo lỗi: `Invalid character in string: escape sequence`.
-
-#### Nguyên nhân:
-Đường dẫn thư mục trên Windows dùng dấu gạch chéo ngược (`\`). Trong file JSON, ký tự `\` cần phải được escape thành `\\`.
-
-#### Cách xử lý:
-Nhân đôi dấu gạch chéo ngược trong file cấu hình JSON:
-```json
-{
-  "command": "C:\\Users\\Username\\.agent-pilot\\bin\\agent-pilot.exe"
-}
-```
-Hoặc dùng dấu gạch chéo xuôi (`/`), Windows hỗ trợ hoàn toàn bình thường:
-```json
-{
-  "command": "C:/Users/Username/.agent-pilot/bin/agent-pilot.exe"
-}
-```
-
----
-
-## 6. Vẫn Cần Hỗ Trợ?
-
-Nếu vấn đề của bạn chưa được giải quyết:
-1. Xem nhật ký máy chủ trực tiếp khi chạy ở chế độ foreground:
-   ```bash
-   agent-pilot server
-   ```
-2. Xem log chạy ngầm của Chrome Extension:
-   - Mở `chrome://extensions`.
-   - Tìm **Agent Pilot**, nhấp vào dòng chữ **Inspect views: service worker** để xem Console log trực tiếp.
-3. Tạo issue báo lỗi trên GitHub kèm log tại [GitHub Issues](https://github.com/ducconit/agent-pilot/issues/new) hoặc đọc [Hướng Dẫn Hỗ Trợ Cộng Đồng](/vi/COMMUNITY_SUPPORT).
+1. Kiểm tra Native Host: `agent-pilot native-host status --format json`.
+2. Xem log service worker: `chrome://extensions` → **Agent Pilot** → **Inspect views: service worker**.
+3. Tạo issue tại [GitHub Issues](https://github.com/ducconit/agent-pilot/issues/new) hoặc xem [Hỗ trợ cộng đồng](/vi/COMMUNITY_SUPPORT).
