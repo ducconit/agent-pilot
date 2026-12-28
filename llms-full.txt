@@ -279,13 +279,13 @@ return { tabId: tab.id, settledMs: after.settleResult?.waitedMs, delta: after.sn
 
 ```mermaid
 flowchart TB
-    AGY["Google Antigravity\n(~/.gemini/config/mcp_config.json)"] -->|"stdio MCP\n(Code Mode)"| IPC["~/.agent-pilot/bridge.sock\n(0600, zero TCP port)"]
-    CC["Claude Code / Cursor\n(Parallel Session)"] -->|"stdio MCP / CLI"| IPC
-    IPC --> NMH["Go Native Messaging Host\n(com.ducconit.agent_pilot)"]
-    NMH <-->|"4-byte LE + AP_NATIVE_CHUNK"| EXT["Chrome MV3 Extension"]
-    EXT --> G1["🤖 Antigravity Group\n(runWithTabLock)"]
-    EXT --> G2["🤖 Claude Group\n(runWithTabLock)"]
-    EXT -.->|"WS fallback\n(127.0.0.1:58765)"| WS["Optional Daemon / Custom Port"]
+    AGY["Google Antigravity<br/>(~/.gemini/config/mcp_config.json)"] -->|stdio MCP<br/>Code Mode| IPC["~/.agent-pilot/bridge.sock<br/>(0600, zero TCP port)"]
+    CC["Claude Code / Cursor<br/>(Parallel Session)"] -->|stdio MCP / CLI| IPC
+    IPC --> NMH["Go Native Messaging Host<br/>(com.ducconit.agent_pilot)"]
+    NMH <-->|4-byte LE + AP_NATIVE_CHUNK| EXT["Chrome MV3 Extension"]
+    EXT --> G1["🤖 Antigravity Group<br/>(runWithTabLock)"]
+    EXT --> G2["🤖 Claude Group<br/>(runWithTabLock)"]
+    EXT -.->|WS fallback<br/>127.0.0.1:58765| WS["Optional Daemon / Custom Port"]
 ```
 
 ---
@@ -544,57 +544,57 @@ Source: https://ducconit.github.io/agent-pilot/ARCHITECTURE.md
 ```mermaid
 flowchart TB
     subgraph AgentLayer["1. AI AGENT TIER"]
-        Agent["AI Coding Agents & Subagents\n(Antigravity, Claude Code, Cursor, Codex)"]
+        Agent["AI Coding Agents & Subagents<br/>(Antigravity, Claude Code, Cursor, Codex)"]
     end
 
     subgraph BridgeLayer["2. GO ENGINE, NATIVE HOST & IPC TIER (cli/)"]
         direction TB
-        CLI["Agent Pilot Binary (cli/agent-pilot)\nCLI, MCP Server & Native Host"]
-        CodeMode["Pure-Go MCP Code Mode (cli/mcp/codemode_*.go)\npilot_search & pilot_execute (default)"]
-        DevToolsRT["Embedded DevTools Runtime (devtools/)\nIsolated Contexts, Lighthouse, Heap Diff, MP4"]
-        NMH["Native Messaging Host (cli/nativehost/)\n4-byte LE prefix + AP_NATIVE_CHUNK (768 KiB)"]
-        IPC["Unix IPC Socket Server (cli/bridge/ipc.go)\n~/.agent-pilot/bridge.sock (0600)\n(or hashed $XDG_RUNTIME_DIR/agent-pilot/ap-*.sock)"]
-        DualMode{"Hybrid Transport\nIPC Socket Reachable?"}
-        WSFallback["WebSocket / HTTP Fallback\n127.0.0.1:58765 (optional / custom port)"]
-        OriginGuard["IsWebSocketOriginAllowed\n(/ws & /api CSWSH + JSON guard)"]
-        ServerRedactor["Go Secret Redactor (SanitizeData)\n13 regex patterns + 23 keys"]
-        InboxFS["Local Feedback Inbox\n~/.agent-pilot/inbox/feedback/"]
+        CLI["Agent Pilot Binary (cli/agent-pilot)<br/>CLI, MCP Server & Native Host"]
+        CodeMode["Pure-Go MCP Code Mode (cli/mcp/codemode_*.go)<br/>pilot_search & pilot_execute (default)"]
+        DevToolsRT["Embedded DevTools Runtime (devtools/)<br/>Isolated Contexts, Lighthouse, Heap Diff, MP4"]
+        NMH["Native Messaging Host (cli/nativehost/)<br/>4-byte LE prefix + AP_NATIVE_CHUNK (768 KiB)"]
+        IPC["Unix IPC Socket Server (cli/bridge/ipc.go)<br/>~/.agent-pilot/bridge.sock (0600)<br/>(or hashed $XDG_RUNTIME_DIR/agent-pilot/ap-*.sock)"]
+        DualMode{"Hybrid Transport<br/>IPC Socket Reachable?"}
+        WSFallback["WebSocket / HTTP Fallback<br/>127.0.0.1:58765 (optional / custom port)"]
+        OriginGuard["IsWebSocketOriginAllowed<br/>(/ws & /api CSWSH + JSON guard)"]
+        ServerRedactor["Go Secret Redactor (SanitizeData)<br/>13 regex patterns + 23 keys"]
+        InboxFS["Local Feedback Inbox<br/>~/.agent-pilot/inbox/feedback/"]
     end
 
     subgraph ExtensionLayer["3. CHROME MV3 EXTENSION TIER (extensions/)"]
         direction TB
-        SW["Background Service Worker (background.js)\nCONTENT_SCRIPT_ALLOWED_ACTIONS allowlist"]
-        Transport["Bridge Transport (bridge-transport.js)\nNative Port primary + WS fallback + 48 MiB chunk cap"]
-        TabMgr["Tab & Lock Manager (tab-manager.js)\nPer-agent Groups '🤖 AgentName'\ntabOwners + runWithTabLock"]
-        CDPMgr["CDP Manager (cdp-manager.js barrel)\ncdp-connection, cdp-input, cdp-page, cdp-events"]
-        BatchExec["Batch & Flow Engine\n(batch-*.js, flow-recorder.js, flow-replay.js)"]
-        ShotSvc["Screenshot & Overlay Service\n(screenshot-service.js, screenshot-spec-parser.js)\nSet-of-Marks & borderless capture"]
-        ClientRedactor["JS Secret Sanitizer (secret-sanitizer.js)\nWeakSet anti-recursion"]
-        SidePanel["Side Panel UI (sidepanel.html/js)\nAgent Monitor, Inspector, Screenshots, Feedback"]
+        SW["Background Service Worker (background.js)<br/>CONTENT_SCRIPT_ALLOWED_ACTIONS allowlist"]
+        Transport["Bridge Transport (bridge-transport.js)<br/>Native Port primary + WS fallback + 48 MiB chunk cap"]
+        TabMgr["Tab & Lock Manager (tab-manager.js)<br/>Per-agent Groups '🤖 AgentName'<br/>tabOwners + runWithTabLock"]
+        CDPMgr["CDP Manager (cdp-manager.js barrel)<br/>cdp-connection, cdp-input, cdp-page, cdp-events"]
+        BatchExec["Batch & Flow Engine<br/>(batch-*.js, flow-recorder.js, flow-replay.js)"]
+        ShotSvc["Screenshot & Overlay Service<br/>(screenshot-service.js, screenshot-spec-parser.js)<br/>Set-of-Marks & borderless capture"]
+        ClientRedactor["JS Secret Sanitizer (secret-sanitizer.js)<br/>WeakSet anti-recursion"]
+        SidePanel["Side Panel UI (sidepanel.html/js)<br/>Agent Monitor, Inspector, Screenshots, Feedback"]
     end
 
     subgraph PageLayer["4. WEB PAGE & DOM TIER"]
         direction TB
-        MainWorld["Main World Bridge (main-world-bridge.js)\nwindow.__AGENT_PILOT__ (loopback static / dynamic)"]
+        MainWorld["Main World Bridge (main-world-bridge.js)<br/>window.__AGENT_PILOT__ (loopback static / dynamic)"]
         ContentScripts["Isolated World Content Scripts"]
         CursorSim["Virtual Cursor (cursor-simulator.js)"]
-        CursorWait["Auto-Settle (cursor-wait.js)\nMutationObserver quiet window"]
+        CursorWait["Auto-Settle (cursor-wait.js)<br/>MutationObserver quiet window"]
         LockShield["Lock Shield (lock-shield.js)"]
-        DOMInspector["DOM Inspector & Sticky-Ref Diff\n(dom-inspector.js, eyedropper.js)"]
+        DOMInspector["DOM Inspector & Sticky-Ref Diff<br/>(dom-inspector.js, eyedropper.js)"]
         FeedbackHUD["Feedback Studio HUD (feedback-studio/*)"]
         TargetDOM["Target Web Page DOM"]
     end
 
-    Agent -->|"stdio MCP JSON-RPC / CLI"| CLI
+    Agent -->|stdio MCP JSON-RPC / CLI| CLI
     CLI --> CodeMode
     CLI --> DevToolsRT
     CLI --> DualMode
-    DualMode -->|"Yes (Default)"| IPC
-    DualMode -->|"No / Custom Port / ws"| WSFallback
+    DualMode -->|Yes Default| IPC
+    DualMode -->|No / Custom Port / ws| WSFallback
     IPC <--> NMH
-    NMH <-->|"Chrome Native Messaging"| Transport
+    NMH <-->|Chrome Native Messaging| Transport
     WSFallback --> OriginGuard
-    OriginGuard -->|"chrome-extension:// or empty Origin"| Transport
+    OriginGuard -->|chrome-extension:// or empty Origin| Transport
 
     Transport <--> SW
     SW --> TabMgr
@@ -604,16 +604,16 @@ flowchart TB
     SW --> ClientRedactor
     SW <--> SidePanel
 
-    CDPMgr -->|"chrome.debugger v1.3"| TargetDOM
-    ShotSvc -->|"Page.captureScreenshot / OffscreenCanvas"| TargetDOM
-    TabMgr -->|"Dynamic injection / sendMessage"| ContentScripts
+    CDPMgr -->|chrome.debugger v1.3| TargetDOM
+    ShotSvc -->|Page.captureScreenshot / OffscreenCanvas| TargetDOM
+    TabMgr -->|Dynamic injection / sendMessage| ContentScripts
     ContentScripts --> CursorSim
     ContentScripts --> CursorWait
     ContentScripts --> LockShield
     ContentScripts --> DOMInspector
     ContentScripts --> FeedbackHUD
-    MainWorld <-->|"CustomEvent __AGENT_PILOT_REQ/RESP__"| ContentScripts
-    FeedbackHUD -->|"Native IPC primary / HTTP fallback"| SW
+    MainWorld <-->|CustomEvent __AGENT_PILOT_REQ/RESP__| ContentScripts
+    FeedbackHUD -->|Native IPC primary / HTTP fallback| SW
     IPC --> InboxFS
     IPC --> ServerRedactor
 ```
@@ -631,38 +631,38 @@ flowchart TB
     end
 
     subgraph SocketLayer["User-Private Unix IPC Socket"]
-        Lock["OS Lockfile\n(flock / LockFileEx)"]
-        Sock["~/.agent-pilot/bridge.sock (0600)\n>96B: $XDG_RUNTIME_DIR/agent-pilot/ap-*.sock\nPeer UID & symlink verified before dial"]
+        Lock["OS Lockfile<br/>(flock / LockFileEx)"]
+        Sock["~/.agent-pilot/bridge.sock (0600)<br/>over 96B: $XDG_RUNTIME_DIR/agent-pilot/ap-*.sock<br/>Peer UID & symlink verified before dial"]
     end
 
     subgraph ChromeA["Chrome Profile A (Master)"]
         ExtA["Extension SW A"]
-        HostA["Native Host A (MASTER)\nOwns bridge.sock & lockfile"]
+        HostA["Native Host A (MASTER)<br/>Owns bridge.sock & lockfile"]
     end
 
     subgraph ChromeB["Chrome Profile B (Relay)"]
         ExtB["Extension SW B"]
-        HostB["Native Host B (RELAY)\nExponential backoff 100ms → 2s\nAuto-promotes when Master exits"]
+        HostB["Native Host B (RELAY)<br/>Exponential backoff 100ms → 2s<br/>Auto-promotes when Master exits"]
     end
 
     subgraph Fallback["WebSocket Fallback (Optional)"]
-        WS["TCP 127.0.0.1:58765\n(AGENT_PILOT_TRANSPORT=ws or custom port)"]
+        WS["TCP 127.0.0.1:58765<br/>(AGENT_PILOT_TRANSPORT=ws or custom port)"]
     end
 
-    C1 -->|"Check symlink & UID → Dial"| Sock
-    C2 -->|"Check symlink & UID → Dial"| Sock
-    C3 -->|"Check symlink & UID → Dial"| Sock
+    C1 -->|Check symlink & UID to Dial| Sock
+    C2 -->|Check symlink & UID to Dial| Sock
+    C3 -->|Check symlink & UID to Dial| Sock
 
-    ExtA <-->|"stdin/stdout 4B LE + AP_NATIVE_CHUNK"| HostA
-    HostA -->|"Acquires exclusive lock"| Lock
-    HostA -->|"Serves HTTP /api & /health"| Sock
+    ExtA <-->|stdin/stdout 4B LE + AP_NATIVE_CHUNK| HostA
+    HostA -->|Acquires exclusive lock| Lock
+    HostA -->|Serves HTTP /api & /health| Sock
 
-    ExtB <-->|"stdin/stdout 4B LE + AP_NATIVE_CHUNK"| HostB
-    HostB -.->|"Retries lock / Relays HANDSHAKE"| Lock
-    HostB -.->|"Forwards via Unix socket"| Sock
+    ExtB <-->|stdin/stdout 4B LE + AP_NATIVE_CHUNK| HostB
+    HostB -.->|Retries lock / Relays HANDSHAKE| Lock
+    HostB -.->|Forwards via Unix socket| Sock
 
-    C3 -.->|"If IPC unavailable / custom port"| WS
-    ExtA -.->|"Fallback only if native port fails"| WS
+    C3 -.->|If IPC unavailable / custom port| WS
+    ExtA -.->|Fallback only if native port fails| WS
 ```
 
 **Failover guarantees:**
@@ -678,25 +678,25 @@ flowchart TB
 ```mermaid
 flowchart TB
     subgraph Agents["Parallel AI Sessions"]
-        A["Agent Alpha\n(agentName: 'Snake-Alpha')"]
-        B["Agent Beta\n(agentName: 'Snake-Beta')"]
-        C["Agent Gamma\n(agentName: 'Snake-Gamma')"]
+        A["Agent Alpha<br/>(agentName: 'Snake-Alpha')"]
+        B["Agent Beta<br/>(agentName: 'Snake-Beta')"]
+        C["Agent Gamma<br/>(agentName: 'Snake-Gamma')"]
     end
 
-    Bridge["Shared Bridge (~/.agent-pilot/bridge.sock)\nSanitizes & tags agentId + agentName"]
+    Bridge["Shared Bridge (~/.agent-pilot/bridge.sock)<br/>Sanitizes & tags agentId + agentName"]
 
     subgraph ExtSW["Chrome Extension Service Worker"]
-        Owners["tabOwners Registry\n(chrome.storage.session)\nStrict non-hijacking ownership"]
-        Queue["runInWindowGroupQueue\nSerialized Tab Group mutations"]
+        Owners["tabOwners Registry<br/>(chrome.storage.session)<br/>Strict non-hijacking ownership"]
+        Queue["runInWindowGroupQueue<br/>Serialized Tab Group mutations"]
         LockA["runWithTabLock(tabId A)"]
         LockB["runWithTabLock(tabId B)"]
         LockC["runWithTabLock(tabId C)"]
     end
 
     subgraph Browser["Single Shared Chrome Window"]
-        GA["Tab Group: 🤖 Snake-Alpha\n(tabId A)"]
-        GB["Tab Group: 🤖 Snake-Beta\n(tabId B)"]
-        GC["Tab Group: 🤖 Snake-Gamma\n(tabId C)"]
+        GA["Tab Group: 🤖 Snake-Alpha<br/>(tabId A)"]
+        GB["Tab Group: 🤖 Snake-Beta<br/>(tabId B)"]
+        GC["Tab Group: 🤖 Snake-Gamma<br/>(tabId C)"]
     end
 
     A --> Bridge
@@ -707,9 +707,9 @@ flowchart TB
     Queue --> LockA
     Queue --> LockB
     Queue --> LockC
-    LockA -->|"Parallel"| GA
-    LockB -->|"Parallel"| GB
-    LockC -->|"Parallel"| GC
+    LockA -->|Parallel| GA
+    LockB -->|Parallel| GB
+    LockC -->|Parallel| GC
 ```
 
 **Isolation invariants:**
@@ -724,23 +724,23 @@ flowchart TB
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Agent as "AI Agent (pilot_execute)"
-    participant Sandbox as "Go Sobek Sandbox (cli/mcp)"
-    participant IPC as "Unix IPC / Native Host"
-    participant Bg as "Extension SW (bridge-commands.js)"
-    participant Wait as "cursor-wait.js"
-    participant Snap as "dom-inspector.js"
+    actor Agent as AI Agent (pilot_execute)
+    participant Sandbox as Go Sobek Sandbox (cli/mcp)
+    participant IPC as Unix IPC / Native Host
+    participant Bg as Extension SW (bridge-commands.js)
+    participant Wait as cursor-wait.js
+    participant Snap as dom-inspector.js
 
-    Agent->>Sandbox: "pilot_execute({ agentName, code })"
-    Sandbox->>IPC: "page.click({ selector: '@4', settle: true, snapshotDiff: true })"
-    IPC->>Bg: "4B LE Native Messaging frame"
-    Bg->>Wait: "wait_for_settle (MutationObserver quietMs)"
-    Wait-->>Bg: "{ settled: true, waitedMs }"
-    Bg->>Snap: "get_snapshot (diff: true, sticky WeakMap @refs)"
-    Snap-->>Bg: "Delta (+added / -removed / ~changed)"
-    Bg-->>IPC: "Sanitized click + settleResult + delta"
-    IPC-->>Sandbox: "Sync JS return value"
-    Sandbox-->>Agent: "Filtered compact JSON (up to -71.9% bytes)"
+    Agent->>Sandbox: pilot_execute({ agentName, code })
+    Sandbox->>IPC: page.click({ selector: '@4', settle: true, snapshotDiff: true })
+    IPC->>Bg: 4B LE Native Messaging frame
+    Bg->>Wait: wait_for_settle (MutationObserver quietMs)
+    Wait-->>Bg: { settled: true, waitedMs }
+    Bg->>Snap: get_snapshot (diff: true, sticky WeakMap @refs)
+    Snap-->>Bg: Delta (+added / -removed / ~changed)
+    Bg-->>IPC: Sanitized click + settleResult + delta
+    IPC-->>Sandbox: Sync JS return value
+    Sandbox-->>Agent: Filtered compact JSON (up to -71.9% bytes)
 ```
 
 ---
@@ -750,28 +750,28 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     autonumber
-    actor User as "Human Tester / Dev"
-    participant HUD as "Feedback Studio HUD"
-    participant Ext as "Extension SW (feedback-client.js)"
-    participant Host as "Bridge / Native Host"
-    participant Inbox as "Local Inbox (~/.agent-pilot)"
-    actor Agent as "AI Agent"
+    actor User as Human Tester / Dev
+    participant HUD as Feedback Studio HUD
+    participant Ext as Extension SW (feedback-client.js)
+    participant Host as Bridge / Native Host
+    participant Inbox as Local Inbox (~/.agent-pilot)
+    actor Agent as AI Agent
 
     alt Channel A: Live Agent Push (Native IPC Primary)
-        Agent->>Host: "browser_wait_for_feedback({ timeout: 120 })"
-        User->>HUD: "Pin region & click 'Send to Agent'"
-        HUD->>Ext: "push_feedback_live (tabId injected by SW)"
-        Ext->>Host: "Native Messaging frame (15s timeout; HTTP fallback only if WS)"
-        Host->>Inbox: "Persist session.json + item_*.png"
-        Host-->>Agent: "Immediate payload wake-up"
+        Agent->>Host: browser_wait_for_feedback({ timeout: 120 })
+        User->>HUD: Pin region & click 'Send to Agent'
+        HUD->>Ext: push_feedback_live (tabId injected by SW)
+        Ext->>Host: Native Messaging frame (15s timeout, HTTP fallback only if WS)
+        Host->>Inbox: Persist session.json + item_*.png
+        Host-->>Agent: Immediate payload wake-up
     else Channel B: Shared Persistent Inbox
-        User->>HUD: "Click 'Save to Inbox'"
-        HUD->>Host: "FEEDBACK_SAVE / POST /api/feedback/save"
-        Host->>Inbox: "Write session.json, prompt.md, item_*.png"
-        Agent->>Host: "browser_get_pending_feedback"
+        User->>HUD: Click 'Save to Inbox'
+        HUD->>Host: FEEDBACK_SAVE / POST /api/feedback/save
+        Host->>Inbox: Write session.json, prompt.md, item_*.png
+        Agent->>Host: browser_get_pending_feedback
     else Channel C: 1-Click Clipboard Prompt
-        User->>HUD: "Click 'Copy Prompt'"
-        HUD->>User: "Standardized Markdown copied to clipboard"
+        User->>HUD: Click 'Copy Prompt'
+        HUD->>User: Standardized Markdown copied to clipboard
     end
 ```
 
@@ -1463,20 +1463,20 @@ Engineering and contribution guide for **Agent Pilot** (`v2.0.0`).
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Agent as "AI Agent\n(Skills+CLI or MCP Code Mode)"
-    participant Host as "Go Native Host / Bridge\n(~/.agent-pilot/bridge.sock)"
-    participant SW as "Extension Service Worker\n(Manifest V3)"
-    participant Page as "Target Browser Tab\n(DOM / CDP Engine)"
+    participant Agent as AI Agent<br/>(Skills+CLI or MCP Code Mode)
+    participant Host as Go Native Host / Bridge<br/>(~/.agent-pilot/bridge.sock)
+    participant SW as Extension Service Worker<br/>(Manifest V3)
+    participant Page as Target Browser Tab<br/>(DOM / CDP Engine)
 
-    Agent->>Host: "1. Dispatch command (pilot_execute / batch / CLI)"
-    Host->>Host: "2. Verify socket peer UID, route agentId & auth"
-    Host->>SW: "3. Send 4B LE Native Messaging frame (or WS fallback)"
-    SW->>Page: "4. Run synthetic DOM or trusted CDP + MutationObserver settle"
-    Page-->>SW: "5. Return sticky-ref snapshot/delta, media, or telemetry"
-    SW->>SW: "6. Redact secrets (JS layer, 13 regex + 23 keys)"
-    SW-->>Host: "7. Stream chunked response (<= 48 MiB)"
-    Host->>Host: "8. Redact secrets (Go layer SanitizeData)"
-    Host-->>Agent: "9. Return compact payload to AI context"
+    Agent->>Host: 1. Dispatch command (pilot_execute / batch / CLI)
+    Host->>Host: 2. Verify socket peer UID, route agentId & auth
+    Host->>SW: 3. Send 4B LE Native Messaging frame (or WS fallback)
+    SW->>Page: 4. Run synthetic DOM or trusted CDP + MutationObserver settle
+    Page-->>SW: 5. Return sticky-ref snapshot/delta, media, or telemetry
+    SW->>SW: 6. Redact secrets (JS layer, 13 regex + 23 keys)
+    SW-->>Host: 7. Stream chunked response (<= 48 MiB)
+    Host->>Host: 8. Redact secrets (Go layer SanitizeData)
+    Host-->>Agent: 9. Return compact payload to AI context
 ```
 
 ---
@@ -1500,10 +1500,10 @@ flowchart TB
 
     subgraph Ext["Chrome Extension MV3 (extensions/)"]
         E1["SW Coordinator & Allowlist (background.js)"]
-        E2["Transport & Tab Manager\n(bridge-transport.js, tab-manager.js)"]
-        E3["CDP Barrel & Handlers\n(cdp-*.js, agent-handlers/*.js)"]
-        E4["Batch, Recorder & Replay\n(batch-*.js, flow-recorder.js, flow-replay.js)"]
-        E5["Content Scripts & Side Panel\n(cursor-*.js, dom-inspector.js, sidepanel/)"]
+        E2["Transport & Tab Manager<br/>(bridge-transport.js, tab-manager.js)"]
+        E3["CDP Barrel & Handlers<br/>(cdp-*.js, agent-handlers/*.js)"]
+        E4["Batch, Recorder & Replay<br/>(batch-*.js, flow-recorder.js, flow-replay.js)"]
+        E5["Content Scripts & Side Panel<br/>(cursor-*.js, dom-inspector.js, sidepanel/)"]
     end
 
     AI --> Host

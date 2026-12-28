@@ -88,13 +88,13 @@ return { tabId: tab.id, settledMs: after.settleResult?.waitedMs, delta: after.sn
 
 ```mermaid
 flowchart TB
-    AGY["Google Antigravity\n(~/.gemini/config/mcp_config.json)"] -->|"stdio MCP\n(Code Mode)"| IPC["~/.agent-pilot/bridge.sock\n(0600, không mở port TCP)"]
-    CC["Claude Code / Cursor\n(Phiên song song)"] -->|"stdio MCP / CLI"| IPC
-    IPC --> NMH["Go Native Messaging Host\n(com.ducconit.agent_pilot)"]
-    NMH <-->|"4-byte LE + AP_NATIVE_CHUNK"| EXT["Chrome MV3 Extension"]
-    EXT --> G1["🤖 Antigravity Group\n(runWithTabLock)"]
-    EXT --> G2["🤖 Claude Group\n(runWithTabLock)"]
-    EXT -.->|"WS fallback\n(127.0.0.1:58765)"| WS["Daemon tùy chọn / Port riêng"]
+    AGY["Google Antigravity<br/>(~/.gemini/config/mcp_config.json)"] -->|stdio MCP<br/>Code Mode| IPC["~/.agent-pilot/bridge.sock<br/>(0600, không mở port TCP)"]
+    CC["Claude Code / Cursor<br/>(Phiên song song)"] -->|stdio MCP / CLI| IPC
+    IPC --> NMH["Go Native Messaging Host<br/>(com.ducconit.agent_pilot)"]
+    NMH <-->|4-byte LE + AP_NATIVE_CHUNK| EXT["Chrome MV3 Extension"]
+    EXT --> G1["🤖 Antigravity Group<br/>(runWithTabLock)"]
+    EXT --> G2["🤖 Claude Group<br/>(runWithTabLock)"]
+    EXT -.->|WS fallback<br/>127.0.0.1:58765| WS["Daemon tùy chọn / Port riêng"]
 ```
 
 ---
