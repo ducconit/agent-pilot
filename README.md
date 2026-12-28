@@ -42,14 +42,14 @@ With **v2.0.0**, Agent Pilot uses **Hybrid Native Messaging + Unix IPC Socket** 
 
 ```mermaid
 flowchart LR
-    Agent1["AI Agent A\n(MCP Code Mode / CLI)"] -->|"pilot_execute / batch"| IPC["Unix IPC Socket\n(~/.agent-pilot/bridge.sock, 0600)"]
-    Agent2["AI Agent B\n(Parallel Session)"] -->|"agentName / --agent-name"| IPC
-    IPC -->|"4-byte LE + AP_NATIVE_CHUNK\n(zero TCP port)"| NMH["Go Native Host\n(Master + OS flock)"]
-    NMH <-->|"Chrome Native Messaging"| Ext["Chrome MV3 Extension\n(SW + CDP + Content Scripts)"]
-    Ext -->|"🤖 Agent A"| TabA["Tab Group A\n(runWithTabLock)"]
-    Ext -->|"🤖 Agent B"| TabB["Tab Group B\n(runWithTabLock)"]
-    Ext -.->|"Fallback if no IPC"| WS["WS/HTTP Fallback\n(127.0.0.1:58765)"]
-    NMH --> DevTools["Embedded DevTools Runtime\n(Lighthouse, Heap Diff, MP4)"]
+    Agent1["AI Agent A<br/>(MCP Code Mode / CLI)"] -->|pilot_execute / batch| IPC["Unix IPC Socket<br/>(~/.agent-pilot/bridge.sock, 0600)"]
+    Agent2["AI Agent B<br/>(Parallel Session)"] -->|agentName / CLI flag| IPC
+    IPC -->|4-byte LE + chunking<br/>zero TCP port| NMH["Go Native Host<br/>(Master + OS flock)"]
+    NMH <-->|Chrome Native Messaging| Ext["Chrome MV3 Extension<br/>(SW + CDP + Content Scripts)"]
+    Ext -->|🤖 Agent A| TabA["Tab Group A<br/>(runWithTabLock)"]
+    Ext -->|🤖 Agent B| TabB["Tab Group B<br/>(runWithTabLock)"]
+    Ext -.->|Fallback if no IPC| WS["WS/HTTP Fallback<br/>(127.0.0.1:58765)"]
+    NMH --> DevTools["Embedded DevTools Runtime<br/>(Lighthouse, Heap Diff, MP4)"]
 ```
 
 ---

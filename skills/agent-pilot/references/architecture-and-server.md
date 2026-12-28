@@ -16,7 +16,7 @@ flowchart TB
 
     subgraph HostSystem ["Host Operating System"]
         subgraph BridgeServer ["Hybrid Native Messaging Host & Unix IPC (~/.agent-pilot/bridge.sock)"]
-            MasterBridge["Go Native Host (Master + OS flock/LockFileEx)\nZero TCP port, zero systemd (WS 58765 fallback)"]
+            MasterBridge["Go Native Host (Master + OS flock/LockFileEx)<br/>Zero TCP port, zero systemd (WS 58765 fallback)"]
             Sanitizer["13-Rule Secret & Key Sanitizer"]
             Router["IPC / REST / Native Framing Router"]
             FeedbackHub["Feedback Storage & Wait Hub"]
@@ -35,7 +35,7 @@ flowchart TB
     AgentB -->|MCP Stdio / HTTP /api| MasterBridge
     AgentC -->|Direct CLI Exec| MasterBridge
 
-    MasterBridge <-->|"Chrome Native Messaging (4B LE + AP_NATIVE_CHUNK)"| ExtServiceWorker
+    MasterBridge <-->|Chrome Native Messaging - 4B LE + AP_NATIVE_CHUNK| ExtServiceWorker
     ExtServiceWorker -->|chrome.debugger CDP| CDPEngine
     ExtServiceWorker -->|chrome.tabs.sendMessage| Tab1
     ExtServiceWorker -->|chrome.tabs.sendMessage| Tab2

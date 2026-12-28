@@ -42,14 +42,14 @@ Từ **v2.0.0**, Agent Pilot sử dụng kiến trúc **Hybrid Native Messaging 
 
 ```mermaid
 flowchart LR
-    Agent1["AI Agent A\n(MCP Code Mode / CLI)"] -->|"pilot_execute / batch"| IPC["Unix IPC Socket\n(~/.agent-pilot/bridge.sock, 0600)"]
-    Agent2["AI Agent B\n(Phiên song song)"] -->|"agentName / --agent-name"| IPC
-    IPC -->|"4-byte LE + AP_NATIVE_CHUNK\n(không mở port TCP)"| NMH["Go Native Host\n(Master + OS flock)"]
-    NMH <-->|"Chrome Native Messaging"| Ext["Chrome MV3 Extension\n(SW + CDP + Content Scripts)"]
-    Ext -->|"🤖 Agent A"| TabA["Tab Group A\n(runWithTabLock)"]
-    Ext -->|"🤖 Agent B"| TabB["Tab Group B\n(runWithTabLock)"]
-    Ext -.->|"Fallback nếu chưa có IPC"| WS["WS/HTTP Fallback\n(127.0.0.1:58765)"]
-    NMH --> DevTools["DevTools Runtime nhúng\n(Lighthouse, Heap Diff, MP4)"]
+    Agent1["AI Agent A<br/>(MCP Code Mode / CLI)"] -->|pilot_execute / batch| IPC["Unix IPC Socket<br/>(~/.agent-pilot/bridge.sock, 0600)"]
+    Agent2["AI Agent B<br/>(Phiên song song)"] -->|agentName / CLI flag| IPC
+    IPC -->|4-byte LE + chunking<br/>không mở port TCP| NMH["Go Native Host<br/>(Master + OS flock)"]
+    NMH <-->|Chrome Native Messaging| Ext["Chrome MV3 Extension<br/>(SW + CDP + Content Scripts)"]
+    Ext -->|🤖 Agent A| TabA["Tab Group A<br/>(runWithTabLock)"]
+    Ext -->|🤖 Agent B| TabB["Tab Group B<br/>(runWithTabLock)"]
+    Ext -.->|Fallback nếu chưa có IPC| WS["WS/HTTP Fallback<br/>(127.0.0.1:58765)"]
+    NMH --> DevTools["DevTools Runtime nhúng<br/>(Lighthouse, Heap Diff, MP4)"]
 ```
 
 ---

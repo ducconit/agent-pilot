@@ -14,20 +14,20 @@ Engineering and contribution guide for **Agent Pilot** (`v2.0.0`).
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Agent as "AI Agent\n(Skills+CLI or MCP Code Mode)"
-    participant Host as "Go Native Host / Bridge\n(~/.agent-pilot/bridge.sock)"
-    participant SW as "Extension Service Worker\n(Manifest V3)"
-    participant Page as "Target Browser Tab\n(DOM / CDP Engine)"
+    participant Agent as AI Agent<br/>(Skills+CLI or MCP Code Mode)
+    participant Host as Go Native Host / Bridge<br/>(~/.agent-pilot/bridge.sock)
+    participant SW as Extension Service Worker<br/>(Manifest V3)
+    participant Page as Target Browser Tab<br/>(DOM / CDP Engine)
 
-    Agent->>Host: "1. Dispatch command (pilot_execute / batch / CLI)"
-    Host->>Host: "2. Verify socket peer UID, route agentId & auth"
-    Host->>SW: "3. Send 4B LE Native Messaging frame (or WS fallback)"
-    SW->>Page: "4. Run synthetic DOM or trusted CDP + MutationObserver settle"
-    Page-->>SW: "5. Return sticky-ref snapshot/delta, media, or telemetry"
-    SW->>SW: "6. Redact secrets (JS layer, 13 regex + 23 keys)"
-    SW-->>Host: "7. Stream chunked response (<= 48 MiB)"
-    Host->>Host: "8. Redact secrets (Go layer SanitizeData)"
-    Host-->>Agent: "9. Return compact payload to AI context"
+    Agent->>Host: 1. Dispatch command (pilot_execute / batch / CLI)
+    Host->>Host: 2. Verify socket peer UID, route agentId & auth
+    Host->>SW: 3. Send 4B LE Native Messaging frame (or WS fallback)
+    SW->>Page: 4. Run synthetic DOM or trusted CDP + MutationObserver settle
+    Page-->>SW: 5. Return sticky-ref snapshot/delta, media, or telemetry
+    SW->>SW: 6. Redact secrets (JS layer, 13 regex + 23 keys)
+    SW-->>Host: 7. Stream chunked response (<= 48 MiB)
+    Host->>Host: 8. Redact secrets (Go layer SanitizeData)
+    Host-->>Agent: 9. Return compact payload to AI context
 ```
 
 ---
@@ -51,10 +51,10 @@ flowchart TB
 
     subgraph Ext["Chrome Extension MV3 (extensions/)"]
         E1["SW Coordinator & Allowlist (background.js)"]
-        E2["Transport & Tab Manager\n(bridge-transport.js, tab-manager.js)"]
-        E3["CDP Barrel & Handlers\n(cdp-*.js, agent-handlers/*.js)"]
-        E4["Batch, Recorder & Replay\n(batch-*.js, flow-recorder.js, flow-replay.js)"]
-        E5["Content Scripts & Side Panel\n(cursor-*.js, dom-inspector.js, sidepanel/)"]
+        E2["Transport & Tab Manager<br/>(bridge-transport.js, tab-manager.js)"]
+        E3["CDP Barrel & Handlers<br/>(cdp-*.js, agent-handlers/*.js)"]
+        E4["Batch, Recorder & Replay<br/>(batch-*.js, flow-recorder.js, flow-replay.js)"]
+        E5["Content Scripts & Side Panel<br/>(cursor-*.js, dom-inspector.js, sidepanel/)"]
     end
 
     AI --> Host
