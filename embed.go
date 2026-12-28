@@ -15,5 +15,5 @@ import "embed"
 // The CLI installs these files verbatim with `agent-pilot skill install` and
 // copies the running native binary into `<target>/scripts/agent-pilot(.exe)`.
 //
-//go:embed skills/agent-pilot/SKILL.md skills/agent-pilot/references skills/agent-pilot/examples skills/agent-pilot/scripts/README.md
+//go:embed skills/agent-pilot/SKILL.md skills/agent-pilot/references skills/agent-pilot/examples skills/agent-pilot/templates skills/agent-pilot/scripts/README.md
 var SkillFiles embed.FS

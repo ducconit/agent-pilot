@@ -1,23 +1,25 @@
 // Agent Pilot MCP Code Mode (`agent-pilot mcp`, default) Examples
 //
 // Each snippet is the `code` body passed to `pilot_execute`.
-// Rules for fast, token-efficient scripts:
+// Rules for fast, token-efficient scripts (Visible UI is ALWAYS the default):
 //   1. Keep tabs in background (do NOT pass `active: true` unless asked or measuring Web Vitals).
-//   2. 1 agent/subagent = 1 dedicated Chrome Tab Group (`agentName` + optional `agentColor`).
-//      Tab reuse is strictly scoped to that group across turns/sessions. Leave your group's
-//      primary tab open when done (do NOT wrap it in `finally { pilot.closeTab(...) }`);
-//      if the user closes it, `pilot.openTab` automatically recreates it in the same group.
-//      Only close extra `newTab: true` tabs or isolated `contextId`s (`pilot.closeContext` in `finally`).
-//   3. Filter, slice, and summarize inside JS so `return` stays compact (< 2 KB).
-//   4. Omit `path`/`filePath` for temporary screenshots/videos so they auto-save to the OS temp dir
+//   2. Track A — Regular Tab (`Tab thường`, Default): 1 agent/subagent = 1 dedicated Chrome
+//      Tab Group (`agentName` + optional `agentColor`, NO `createContext`). Tab reuse is strictly
+//      scoped to that group across turns/sessions. Leave your group's primary tab open when done
+//      (do NOT wrap it in `finally { pilot.closeTab(...) }`); if the user closes it, `pilot.openTab`
+//      automatically recreates it in the same group. Only close extra `newTab: true` tabs.
+//   3. Track B — Incognito / Isolated Context (`Tab ẩn danh`, Visible UI `headless: false` default):
+//      Use `pilot.createContext({ name, headless: false })` (Example 7) ONLY for separate
+//      cookies/logins on the same domain (RBAC/multi-account), clean unauthenticated checks, or
+//      extension-disconnected fallback; NEVER pass `headless: true` unless requested or in headless CI.
+//      Always close `ctx.contextId` in `finally`.
+//   4. Call `pilot.snapshot` before interacting with unfamiliar forms (never guess selectors);
+//      use `pilot.resizePage` (NOT `setViewport`); check `res.ok` + `content-type` before `res.json()`.
+//   5. Filter, slice, and summarize inside JS so `return` stays compact (< 2 KB).
+//   6. Omit `path`/`filePath` for temporary screenshots/videos so they auto-save to the OS temp dir
 //      (`format: "webp", quality: 75`; return `shot.path`, not base64); pass an explicit path only
 //      for long-term artifacts.
-//   5. `pilot.*` calls are synchronous (use `try/catch`, not `.catch()`/`.then()`); no `fs`/`fetch`/`process`.
-//   6. For parallel subagents sharing one login, prefer Chrome Extension Tab Groups
-//      (Example 8: distinct `agentName` + `agentColor`, NO `createContext`) so the user
-//      can watch every agent live. Use `pilot.createContext({ name, headless: false })`
-//      (Example 7) ONLY for separate cookies/logins on the same domain (RBAC/multi-account);
-//      pass `headless: true` only for hidden/CI runs.
+//   7. `pilot.*` calls are synchronous (use `try/catch`, not `.catch()`/`.then()`); no `fs`/`fetch`/`process`.
 
 // ============================================================================
 // 1. Multi-route health sweep + conditional screenshot on failure
@@ -84,8 +86,13 @@ const apiStatus = pilot.evaluate({
     const out = {};
     for (const p of paths) {
       const r = await fetch(p, { headers: { Accept: "application/json" } });
-      const body = (await r.text()).slice(0, 160);
-      out[p] = { status: r.status, preview: r.status >= 400 ? body : "ok" };
+      const ct = r.headers.get("content-type") || "";
+      const text = await r.text();
+      out[p] = {
+        status: r.status,
+        isJson: ct.includes("application/json"),
+        preview: r.status >= 400 || !ct.includes("application/json") ? text.slice(0, 160) : "ok"
+      };
     }
     return out;
   }`,
@@ -203,11 +210,12 @@ return {
 */
 
 // ============================================================================
-// 7. Isolated browser context for RBAC / multi-account testing on same domain
-//    Use this ONLY when workers need separate cookies/logins (prefer Example 8
-//    visible Chrome Tab Groups when subagents share one logged-in account).
-//    Default `headless: false` keeps the window visible; pass `headless: true`
-//    only for hidden/CI runs. Always close `ctx.contextId` in `finally`.
+// 7. Track B — Incognito / Isolated Context (Visible UI `headless: false` default)
+//    Use this ONLY when workers need separate cookies/logins on the same domain
+//    (RBAC/multi-account), clean unauthenticated checks, or extension-disconnected
+//    fallback (prefer Example 8 visible Chrome Tab Groups for shared-login work).
+//    NEVER pass `headless: true` unless requested or in headless CI. Always close
+//    `ctx.contextId` in `finally`.
 // ============================================================================
 /*
 const ctx = pilot.createContext({ name: "qa-rbac-worker", headless: false });
@@ -241,8 +249,9 @@ try {
 */
 
 // ============================================================================
-// 8. Parallel subagents with dedicated Chrome Tab Groups & keep-alive reuse
-//    Call pilot_execute once per subagent with distinct `agentName`/`agentColor`.
+// 8. Track A — Regular Tab Group (`Tab thường`, Visible UI, Shared Login, Keep-Alive)
+//    Call pilot_execute once per subagent with distinct `agentName`/`agentColor`
+//    and NO `createContext` / NO `active: true`.
 //    Each worker reuses its own group's tab across turns/sessions; if the user
 //    closes a tab or group, the next openTab recreates it in that same group.
 // ============================================================================

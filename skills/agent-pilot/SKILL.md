@@ -9,7 +9,7 @@ Same local bridge serves both interfaces:
 - **MCP Code Mode (`pilot_execute`, `pilot_search`) — prefer when MCP tools are present:** runs multi-step JS inside a Pure-Go Sobek sandbox in **1 turn** with zero shell overhead and compact filtered output.
 - **Standalone CLI (`agent-pilot`) — prefer in shell/CI or when MCP is unavailable/disconnected:** run single commands with `--format json` or multi-step flows in **1 call** via `agent-pilot batch - --format json`.
 
-References (read only when an everyday pattern below isn't enough): [mcp.md](references/mcp.md), [cli.md](references/cli.md), [cli-usage.md](references/cli-usage.md), [tool-routing.md](references/tool-routing.md), [setup.md](references/setup.md), [architecture-and-server.md](references/architecture-and-server.md), [codemode-examples.js](examples/codemode-examples.js), [batch-flow-example.json](examples/batch-flow-example.json).
+References (read only when an everyday pattern below isn't enough): [mcp.md](references/mcp.md), [cli.md](references/cli.md), [cli-usage.md](references/cli-usage.md), [tool-routing.md](references/tool-routing.md), [setup.md](references/setup.md), [architecture-and-server.md](references/architecture-and-server.md), [codemode-examples.js](examples/codemode-examples.js), [batch-flow-example.json](examples/batch-flow-example.json), [subagent-qa-playbook.md](templates/subagent-qa-playbook.md).
 
 ## Zero-Preflight & Fast-Fallback Rules
 
@@ -138,9 +138,9 @@ EOF
 - **Quick runtime metrics** (extension tab, add `bringToFront: true` / `--bring-to-front` if FCP/LCP needed): `pilot.performanceMetrics({ tabId, bringToFront: true })` or `agent-pilot metrics --bring-to-front --tab $TAB_ID`.
 - **Full Accessibility tree / Lighthouse / real `.heapsnapshot`** (requires **isolated negative tab** — always close context in `finally`; works via MCP even if no extension is connected):
 
-MCP Code Mode (`pilot_execute`):
+MCP Code Mode (`pilot_execute` — default visible UI `headless: false`; pass `headless: true` only when requested or in headless CI):
 ```js
-const ctx = pilot.createContext({ name: "audit", headless: true });
+const ctx = pilot.createContext({ name: "audit", headless: false });
 try {
   const tab = pilot.openTab({ contextId: ctx.contextId, url: "http://127.0.0.1:3000" });
   const lh = pilot.lighthouseAudit({ contextId: ctx.contextId, tabId: tab.id, categories: ["performance", "accessibility"], limit: 10 });
@@ -160,9 +160,9 @@ try {
 }
 ```
 
-CLI:
+CLI (default visible UI `headless: false`; pass `"headless":true` only in headless CI):
 ```bash
-agent-pilot devtools context-create --params '{"name":"audit","headless":true}'   # -> CONTEXT_ID
+agent-pilot devtools context-create --params '{"name":"audit","headless":false}'   # -> CONTEXT_ID
 agent-pilot open http://127.0.0.1:3000 --context $CONTEXT_ID --format json       # -> NEG_TAB_ID
 agent-pilot devtools audit --tab $NEG_TAB_ID --params '{"categories":["performance","accessibility"],"limit":10}'
 agent-pilot devtools ax --tab $NEG_TAB_ID --params '{"maxElements":120}'
@@ -217,8 +217,10 @@ Global `--format json` works on every command (`screenshot --format webp|png|jpe
 
 ## Safety & Efficiency Rules
 
-1. **Background & tab-group reuse:** Tabs open in `🤖 <AgentName>` (pass `--agent "<name>"` / `AGENT_PILOT_AGENT_NAME` or `agentName`). **Do NOT pass `active: true`** unless asked or measuring Web Vitals (`FCP`/`LCP`). Leave your group's primary tab open for reuse; close only extra `newTab: true` tabs or isolated `contextId`s (always in `finally`).
+1. **Visible UI Default & 2-Track Split (Regular Tab vs Incognito Context):** Always keep browser UI visible by default — NEVER pass `headless: true` unless requested or in headless CI. Choose the track explicitly (templates & SDK mini-cheatsheet in [subagent-qa-playbook.md](templates/subagent-qa-playbook.md)):
+   - **Track A — Regular Tab (`Tab thường` / Chrome Tab Group, Default):** `pilot.openTab({ url, agentName, agentColor })` (NO `createContext`, NO `active: true` unless asked or measuring Web Vitals `FCP`/`LCP`). Shares your Chrome logins in `🤖 <AgentName>`; leave the primary tab open for cross-turn reuse (close only `newTab: true` extras).
+   - **Track B — Incognito / Isolated Context (`Tab ẩn danh`, Visible UI `headless: false`):** `pilot.createContext({ name, headless: false })` → `pilot.openTab({ contextId: ctx.contextId, url })` (negative `tabId`) ONLY for separate cookies/multi-account RBAC, clean unauthenticated flows, or extension-disconnected fallback. Always `closeContext` in `finally`.
 2. **Never mix tab IDs:** Positive `tabId` = extension tab; negative `tabId` = isolated DevTools context. Real `.heapsnapshot` files require an isolated negative tab (`heap capability --tab <id>` first); `data:` URLs are unsupported in extension capture.
-3. **Compact artifacts:** Omit `path`/`-o` for temporary screenshots/reports (auto-saved to OS temp dir); pass explicit paths only for long-term files. Never return base64; prefer `webp` (`quality: 75`) and inspect images at `MediaResolution: medium` first.
-4. **Input & extension lifecycle:** Synthetic DOM input is default; use `--via cdp` / `via: "cdp"` only for trusted input, cross-origin iframes, or canvas/WebGL (compute viewport drag coordinates from `getBoundingClientRect()`). Native Messaging IPC (`agent-pilot native-host status`) runs portless with automatic WebSocket fallback. Reload unpacked extensions via `extensions reload` (never disable/enable).
-5. **No concurrent stateful calls** (`screenshot`, `close`, `recorder`, `trace`) on the same tab. Promote repeated regression flows to Playwright via `recorderExport().playwright` → `npx playwright test`.
+3. **Anti-error discipline & compact artifacts:** Call `snapshot` before guessing selectors on unfamiliar forms; use `resizePage` (not `setViewport`); check `res.ok` + `content-type` before `res.json()` inside `evaluate`; keep `return < 2 KB`. Omit `path`/`-o` for temporary screenshots/reports (auto-saved to OS temp dir, avoids `Access denied`/dot-dir/`EEXIST`); pass explicit paths only for long-term files. Never return base64; prefer `webp` (`quality: 75`) and inspect images at `MediaResolution: medium` first.
+4. **Input & extension lifecycle:** Synthetic DOM input is default; use `--via cdp` / `via: "cdp"` only for trusted input, cross-origin iframes, or canvas/WebGL (compute viewport coordinates from `getBoundingClientRect()`). Native Messaging IPC (`agent-pilot native-host status`) runs portless with automatic WebSocket fallback. Reload unpacked extensions via `extensions reload` (never disable/enable).
+5. **No concurrent stateful calls & Round-2+ Playwright gate:** Never run `screenshot`, `close`, `recorder`, or `trace` concurrently on the same tab. Promote repeated Round-2+ regression flows to Playwright via `recorderExport().playwright` → `npx playwright test` (~0 LLM tokens).

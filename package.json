@@ -49,6 +49,7 @@
     "test:launcher": "node test/unit/harness/launch_chrome.test.mjs && node test/unit/harness/harness_cleanup.test.mjs",
     "test:all": "npm run test:cli && npm run build:cli && npm run test:unit && npm run test:group:core && npm run test:group:bridge && npm run test:group:feedback && npm run test:group:devtools && npm run test:group:protocols && npm run test:group:platform",
     "build:cli": "node scripts/build_cli.mjs",
+    "bench:modes": "node scripts/bench_modes.mjs",
     "launch:chrome": "node scripts/launch_test_chrome.mjs",
     "server": "./cli/agent-pilot server",
     "lint": "node scripts/lint.mjs",
